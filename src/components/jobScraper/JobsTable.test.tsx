@@ -1,0 +1,59 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { JobsTable } from './JobsTable';
+import type { ScrapedJob } from '../../api/endpoints';
+
+afterEach(cleanup);
+
+const job = (over: Partial<ScrapedJob> = {}): ScrapedJob => ({
+  id: 'j1',
+  url: 'https://example.com/job/1',
+  title: 'Backend Engineer',
+  company: 'Acme',
+  companySize: '200 employees',
+  sizeBand: 'le1k',
+  role: 'backend',
+  location: 'Remote',
+  postedAt: '2026-11-20T00:00:00Z',
+  firstSeenAt: '2026-11-21T00:00:00Z',
+  sites: [{ site: 'linkedin', firstSeenAt: '2026-11-21T00:00:00Z' }],
+  possibleDuplicate: false,
+  manual: false,
+  exportedAt: null,
+  applied: false,
+  ...over,
+});
+
+describe('JobsTable', () => {
+  it('renders size band and badges', () => {
+    render(<JobsTable loading={false} jobs={[job({ applied: true, possibleDuplicate: true })]} />);
+    expect(screen.getByText('≤1k')).toBeTruthy();
+    expect(screen.getByText('Applied')).toBeTruthy();
+    expect(screen.getByText('Possible duplicate')).toBeTruthy();
+  });
+
+  it('shows dash for missing posted date', () => {
+    render(<JobsTable loading={false} jobs={[job({ postedAt: null })]} />);
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('lists every site', () => {
+    const sites = [
+      { site: 'linkedin', firstSeenAt: '2026-11-21T00:00:00Z' },
+      { site: 'indeed', firstSeenAt: '2026-11-22T00:00:00Z' },
+    ];
+    render(<JobsTable loading={false} jobs={[job({ sites })]} />);
+    expect(screen.getByText('linkedin, indeed')).toBeTruthy();
+  });
+
+  it('empty state when no jobs', () => {
+    render(<JobsTable loading={false} jobs={[]} />);
+    expect(screen.getByText('No jobs match these filters.')).toBeTruthy();
+  });
+
+  it('title link is safe', () => {
+    render(<JobsTable loading={false} jobs={[job({ url: 'javascript:alert(1)' })]} />);
+    expect(screen.getByText('Backend Engineer').closest('a')?.getAttribute('href') ?? null).toBeNull();
+  });
+});

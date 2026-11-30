@@ -1,0 +1,99 @@
+import { useId, useMemo } from 'react';
+import useSWR from 'swr';
+import * as api from '../../api/endpoints';
+import { useUrlFilters } from '../../lib/useUrlFilters';
+import {
+  JOB_SCRAPER_CLEAR_KEYS, JOB_SCRAPER_URL_DEFAULTS, ROLE_LABEL, SIZE_BAND_LABEL,
+  jobScraperCanClear, jobScraperListParams, parseJobScraperValues, type JobScraperKey,
+} from '../../lib/jobScraperFilters';
+import { presetOptions, rangeFor } from '../../lib/dateRange';
+import FilterBar, { FilterField } from '../filters/FilterBar';
+import SearchFilter from '../filters/SearchFilter';
+import DateRangeFilter from '../filters/DateRangeFilter';
+import MultiSelect from '../MultiSelect';
+import Select from '../Select';
+import Pagination from '../Pagination';
+import { JobsTable } from './JobsTable';
+
+const labelOptions = (labels: Record<string, string>) =>
+  Object.entries(labels).map(([value, label]) => ({ value, label }));
+const BAND_OPTIONS = labelOptions(SIZE_BAND_LABEL);
+const ROLE_OPTIONS = labelOptions(ROLE_LABEL);
+const PRESETS = [{ value: 'all_time' as const, label: 'All time' }, ...presetOptions()];
+
+export default function JobsTab({ sites }: { sites: string[] }) {
+  const id = useId();
+  const [urlValues, patchUrl] = useUrlFilters(JOB_SCRAPER_URL_DEFAULTS);
+  const filters = useMemo(() => parseJobScraperValues(urlValues), [urlValues]);
+  const params = useMemo(() => jobScraperListParams(filters), [filters]);
+
+  const { data, isLoading } = useSWR(['job-scraper-jobs', params] as const, () => api.listScrapedJobs(params), {
+    keepPreviousData: true,
+  });
+
+  const siteOptions = [{ value: '', label: 'All sites' }, ...sites.map((s) => ({ value: s, label: s }))];
+  const range = filters.from || filters.to
+    ? { preset: 'custom' as const, from: filters.from, to: filters.to }
+    : { preset: 'all_time' as const };
+
+  return (
+    <div className="space-y-4">
+      <FilterBar
+        canClear={jobScraperCanClear(urlValues)}
+        onClear={() => patchUrl(Object.fromEntries(JOB_SCRAPER_CLEAR_KEYS.map((k) => [k, undefined])) as Partial<Record<JobScraperKey, string>>)}
+      >
+        <SearchFilter label="Search" value={filters.q} onChange={(q) => patchUrl({ q })} placeholder="Title or company…" />
+        <FilterField label="Site" htmlFor={`${id}-site`}>
+          <Select id={`${id}-site`} className="w-full text-sm" value={filters.site} onChange={(site) => patchUrl({ site })} options={siteOptions} />
+        </FilterField>
+        <FilterField label="Company size" htmlFor={`${id}-band`} width="w-52">
+          <MultiSelect id={`${id}-band`} value={filters.band} options={BAND_OPTIONS} placeholder="Any size"
+            onChange={(v) => patchUrl({ band: v.join(',') })} />
+        </FilterField>
+        <FilterField label="Role" htmlFor={`${id}-role`} width="w-52">
+          <MultiSelect id={`${id}-role`} value={filters.role} options={ROLE_OPTIONS} placeholder="Any role"
+            onChange={(v) => patchUrl({ role: v.join(',') })} />
+        </FilterField>
+        <DateRangeFilter
+          label="Posted"
+          value={range}
+          presets={PRESETS}
+          allowFuture={false}
+          onChange={(v) => {
+            if (v.preset === 'custom') patchUrl({ from: v.from ?? '', to: v.to ?? '' });
+            else {
+              const r = v.preset === 'all_time' ? null : rangeFor(v.preset, new Date().toLocaleDateString('en-CA'), { allowFuture: false });
+              patchUrl({ from: r?.from ?? '', to: r?.to ?? '' });
+            }
+          }}
+        />
+        <FilterField label="Exported" htmlFor={`${id}-exported`}>
+          <Select id={`${id}-exported`} className="w-full text-sm" value={filters.exported} onChange={(exported) => patchUrl({ exported })}
+            options={[{ value: '', label: 'All' }, { value: 'no', label: 'Not exported' }, { value: 'yes', label: 'Exported' }]} />
+        </FilterField>
+        <FilterField label="Source" htmlFor={`${id}-source`}>
+          <Select id={`${id}-source`} className="w-full text-sm" value={filters.source} onChange={(source) => patchUrl({ source })}
+            options={[{ value: '', label: 'All' }, { value: 'scraped', label: 'Scraped' }, { value: 'manual', label: 'Manual' }]} />
+        </FilterField>
+        <FilterField label="Duplicates" htmlFor={`${id}-dup`}>
+          <Select id={`${id}-dup`} className="w-full text-sm" value={filters.dup} onChange={(dup) => patchUrl({ dup })}
+            options={[{ value: 'hide', label: 'Hide' }, { value: 'show', label: 'Show' }, { value: 'only', label: 'Only' }]} />
+        </FilterField>
+        <FilterField label="Sort" htmlFor={`${id}-sort`}>
+          <Select id={`${id}-sort`} className="w-full text-sm" value={filters.sort} onChange={(sort) => patchUrl({ sort })}
+            options={[{ value: 'posted', label: 'Newest posted' }, { value: 'seen', label: 'Newest seen' }]} />
+        </FilterField>
+      </FilterBar>
+
+      <JobsTable jobs={data?.jobs ?? []} loading={isLoading} />
+
+      <Pagination
+        info={data?.pagination}
+        onPage={(page) => patchUrl({ page: String(page) })}
+        pageSize={filters.limit}
+        onPageSize={(limit) => patchUrl({ limit: String(limit) })}
+        label="Jobs pagination"
+      />
+    </div>
+  );
+}
