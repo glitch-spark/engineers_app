@@ -10,7 +10,7 @@ export const fmtDuration = (s: number | null) => (s == null ? '—' : s >= 60 ? 
 export const triggerLabel = (r: ScrapeRun) => (r.trigger === 'schedule' ? 'Schedule' : 'Run now');
 
 const sitesLabel = (r: ScrapeRun) =>
-  !r.perSite.length ? 'All' : r.sites.length === 1 && r.sites[0] !== 'all' ? r.sites[0] : `${r.perSite.filter((p) => p.status === 'done').length} / ${r.perSite.length}`;
+  r.sites.length === 1 && r.sites[0] !== 'all' ? r.sites[0] : !r.perSite.length ? 'All' : `${r.perSite.filter((p) => p.status === 'done').length} / ${r.perSite.length}`;
 
 export function StatusBadge({ run }: { run: ScrapeRun }) {
   const bad = run.status === 'failed' || run.status === 'stopped';
