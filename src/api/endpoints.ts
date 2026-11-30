@@ -3801,3 +3801,60 @@ export interface TimingReport {
 export const getTiming = (
   params: ConversionParams,
 ) => apiFetch<TimingReport>(`/stats/applications/timing${qs(params)}`);
+
+// ---------- Job scraper (admin) ----------
+
+export type SizeBand = 'le1k' | '1k_5k' | 'gt5k' | 'unknown';
+export type ScrapedRole =
+  | 'backend' | 'fullstack' | 'frontend' | 'mobile' | 'ml_ai'
+  | 'data' | 'devops_sre' | 'other_swe' | 'non_swe';
+
+export type ScrapedJob = {
+  id: string;
+  url: string;
+  title: string;
+  company: string;
+  companySize: string | null;
+  sizeBand: SizeBand;
+  role: ScrapedRole;
+  location: string;
+  postedAt: string | null;
+  firstSeenAt: string;
+  sites: { site: string; firstSeenAt: string }[];
+  possibleDuplicate: boolean;
+  manual: boolean;
+  exportedAt: string | null;
+  applied: boolean;
+};
+
+/** `GET /job-scraper/jobs` query; lists are comma-joined, empty values omitted. */
+export type ScrapedJobsParams = {
+  site?: string;
+  size?: string;
+  role?: string;
+  postedFrom?: string;
+  postedTo?: string;
+  exported?: 'yes' | 'no';
+  source?: 'scraped' | 'manual';
+  dup?: 'hide' | 'show' | 'only';
+  q?: string;
+  page?: number;
+  limit?: number;
+  sort?: 'posted' | 'seen';
+};
+
+export type ScraperSiteSummary = { site: string; seen: number; new: number; le1k: number; unknown: number };
+export type ScraperSummary = {
+  days: number;
+  since: string;
+  sites: ScraperSiteSummary[];
+  totals: { jobs: number; new: number; le1k: number; unknown: number };
+};
+
+export function listScrapedJobs(params: ScrapedJobsParams) {
+  return apiFetch<{ jobs: ScrapedJob[]; pagination: Pagination }>(`/job-scraper/jobs${qs(params)}`);
+}
+
+export function getScraperSummary(days: number) {
+  return apiFetch<ScraperSummary>(`/job-scraper/summary${qs({ days })}`);
+}
