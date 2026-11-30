@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PlanItem, PlanItemKind, TeamWeekUser } from '../api/endpoints';
 import {
   addColumn, addOwnItem, cell, changed, columnKey, columns, fillColumn, isEmptyRow, ownItems, removeColumn,
-  removeOwnItem, moveToColumn, moveBlocked, setColumnOptions, setColumnTarget, renameColumn, retypeColumn, retypeBlocked, keyTaken, addTaken, rowsToSave, setCell, setOwnWeek, setTarget, fillTarget, weekStatus, bidsPlan, withBids, setBids, fillBids, setColumnDays,
+  removeOwnItem, moveToColumn, moveBlocked, setColumnOptions, setColumnTarget, renameColumn, retypeColumn, retypeBlocked, keyTaken, addTaken, rowsToSave, setCell, setOwnWeek, setTarget, fillTarget, weekStatus, bidsPlan, withBids, setBids, fillBids, setColumnDays, regionPerDay, regionWeeks,
   type GridState,
 } from './teamGrid';
 
@@ -504,5 +504,33 @@ describe('teamGrid', () => {
       expect(s.pinned[0].days).toEqual([5]);
       expect(addColumn(st([user('A')]), 'Goal', 'check', 'goal', undefined, [5]).pinned[0].days).toBeUndefined();
     });
+  });
+});
+
+
+describe('self bids by location: per day <-> week', () => {
+  const athen = { goal: { bidsSelf: 1100, bidsBidder: 0 }, satGoal: { bidsSelf: 100, bidsBidder: 0 } };
+  it("round-trips on the grid's numbers", () => {
+    expect(regionWeeks({ bidsSelfUs: 200 }, athen)).toEqual({ bidsSelfUs: 1100, bidsSelfEu: 0, bidsSelfLatam: 0 });
+    expect(regionPerDay(1100, athen)).toBe(200);
+    expect(regionWeeks({ bidsSelfUs: 100 }, athen).bidsSelfUs).toBe(550);
+    expect(regionPerDay(550, athen)).toBe(100);
+    expect(regionPerDay(regionWeeks({ bidsSelfUs: 37 }, athen).bidsSelfUs, athen)).toBe(37);
+  });
+  it('a split that adds up to the daily total adds up to the week total', () => {
+    const w = regionWeeks({ bidsSelfUs: 67, bidsSelfEu: 67, bidsSelfLatam: 66 }, athen);
+    expect(w.bidsSelfUs + w.bidsSelfEu + w.bidsSelfLatam).toBe(1100);
+  });
+  it('three locations with a Saturday number: every typed day comes back as typed', () => {
+    const p = { goal: { bidsSelf: 31, bidsBidder: 0 }, satGoal: { bidsSelf: 6, bidsBidder: 0 } }; // 5 a day + 6 Sat
+    const w = regionWeeks({ bidsSelfUs: 2, bidsSelfEu: 2, bidsSelfLatam: 1 }, p);
+    expect(w.bidsSelfUs + w.bidsSelfEu + w.bidsSelfLatam).toBe(31);
+    expect([regionPerDay(w.bidsSelfUs, p), regionPerDay(w.bidsSelfEu, p), regionPerDay(w.bidsSelfLatam, p)]).toEqual([2, 2, 1]);
+  });
+  it('an even-split week and an empty one', () => {
+    const even = { goal: { bidsSelf: 1000, bidsBidder: 0 }, satGoal: null };
+    expect(regionPerDay(regionWeeks({ bidsSelfUs: 100 }, even).bidsSelfUs, even)).toBe(100);
+    expect(regionWeeks({ bidsSelfUs: 5 }, { goal: { bidsSelf: 0, bidsBidder: 0 }, satGoal: null }).bidsSelfUs).toBe(0);
+    expect(regionPerDay(0, { goal: { bidsSelf: 0, bidsBidder: 0 }, satGoal: { bidsSelf: 0, bidsBidder: 0 } })).toBe(0);
   });
 });

@@ -56,41 +56,81 @@ describe('WeekPanel', () => {
     expect(save.disabled).toBe(false);
   });
 
-  it('the person splits the self total by the regions they have profiles in; over the total blocks Save', async () => {
-    vi.mocked(api.getDayPlans).mockResolvedValue({ weekStart: '2026-11-16', days: [], profiles: [
-      { id: 'p1', name: 'A', region: 'US', archived: false }, { id: 'p2', name: 'B', region: 'EU', archived: false },
-    ] } as never);
-    vi.mocked(api.putWeekPlan).mockResolvedValue(plan as never);
-    renderPanel('own', { plansOwnWeek: false, goal: { ...counts, bidsSelf: 1000 } });
-    const us = await screen.findByLabelText('Self bids US this week');
-    expect(screen.queryByLabelText('Self bids LATAM this week')).toBeNull(); // no LATAM profile
-    fireEvent.change(us, { target: { value: '1200' } });
-    expect(screen.getByRole('alert').textContent).toContain('200 more than the total');
-    expect((screen.getByRole('button', { name: /save week/i }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(us, { target: { value: '600' } });
-    fireEvent.change(screen.getByLabelText('Self bids EU this week'), { target: { value: '300' } });
-    // every profile is in US / EU: bids left out of the split would make the day's region targets fall short
-    const warn = screen.getByText(/not in any region/);
-    expect(warn.textContent).toBe('100 not in any region: US + EU targets will add up to less than the total');
-    expect(warn.className).toContain('amber');
-    expect((screen.getByRole('button', { name: /save week/i }) as HTMLButtonElement).disabled).toBe(false); // a warning, not a block
-    fireEvent.change(us, { target: { value: '700' } });
-    expect(screen.queryByText(/not in any region|Other \/ no region/)).toBeNull(); // split adds up: nothing left over
-    fireEvent.change(us, { target: { value: '600' } });
-    fireEvent.click(screen.getByRole('button', { name: /save week/i }));
+  // Self bids by location are typed per day (user, 2026-11-30), the unit of the admin's grid: 1,100 a week is
+  // 200 a day Mon-Fri plus 100 on Saturday.
+  const week = { goal: { ...counts, bidsSelf: 1100 }, satGoal: { bidsSelf: 100, bidsBidder: 0 } };
+  const profiles = (...regions: string[]) => vi.mocked(api.getDayPlans).mockResolvedValue({ weekStart: '2026-11-16', days: [],
+    profiles: regions.map((region, i) => ({ id: `p${i}`, name: `P${i}`, region, archived: false })) } as never);
+  const saveButton = () => screen.getByRole('button', { name: /save week/i }) as HTMLButtonElement;
+  const savedGoal = async () => {
+    fireEvent.click(saveButton());
     await waitFor(() => expect(api.putWeekPlan).toHaveBeenCalled());
-    const body = vi.mocked(api.putWeekPlan).mock.calls[0][1] as unknown as { goal: Record<string, number> };
-    expect(body.goal).toMatchObject({ bidsSelf: 1000, bidsSelfUs: 600, bidsSelfEu: 300 });
+    return (vi.mocked(api.putWeekPlan).mock.calls[0][1] as unknown as { goal: Record<string, number> }).goal;
+  };
+
+  it('the person splits the self bids per day across their locations; the week amounts follow', async () => {
+    profiles('US', 'EU');
+    vi.mocked(api.putWeekPlan).mockResolvedValue(plan as never);
+    renderPanel('own', { plansOwnWeek: false, ...week });
+    const us = await screen.findByLabelText('Self bids US per day');
+    expect(screen.queryByLabelText('Self bids LATAM per day')).toBeNull(); // no LATAM profile
+    fireEvent.change(us, { target: { value: '150' } });
+    fireEvent.change(screen.getByLabelText('Self bids EU per day'), { target: { value: '50' } });
+    expect(screen.getByText('Week: US 825 · EU 275 · other 0')).toBeTruthy();
+    expect(screen.queryByText(/not in any region|Other \/ no region|more than the daily total/)).toBeNull();
+    expect(await savedGoal()).toMatchObject({ bidsSelf: 1100, bidsSelfUs: 825, bidsSelfEu: 275 });
   });
 
-  it('with a profile outside US / EU / LATAM the rest of the total is theirs: a plain note, no warning', async () => {
-    vi.mocked(api.getDayPlans).mockResolvedValue({ weekStart: '2026-11-16', days: [], profiles: [
-      { id: 'p1', name: 'A', region: 'US', archived: false }, { id: 'p2', name: 'C', region: 'Canada', archived: false },
-    ] } as never);
-    renderPanel('own', { plansOwnWeek: false, goal: { ...counts, bidsSelf: 1100 } });
-    fireEvent.change(await screen.findByLabelText('Self bids US this week'), { target: { value: '1000' } });
-    expect(screen.getByText('Other / no region: 100')).toBeTruthy();
+  it('over the daily total blocks Save; under it, with every profile in US / EU / LATAM, warns', async () => {
+    profiles('US', 'EU');
+    renderPanel('own', { plansOwnWeek: false, ...week });
+    const us = await screen.findByLabelText('Self bids US per day');
+    fireEvent.change(us, { target: { value: '250' } });
+    expect(screen.getByRole('alert').textContent).toBe('50 / day more than the daily total');
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.change(us, { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText('Self bids EU per day'), { target: { value: '50' } });
+    const warn = screen.getByText(/not in any region/);
+    expect(warn.textContent).toBe('50 / day not in any region: US + EU targets will add up to less than the total');
+    expect(warn.className).toContain('amber');
+    expect(saveButton().disabled).toBe(false); // a warning, not a block
+  });
+
+  it('a split that fills the week is never over, whatever its days round to (an admin rescale)', async () => {
+    profiles('US', 'EU');
+    // 77 a week, 13 a day + 12 Sat; the admin's rescale left US 7 + EU 70, whose days round to 2 + 12 = 14
+    renderPanel('own', { plansOwnWeek: false, goal: { ...counts, bidsSelf: 77, bidsSelfUs: 7, bidsSelfEu: 70 }, satGoal: { bidsSelf: 12, bidsBidder: 0 } });
+    await screen.findByLabelText('Self bids US per day');
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText(/not in any region/)).toBeNull();
+    expect(saveButton().disabled).toBe(false);
+  });
+
+  it('with a profile outside US / EU / LATAM the rest of the day is theirs: a plain note, no warning', async () => {
+    profiles('US', 'Canada');
+    renderPanel('own', { plansOwnWeek: false, ...week });
+    fireEvent.change(await screen.findByLabelText('Self bids US per day'), { target: { value: '150' } });
+    expect(screen.getByText('Other / no region: 50 / day')).toBeTruthy();
+    expect(screen.queryByText(/not in any region/)).toBeNull();
+  });
+
+  it('every profile in one location: no boxes, and saving puts the whole total there', async () => {
+    profiles('US', 'US');
+    vi.mocked(api.putWeekPlan).mockResolvedValue(plan as never);
+    renderPanel('own', { plansOwnWeek: false, ...week, goal: { ...week.goal, bidsSelfUs: 200 } }); // a week typed as 200
+    expect(await screen.findByText('All 200 / day count as US')).toBeTruthy();
+    expect(screen.queryByLabelText('Self bids US per day')).toBeNull();
+    expect(await savedGoal()).toMatchObject({ bidsSelf: 1100, bidsSelfUs: 1100, bidsSelfEu: 0, bidsSelfLatam: 0 });
+  });
+
+  it("the admin sees the person's split per day, read-only, and never sends it", async () => {
+    profiles('US', 'EU');
+    vi.mocked(api.putTeamWeek).mockResolvedValue({ results: [{ ok: true }] } as never);
+    renderPanel('admin', { plansOwnWeek: false, ...week, goal: { ...week.goal, bidsSelfUs: 825, bidsSelfEu: 275 } });
+    expect(await screen.findByText('Week: US 825 · EU 275 · other 0')).toBeTruthy();
+    expect(screen.queryByLabelText('Self bids US per day')).toBeNull();
+    expect(screen.getByText('150')).toBeTruthy();
+    expect(screen.getByText('50')).toBeTruthy();
   });
 
   it('own + plansOwnWeek false: read-only plan, note, recap editable, Save sends the recap', async () => {
