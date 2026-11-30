@@ -161,8 +161,9 @@ export function regionPerDay(week: number, p: HasBids): number {
 
 /**
  * The week amounts for self bids typed per day by location (user, 2026-11-30: the grid's unit). Each is the week
- * total in the proportion of the day: `round(T * d / D)`. When the days add up to the daily total exactly, the last
- * location typed takes the rest, so the week adds up exactly too. No self total: all 0.
+ * total in the proportion of the day: `round(T * d / D)`. When the days add up to the daily total exactly, one location
+ * (in US / EU / LATAM order, the last that stays as typed) takes the rest, so the week adds up exactly too. No self
+ * total: all 0.
  */
 export function regionWeeks(perDay: Partial<Record<SelfRegionField, number>>, p: HasBids): Record<SelfRegionField, number> {
   const total = p.goal.bidsSelf;
@@ -172,8 +173,12 @@ export function regionWeeks(perDay: Partial<Record<SelfRegionField, number>>, p:
   const typed = SELF_REGIONS.filter((r) => (perDay[r.field] ?? 0) > 0).map((r) => r.field);
   for (const f of typed) out[f] = Math.round((total * perDay[f]!) / daily);
   if (typed.length && typed.reduce((s, f) => s + perDay[f]!, 0) === daily) {
-    const last = typed[typed.length - 1];
-    out[last] = total - typed.slice(0, -1).reduce((s, f) => s + out[f], 0);
+    // The rest of the week goes to a location whose day it leaves as typed (the last one that can take it; a unit
+    // more can tip one over a Saturday share).
+    const rounded = { ...out };
+    const fill = (f: SelfRegionField) => ({ ...rounded, [f]: total - typed.filter((g) => g !== f).reduce((s, g) => s + rounded[g], 0) });
+    const asTyped = (w: Record<SelfRegionField, number>) => typed.every((f) => regionPerDay(w[f], p) === perDay[f]);
+    return [...typed].reverse().map(fill).find(asTyped) ?? fill(typed[typed.length - 1]);
   }
   return out;
 }

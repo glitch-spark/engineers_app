@@ -90,8 +90,11 @@ export default function WeekPanel({
   const perDay = (f: SelfRegionField) => (split ? regionPerDay(form!.goal[f] ?? 0, split) : 0);
   // Every live profile in one location: that location is the whole total, so there is nothing to split.
   const oneRegion = onlySplitRegions && profileRegions.size === 1 ? [...profileRegions][0] : null;
-  const splitLeft = dailySelf - regions.reduce((sum, r) => sum + perDay(r.field), 0); // per day
-  const splitOver = !!form && !oneRegion && splitLeft < 0;
+  // Over / under is the week's (what the server holds to): the days only say by how much, and their rounding can
+  // put a week that adds up exactly a bid over or under per day.
+  const weekLeft = form ? form.goal.bidsSelf - selfRegionsTotal(form.goal) : 0;
+  const dayGap = Math.max(Math.abs(dailySelf - regions.reduce((sum, r) => sum + perDay(r.field), 0)), 1);
+  const splitOver = !!form && !oneRegion && weekLeft < 0;
   const typePerDay = (field: SelfRegionField, n: number) => {
     if (!form || !split) return;
     const byDay = Object.fromEntries(regions.map((r) => [r.field, r.field === field ? n : perDay(r.field)]));
@@ -249,13 +252,13 @@ export default function WeekPanel({
                         </label>
                       ))}
                       <span className="pb-2 text-xs text-muted">
-                        {splitOver ? <span className="text-red-600 dark:text-red-400" role="alert">{num(-splitLeft)} / day more than the daily total</span>
-                          : splitLeft === 0 ? null
+                        {splitOver ? <span className="text-red-600 dark:text-red-400" role="alert">{num(dayGap)} / day more than the daily total</span>
+                          : weekLeft === 0 ? null
                           : onlySplitRegions ? (
                             <span className="text-amber-700 dark:text-amber-400" role="status">
-                              {num(splitLeft)} / day not in any region: {regions.map((r) => r.label).join(' + ')} targets will add up to less than the total
+                              {num(dayGap)} / day not in any region: {regions.map((r) => r.label).join(' + ')} targets will add up to less than the total
                             </span>
-                          ) : `Other / no region: ${num(splitLeft)} / day`}
+                          ) : `Other / no region: ${num(dayGap)} / day`}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-muted">

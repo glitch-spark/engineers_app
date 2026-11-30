@@ -96,6 +96,16 @@ describe('WeekPanel', () => {
     expect(saveButton().disabled).toBe(false); // a warning, not a block
   });
 
+  it('a split that fills the week is never over, whatever its days round to (an admin rescale)', async () => {
+    profiles('US', 'EU');
+    // 77 a week, 13 a day + 12 Sat; the admin's rescale left US 7 + EU 70, whose days round to 2 + 12 = 14
+    renderPanel('own', { plansOwnWeek: false, goal: { ...counts, bidsSelf: 77, bidsSelfUs: 7, bidsSelfEu: 70 }, satGoal: { bidsSelf: 12, bidsBidder: 0 } });
+    await screen.findByLabelText('Self bids US per day');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/not in any region/)).toBeNull();
+    expect(saveButton().disabled).toBe(false);
+  });
+
   it('with a profile outside US / EU / LATAM the rest of the day is theirs: a plain note, no warning', async () => {
     profiles('US', 'Canada');
     renderPanel('own', { plansOwnWeek: false, ...week });

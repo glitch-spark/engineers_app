@@ -521,6 +521,12 @@ describe('self bids by location: per day <-> week', () => {
     const w = regionWeeks({ bidsSelfUs: 67, bidsSelfEu: 67, bidsSelfLatam: 66 }, athen);
     expect(w.bidsSelfUs + w.bidsSelfEu + w.bidsSelfLatam).toBe(1100);
   });
+  it('three locations with a Saturday number: every typed day comes back as typed', () => {
+    const p = { goal: { bidsSelf: 31, bidsBidder: 0 }, satGoal: { bidsSelf: 6, bidsBidder: 0 } }; // 5 a day + 6 Sat
+    const w = regionWeeks({ bidsSelfUs: 2, bidsSelfEu: 2, bidsSelfLatam: 1 }, p);
+    expect(w.bidsSelfUs + w.bidsSelfEu + w.bidsSelfLatam).toBe(31);
+    expect([regionPerDay(w.bidsSelfUs, p), regionPerDay(w.bidsSelfEu, p), regionPerDay(w.bidsSelfLatam, p)]).toEqual([2, 2, 1]);
+  });
   it('an even-split week and an empty one', () => {
     const even = { goal: { bidsSelf: 1000, bidsBidder: 0 }, satGoal: null };
     expect(regionPerDay(regionWeeks({ bidsSelfUs: 100 }, even).bidsSelfUs, even)).toBe(100);
