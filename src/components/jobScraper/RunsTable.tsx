@@ -10,7 +10,7 @@ export const fmtDuration = (s: number | null) => (s == null ? '—' : s >= 60 ? 
 export const triggerLabel = (r: ScrapeRun) => (r.trigger === 'schedule' ? 'Schedule' : 'Run now');
 
 const sitesLabel = (r: ScrapeRun) =>
-  r.sites.length === 1 && r.sites[0] !== 'all' ? r.sites[0] : `${r.perSite.filter((p) => p.status === 'done').length} / ${r.perSite.length}`;
+  !r.perSite.length ? 'All' : r.sites.length === 1 && r.sites[0] !== 'all' ? r.sites[0] : `${r.perSite.filter((p) => p.status === 'done').length} / ${r.perSite.length}`;
 
 export function StatusBadge({ run }: { run: ScrapeRun }) {
   const bad = run.status === 'failed' || run.status === 'stopped';
@@ -41,7 +41,9 @@ export function RunsTable({ runs, loading, error, onSelect }: {
           {runs.length === 0 ? (
             <tr><td colSpan={HEADERS.length} className="p-6 text-sm text-muted">No runs yet.</td></tr>
           ) : runs.map((r) => (
-            <tr key={r.id} className="cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-900" onClick={() => onSelect(r.id)}>
+            <tr key={r.id} className="cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-900" tabIndex={0}
+              onClick={() => onSelect(r.id)}
+              onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(r.id); } }}>
               <td className="px-3 py-2 whitespace-nowrap">{parseUtc(r.startedAt ?? r.createdAt).toLocaleString()}</td>
               <td className="px-3 py-2">{triggerLabel(r)}</td>
               <td className="px-3 py-2 whitespace-nowrap">{sitesLabel(r)}</td>

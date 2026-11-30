@@ -47,6 +47,18 @@ describe('RunsTable', () => {
     expect(screen.getByText('indeed failed')).toBeTruthy();
   });
 
+  it('Enter on a row selects it', () => {
+    const onSelect = vi.fn();
+    wrap(<RunsTable runs={[row()]} loading={false} onSelect={onSelect} />);
+    fireEvent.keyDown(screen.getByText('Schedule').closest('tr') as HTMLElement, { key: 'Enter' });
+    expect(onSelect).toHaveBeenCalledWith('r1');
+  });
+
+  it('queued all-sites run shows All, not 0 / 0', () => {
+    wrap(<RunsTable runs={[row({ status: 'queued', perSite: [] })]} loading={false} onSelect={() => {}} />);
+    expect(screen.getByText('All')).toBeTruthy();
+  });
+
   it('row click selects the run', () => {
     const onSelect = vi.fn();
     wrap(<RunsTable runs={[row()]} loading={false} onSelect={onSelect} />);
