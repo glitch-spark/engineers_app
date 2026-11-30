@@ -1,6 +1,7 @@
 import { hasTarget } from '../api/endpoints';
 import type { PlanItem, PlanItemIn, PlanItemKind, SatGoal, TeamWeekRowIn, TeamWeekUser } from '../api/endpoints';
 import { normDays, type Days } from './planDays';
+import { SELF_REGIONS, type SelfRegionField } from './reportWeek';
 
 export type Scope = 'routine' | 'goal';
 export type TargetKey = 'bidsSelf' | 'bidsBidder' | 'interviewsSelf';
@@ -115,7 +116,7 @@ export function addColumn(s: GridState, text: string, kind: PlanItemKind, scope:
 }
 
 export type BidKey = 'bidsSelf' | 'bidsBidder';
-type HasBids = { goal: { bidsSelf: number; bidsBidder: number }; satGoal?: SatGoal | null };
+export type HasBids = { goal: { bidsSelf: number; bidsBidder: number }; satGoal?: SatGoal | null };
 
 /**
  * A bid target as typed: per Mon–Fri day plus Saturday's extra (bidder bids: Mon–Fri only). Stored as the week's total
@@ -139,6 +140,42 @@ export function withBids<T extends HasBids>(p: T, k: BidKey, patch: { daily?: nu
   const daily = patch.daily ?? cur.daily;
   const sat = k === 'bidsBidder' ? 0 : patch.sat ?? cur.sat;
   return { ...p, goal: { ...p.goal, [k]: daily * 5 + sat }, satGoal: { bidsSelf: null, bidsBidder: null, ...p.satGoal, [k]: sat } };
+}
+
+/** Python's round(): halves to the even number, so a share here matches the server's (`plan_auto._sat_shares`). */
+const roundHalfEven = (x: number): number => {
+  const f = Math.floor(x);
+  const d = x - f;
+  return d > 0.5 || (d === 0.5 && f % 2 !== 0) ? f + 1 : f;
+};
+
+/** A location's Mon–Fri day target from its week amount, as the server works it out: Saturday takes the location's
+ *  share of the self Saturday number (even split over Mon–Sat when there is none). */
+export function regionPerDay(week: number, p: HasBids): number {
+  const total = p.goal.bidsSelf;
+  const sat = p.satGoal?.bidsSelf;
+  if (sat == null) return Math.ceil(week / 6);
+  const satR = total ? roundHalfEven((week * sat) / total) : 0;
+  return Math.ceil(Math.max(week - Math.min(satR, week), 0) / 5);
+}
+
+/**
+ * The week amounts for self bids typed per day by location (user, 2026-11-30: the grid's unit). Each is the week
+ * total in the proportion of the day: `round(T * d / D)`. When the days add up to the daily total exactly, the last
+ * location typed takes the rest, so the week adds up exactly too. No self total: all 0.
+ */
+export function regionWeeks(perDay: Partial<Record<SelfRegionField, number>>, p: HasBids): Record<SelfRegionField, number> {
+  const total = p.goal.bidsSelf;
+  const daily = bidsPlan(p, 'bidsSelf').daily;
+  const out = { bidsSelfUs: 0, bidsSelfEu: 0, bidsSelfLatam: 0 };
+  if (!daily) return out;
+  const typed = SELF_REGIONS.filter((r) => (perDay[r.field] ?? 0) > 0).map((r) => r.field);
+  for (const f of typed) out[f] = Math.round((total * perDay[f]!) / daily);
+  if (typed.length && typed.reduce((s, f) => s + perDay[f]!, 0) === daily) {
+    const last = typed[typed.length - 1];
+    out[last] = total - typed.slice(0, -1).reduce((s, f) => s + out[f], 0);
+  }
+  return out;
 }
 
 export const setBids = (s: GridState, userId: string, k: BidKey, patch: { daily?: number; sat?: number }): GridState =>
