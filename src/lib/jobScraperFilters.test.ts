@@ -45,4 +45,9 @@ describe('jobScraperFilters', () => {
     expect(jobScraperCanClear(v())).toBe(false);
     expect(jobScraperCanClear(v({ band: 'le1k' }))).toBe(true);
   });
+
+  it('run key maps to run param', () => {
+    expect(jobScraperListParams(parseJobScraperValues(v({ run: 'r1' }))).run).toBe('r1');
+    expect('run' in jobScraperListParams(parseJobScraperValues(v()))).toBe(false);
+  });
 });

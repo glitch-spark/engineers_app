@@ -1,0 +1,60 @@
+import type { ScrapeRun, ScrapeRunRow } from '../../api/endpoints';
+import { parseUtc } from '../../lib/jobScraperFilters';
+import LoadingSpinner from '../LoadingSpinner';
+
+export const isActive = (r: Pick<ScrapeRun, 'status'>) => ['queued', 'claimed', 'running'].includes(r.status);
+
+export const fmtDuration = (s: number | null) => (s == null ? '—' : s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`);
+
+// requestedBy is a user id, not a name, so a manual run is just "Run now".
+export const triggerLabel = (r: ScrapeRun) => (r.trigger === 'schedule' ? 'Schedule' : 'Run now');
+
+const sitesLabel = (r: ScrapeRun) =>
+  r.sites.length === 1 && r.sites[0] !== 'all' ? r.sites[0] : `${r.perSite.filter((p) => p.status === 'done').length} / ${r.perSite.length}`;
+
+export function StatusBadge({ run }: { run: ScrapeRun }) {
+  const bad = run.status === 'failed' || run.status === 'stopped';
+  return (
+    <div>
+      <span className="rounded border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5 text-xs">{run.status}</span>
+      {bad && run.stopReason && <div className="mt-0.5 text-xs text-muted">{run.stopReason}</div>}
+    </div>
+  );
+}
+
+const HEADERS = ['Started', 'Trigger', 'Sites', 'Found', 'New', 'Duplicates', '≤1k', 'Status', 'Duration'];
+
+export function RunsTable({ runs, loading, error, onSelect }: {
+  runs: ScrapeRunRow[]; loading: boolean; error?: string; onSelect: (id: string) => void;
+}) {
+  const alert = error ? <p role="alert" className="p-6 text-sm text-red-700 dark:text-red-400">Couldn't load runs: {error}</p> : null;
+  if (error && runs.length === 0) return <div className="table-wrap">{alert}</div>;
+  if (loading && runs.length === 0) return <LoadingSpinner className="p-6" text="Loading..." />;
+  return (
+    <div className="table-wrap">
+      {alert}
+      <table className="min-w-full text-sm">
+        <thead className="table-head">
+          <tr>{HEADERS.map((h) => <th key={h} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>)}</tr>
+        </thead>
+        <tbody className="row-divider">
+          {runs.length === 0 ? (
+            <tr><td colSpan={HEADERS.length} className="p-6 text-sm text-muted">No runs yet.</td></tr>
+          ) : runs.map((r) => (
+            <tr key={r.id} className="cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-900" onClick={() => onSelect(r.id)}>
+              <td className="px-3 py-2 whitespace-nowrap">{parseUtc(r.startedAt ?? r.createdAt).toLocaleString()}</td>
+              <td className="px-3 py-2">{triggerLabel(r)}</td>
+              <td className="px-3 py-2 whitespace-nowrap">{sitesLabel(r)}</td>
+              <td className="px-3 py-2">{r.totals.found}</td>
+              <td className="px-3 py-2">{r.totals.new}</td>
+              <td className="px-3 py-2">{r.totals.duplicate}</td>
+              <td className="px-3 py-2">{r.totals.le1k}</td>
+              <td className="px-3 py-2"><StatusBadge run={r} /></td>
+              <td className="px-3 py-2 whitespace-nowrap">{fmtDuration(r.durationSeconds)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

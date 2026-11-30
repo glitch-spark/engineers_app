@@ -3838,6 +3838,8 @@ export type ScrapedJobsParams = {
   source?: 'scraped' | 'manual';
   dup?: 'hide' | 'show' | 'only';
   q?: string;
+  /** Only jobs first found by this scrape run. */
+  run?: string;
   page?: number;
   limit?: number;
   sort?: 'posted' | 'seen';
@@ -3859,7 +3861,19 @@ export function getScraperSummary(days: number) {
   return apiFetch<ScraperSummary>(`/job-scraper/summary${qs({ days })}`);
 }
 
-export type SiteProgress = Record<string, unknown> & { site: string; status?: string };
+export type SiteProgress = {
+  site: string;
+  status: 'pending' | 'running' | 'done' | 'failed';
+  found: number;
+  new: number;
+  duplicate: number;
+  possibleDuplicate: number;
+  invalid: number;
+  le1k: number;
+  error: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
 export type ScrapeSchedule = { enabled: boolean; time: string; timezone: string; sites: string[] };
 /** Timestamps are naive-UTC ISO strings (no "Z"). */
 export type ScrapeRun = {

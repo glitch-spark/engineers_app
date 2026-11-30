@@ -8,7 +8,7 @@ import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../components/Pagination';
 import type { ScrapedJobsParams, ScrapedRole, SizeBand } from '../api/endpoints';
 
 export type JobScraperKey =
-  | 'site' | 'band' | 'role' | 'from' | 'to' | 'exported' | 'source' | 'dup' | 'q' | 'sort' | 'page' | 'limit';
+  | 'site' | 'band' | 'role' | 'from' | 'to' | 'exported' | 'source' | 'dup' | 'q' | 'run' | 'sort' | 'page' | 'limit';
 export type JobScraperUrlValues = Record<JobScraperKey, string>;
 
 export const JOB_SCRAPER_URL_DEFAULTS: JobScraperUrlValues = {
@@ -21,6 +21,7 @@ export const JOB_SCRAPER_URL_DEFAULTS: JobScraperUrlValues = {
   source: '',
   dup: 'hide',
   q: '',
+  run: '',
   sort: 'posted',
   page: '1',
   limit: String(DEFAULT_PAGE_SIZE),
@@ -55,6 +56,7 @@ export type JobScraperFilters = {
   source: '' | 'scraped' | 'manual';
   dup: 'hide' | 'show' | 'only';
   q: string;
+  run: string;
   sort: 'posted' | 'seen';
   page: number;
   limit: number;
@@ -84,6 +86,7 @@ export function parseJobScraperValues(values: JobScraperUrlValues): JobScraperFi
     source: pickOne(values.source, ['', 'scraped', 'manual'] as const, ''),
     dup: pickOne(values.dup, ['hide', 'show', 'only'] as const, 'hide'),
     q: values.q,
+    run: values.run.trim(),
     sort: pickOne(values.sort, ['posted', 'seen'] as const, 'posted'),
     page: Number.isFinite(page) && page > 1 ? page : 1,
     limit: PAGE_SIZES.includes(limit) ? limit : DEFAULT_PAGE_SIZE,
@@ -101,6 +104,7 @@ export function jobScraperListParams(f: JobScraperFilters): ScrapedJobsParams {
   if (f.exported) p.exported = f.exported;
   if (f.source) p.source = f.source;
   if (f.q.trim()) p.q = f.q.trim();
+  if (f.run) p.run = f.run;
   return p;
 }
 
@@ -111,7 +115,7 @@ export function jobScraperCanClear(values: JobScraperUrlValues): boolean {
 
 /** What Clear puts back. */
 export const JOB_SCRAPER_CLEAR_KEYS: JobScraperKey[] = [
-  'site', 'band', 'role', 'from', 'to', 'exported', 'source', 'dup', 'q',
+  'site', 'band', 'role', 'from', 'to', 'exported', 'source', 'dup', 'q', 'run',
 ];
 
 /** Backend timestamps are naive UTC (no "Z"); parse them as UTC. */

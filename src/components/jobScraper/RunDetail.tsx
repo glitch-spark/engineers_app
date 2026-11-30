@@ -1,0 +1,89 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import useSWR from 'swr';
+import * as api from '../../api/endpoints';
+import { notify } from '../../lib/notify';
+import { parseUtc } from '../../lib/jobScraperFilters';
+import ConfirmDialog from '../ConfirmDialog';
+import LoadingSpinner from '../LoadingSpinner';
+import SidePanel from '../SidePanel';
+import { StatusBadge, isActive, triggerLabel } from './RunsTable';
+
+export default function RunDetail({ runId, onClose, onChanged }: { runId: string; onClose: () => void; onChanged: () => void }) {
+  const { data: run, error, mutate } = useSWR(['job-scraper-run', runId] as const, () => api.getScrapeRun(runId), {
+    refreshInterval: (d) => (d && isActive(d) ? 5000 : 0),
+  });
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function cancel() {
+    setBusy(true);
+    try {
+      await api.cancelScrapeRun(runId);
+      notify.success('Cancel requested');
+      void mutate();
+      onChanged();
+    } catch (e) {
+      notify.error(e);
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+    }
+  }
+
+  const active = !!run && isActive(run);
+  return (
+    <SidePanel
+      open
+      wide
+      title="Run detail"
+      subtitle={run && `${triggerLabel(run)} · ${parseUtc(run.startedAt ?? run.createdAt).toLocaleString()}`}
+      onClose={onClose}
+      footer={run && (
+        <div className="flex items-center justify-between gap-2">
+          <Link className="btn" to={`/job-scraper?tab=jobs&run=${encodeURIComponent(run.id)}`}>View jobs</Link>
+          {active && <button type="button" className="btn" disabled={run.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>}
+        </div>
+      )}
+    >
+      {!run ? (
+        error
+          ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load run: {error instanceof Error ? error.message : String(error)}</p>
+          : <LoadingSpinner className="p-6" text="Loading..." />
+      ) : (
+        <div className="space-y-3">
+          <StatusBadge run={run} />
+          <div className="table-wrap">
+            <table className="min-w-full text-sm">
+              <thead className="table-head">
+                <tr>{['Site', 'Status', 'Found', 'New', 'Duplicates', '≤1k', 'Error'].map((h) => <th key={h} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>)}</tr>
+              </thead>
+              <tbody className="row-divider">
+                {run.perSite.map((p) => (
+                  <tr key={p.site}>
+                    <td className="px-3 py-2">{p.site}</td>
+                    <td className="px-3 py-2">{p.status}</td>
+                    <td className="px-3 py-2">{p.found}</td>
+                    <td className="px-3 py-2">{p.new}</td>
+                    <td className="px-3 py-2">{p.duplicate}</td>
+                    <td className="px-3 py-2">{p.le1k}</td>
+                    <td className="px-3 py-2 text-red-700 dark:text-red-400">{p.error}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+      <ConfirmDialog
+        open={confirming}
+        title="Cancel this run?"
+        body={<p>The scraper stops after the site it is on. Jobs already found are kept.</p>}
+        confirmLabel="Yes, cancel run"
+        busy={busy}
+        onConfirm={cancel}
+        onCancel={() => setConfirming(false)}
+      />
+    </SidePanel>
+  );
+}

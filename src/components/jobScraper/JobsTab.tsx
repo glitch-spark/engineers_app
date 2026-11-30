@@ -4,7 +4,7 @@ import * as api from '../../api/endpoints';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import {
   JOB_SCRAPER_CLEAR_KEYS, JOB_SCRAPER_URL_DEFAULTS, ROLE_LABEL, SIZE_BAND_LABEL,
-  jobScraperCanClear, jobScraperListParams, parseJobScraperValues, type JobScraperKey,
+  jobScraperCanClear, jobScraperListParams, parseJobScraperValues, parseUtc, type JobScraperKey,
 } from '../../lib/jobScraperFilters';
 import { presetOptions, rangeFor } from '../../lib/dateRange';
 import FilterBar, { FilterField } from '../filters/FilterBar';
@@ -30,6 +30,9 @@ export default function JobsTab({ sites }: { sites: string[] }) {
   const { data, error, isLoading } = useSWR(['job-scraper-jobs', params] as const, () => api.listScrapedJobs(params), {
     keepPreviousData: true,
   });
+
+  const { data: runInfo } = useSWR(filters.run ? ['job-scraper-run', filters.run] as const : null, () => api.getScrapeRun(filters.run));
+  const runStarted = runInfo ? runInfo.startedAt ?? runInfo.createdAt : null;
 
   const siteOptions = [{ value: '', label: 'All sites' }, ...(filters.site && !sites.includes(filters.site) ? [...sites, filters.site] : sites).map((s) => ({ value: s, label: s }))];
   const range = filters.from || filters.to
@@ -84,6 +87,15 @@ export default function JobsTab({ sites }: { sites: string[] }) {
             options={[{ value: 'posted', label: 'Newest posted' }, { value: 'seen', label: 'Newest seen' }]} />
         </FilterField>
       </FilterBar>
+
+      {filters.run && (
+        <div>
+          <span className="inline-flex items-center gap-1 rounded border border-zinc-200 dark:border-zinc-700 px-2 py-0.5 text-xs">
+            Run {runStarted ? parseUtc(runStarted).toLocaleString() : filters.run}
+            <button type="button" aria-label="Clear run filter" onClick={() => patchUrl({ run: '' })}>×</button>
+          </span>
+        </div>
+      )}
 
       <JobsTable jobs={data?.jobs ?? []} loading={isLoading} error={error ? (error instanceof Error ? error.message : 'Unknown error') : undefined} />
 
