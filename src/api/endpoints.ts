@@ -3880,6 +3880,7 @@ export type ScrapeRun = {
   id: string;
   trigger: 'manual' | 'schedule' | string;
   requestedBy: string | null;
+  requestedByName?: string | null;
   sites: string[];
   status: string;
   scheduledFor: string | null;

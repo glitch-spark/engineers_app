@@ -6,11 +6,16 @@ export const isActive = (r: Pick<ScrapeRun, 'status'>) => ['queued', 'claimed', 
 
 export const fmtDuration = (s: number | null) => (s == null ? '—' : s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`);
 
-// requestedBy is a user id, not a name, so a manual run is just "Run now".
-export const triggerLabel = (r: ScrapeRun) => (r.trigger === 'schedule' ? 'Schedule' : 'Run now');
+export const triggerLabel = (r: ScrapeRun) =>
+  r.trigger === 'schedule' ? 'Schedule' : r.requestedByName ? `Run now (${r.requestedByName})` : 'Run now';
 
-const sitesLabel = (r: ScrapeRun) =>
-  r.sites.length === 1 && r.sites[0] !== 'all' ? r.sites[0] : !r.perSite.length ? 'All' : `${r.perSite.filter((p) => p.status === 'done').length} / ${r.perSite.length}`;
+// An active "all" run's site list grows as sites start, so a total would mislead.
+const sitesLabel = (r: ScrapeRun) => {
+  if (r.sites.length === 1 && r.sites[0] !== 'all') return r.sites[0];
+  if (!r.perSite.length) return 'All';
+  const done = r.perSite.filter((p) => p.status === 'done').length;
+  return isActive(r) ? `${done} done` : `${done} / ${r.perSite.length}`;
+};
 
 export function StatusBadge({ run }: { run: ScrapeRun }) {
   const bad = run.status === 'failed' || run.status === 'stopped';

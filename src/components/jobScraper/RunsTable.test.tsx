@@ -41,6 +41,15 @@ describe('RunsTable', () => {
     expect(screen.getAllByText('2m 5s').length).toBe(2);
   });
 
+  it('shows requester name; active all run shows done count only', () => {
+    wrap(<RunsTable runs={[
+      row({ id: 'r2', trigger: 'manual', requestedByName: 'Ann', sites: ['all'] }),
+      row({ id: 'r3', status: 'running', perSite: [site('dice'), site('indeed', { status: 'running' })] }),
+    ]} loading={false} onSelect={() => {}} />);
+    expect(screen.getByText('Run now (Ann)')).toBeTruthy();
+    expect(screen.getByText('1 done')).toBeTruthy();
+  });
+
   it('stopped run shows its reason', () => {
     wrap(<RunsTable runs={[row({ status: 'stopped', stopReason: 'indeed failed' })]} loading={false} onSelect={() => {}} />);
     expect(screen.getByText('stopped')).toBeTruthy();

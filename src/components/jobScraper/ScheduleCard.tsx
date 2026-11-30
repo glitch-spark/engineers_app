@@ -10,7 +10,7 @@ export default function ScheduleCard({ status, sites, onSaved }: { status: Scrap
     <section className="card p-4 space-y-3" aria-label="Schedule">
       <p className="text-sm">
         Daily at {s.time} ({s.timezone}) · {s.enabled ? 'On' : 'Off'} · Sites: {s.sites[0] === 'all' ? 'All' : s.sites.join(', ')}
-        {s.enabled && status.nextScheduledAt && <> · next run {parseUtc(status.nextScheduledAt).toLocaleString()}</>}
+        {s.enabled && status.nextScheduledAt && <> · next run {parseUtc(status.nextScheduledAt).toLocaleString()} ({s.timezone})</>}
       </p>
       <button type="button" className="btn" onClick={() => setOpen(true)}>Edit schedule</button>
       {open && <ScheduleModal schedule={s} sites={sites} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); onSaved(); }} />}

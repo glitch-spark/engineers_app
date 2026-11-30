@@ -14,7 +14,7 @@ export default function ScraperCard({ status, sites, onChanged }: { status: api.
     setBusy(true);
     try {
       await api.startScrapeRun(s);
-      notify.success('Run queued');
+      notify.success(status.online ? 'Run queued' : 'Queued — will start when the scraper checks in');
     } catch (e) {
       notify.error(e); // 409 carries the API message
     } finally {
