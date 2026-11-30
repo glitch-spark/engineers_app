@@ -41,7 +41,7 @@ function renderAt(url = '/job-scraper') {
 
 beforeEach(() => {
   auth.user = { id: 'u1', role: 'admin' };
-  api.listScrapedJobs.mockResolvedValue({ jobs: [], pagination: { page: 1, limit: 25, total: 0, pages: 1 } });
+  api.listScrapedJobs.mockResolvedValue({ jobs: [], pagination: { page: 1, limit: 25, total: 0, totalPages: 1, hasNext: false, hasPrev: false } });
   api.getScraperSummary.mockResolvedValue(SUMMARY);
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });

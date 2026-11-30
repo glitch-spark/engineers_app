@@ -90,4 +90,9 @@ describe('SearchFilter', () => {
     render(<SearchFilter value="" onChange={vi.fn()} placeholder="Search…" />);
     expect(box().hasAttribute('aria-describedby')).toBe(false);
   });
+
+  it('forwards maxLength to the input', () => {
+    render(<SearchFilter value="" onChange={vi.fn()} placeholder="Search…" maxLength={100} />);
+    expect(box().maxLength).toBe(100);
+  });
 });

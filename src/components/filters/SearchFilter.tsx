@@ -15,6 +15,7 @@ export default function SearchFilter({
   label = 'Search',
   width = 'w-64',
   description,
+  maxLength,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -24,6 +25,7 @@ export default function SearchFilter({
   width?: string;
   /** Screen-reader-only hint, linked to the box with `aria-describedby` (e.g. how multiple words are matched). */
   description?: string;
+  maxLength?: number;
 }) {
   const id = useId();
   const [text, setText] = useState(value);
@@ -83,6 +85,7 @@ export default function SearchFilter({
           type="text"
           role="searchbox"
           autoComplete="off"
+          maxLength={maxLength}
           className="input !pl-9 !pr-8"
           placeholder={placeholder}
           aria-describedby={description ? `${id}-desc` : undefined}

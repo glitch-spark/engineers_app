@@ -69,4 +69,10 @@ describe('JobsTable', () => {
     expect(a.getAttribute('target')).toBe('_blank');
     expect(a.getAttribute('rel')).toBe('noopener noreferrer');
   });
+
+  it('shows the error above existing rows', () => {
+    render(<JobsTable loading={false} error="boom" jobs={[job()]} />);
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't load jobs: boom");
+    expect(screen.getByText('Backend Engineer')).toBeTruthy();
+  });
 });

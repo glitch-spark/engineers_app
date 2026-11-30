@@ -8,12 +8,12 @@ const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(
 const BADGE = 'rounded border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5 text-xs';
 
 export function JobsTable({ jobs, loading, error }: { jobs: ScrapedJob[]; loading: boolean; error?: string }) {
-  if (error && jobs.length === 0) {
-    return <div className="table-wrap"><p role="alert" className="p-6 text-sm text-red-700 dark:text-red-400">Couldn't load jobs: {error}</p></div>;
-  }
+  const alert = error ? <p role="alert" className="p-6 text-sm text-red-700 dark:text-red-400">Couldn't load jobs: {error}</p> : null;
+  if (error && jobs.length === 0) return <div className="table-wrap">{alert}</div>;
   if (loading && jobs.length === 0) return <LoadingSpinner className="p-6" text="Loading..." />;
   return (
     <div className="table-wrap">
+      {alert}
       <table className="min-w-full text-sm">
         <thead className="table-head">
           <tr>

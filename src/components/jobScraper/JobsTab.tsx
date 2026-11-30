@@ -31,7 +31,7 @@ export default function JobsTab({ sites }: { sites: string[] }) {
     keepPreviousData: true,
   });
 
-  const siteOptions = [{ value: '', label: 'All sites' }, ...sites.map((s) => ({ value: s, label: s }))];
+  const siteOptions = [{ value: '', label: 'All sites' }, ...(filters.site && !sites.includes(filters.site) ? [...sites, filters.site] : sites).map((s) => ({ value: s, label: s }))];
   const range = filters.from || filters.to
     ? { preset: 'custom' as const, from: filters.from, to: filters.to }
     : { preset: 'all_time' as const };
@@ -42,7 +42,7 @@ export default function JobsTab({ sites }: { sites: string[] }) {
         canClear={jobScraperCanClear(urlValues)}
         onClear={() => patchUrl(Object.fromEntries(JOB_SCRAPER_CLEAR_KEYS.map((k) => [k, undefined])) as Partial<Record<JobScraperKey, string>>)}
       >
-        <SearchFilter label="Search" value={filters.q} onChange={(q) => patchUrl({ q })} placeholder="Title or company…" />
+        <SearchFilter label="Search" value={filters.q} onChange={(q) => patchUrl({ q })} placeholder="Title or company…" maxLength={100} />
         <FilterField label="Site" htmlFor={`${id}-site`}>
           <Select id={`${id}-site`} className="w-full text-sm" value={filters.site} onChange={(site) => patchUrl({ site })} options={siteOptions} />
         </FilterField>
