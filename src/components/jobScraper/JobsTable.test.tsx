@@ -56,4 +56,17 @@ describe('JobsTable', () => {
     render(<JobsTable loading={false} jobs={[job({ url: 'javascript:alert(1)' })]} />);
     expect(screen.getByText('Backend Engineer').closest('a')?.getAttribute('href') ?? null).toBeNull();
   });
+
+  it('shows an error message instead of the empty state', () => {
+    render(<JobsTable loading={false} jobs={[]} error="boom" />);
+    expect(screen.getByRole('alert').textContent).toContain('boom');
+    expect(screen.queryByText('No jobs match these filters.')).toBeNull();
+  });
+
+  it('title link opens in a new tab safely', () => {
+    render(<JobsTable loading={false} jobs={[job()]} />);
+    const a = screen.getByText('Backend Engineer').closest('a')!;
+    expect(a.getAttribute('target')).toBe('_blank');
+    expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+  });
 });

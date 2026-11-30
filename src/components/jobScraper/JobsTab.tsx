@@ -27,7 +27,7 @@ export default function JobsTab({ sites }: { sites: string[] }) {
   const filters = useMemo(() => parseJobScraperValues(urlValues), [urlValues]);
   const params = useMemo(() => jobScraperListParams(filters), [filters]);
 
-  const { data, isLoading } = useSWR(['job-scraper-jobs', params] as const, () => api.listScrapedJobs(params), {
+  const { data, error, isLoading } = useSWR(['job-scraper-jobs', params] as const, () => api.listScrapedJobs(params), {
     keepPreviousData: true,
   });
 
@@ -85,7 +85,7 @@ export default function JobsTab({ sites }: { sites: string[] }) {
         </FilterField>
       </FilterBar>
 
-      <JobsTable jobs={data?.jobs ?? []} loading={isLoading} />
+      <JobsTable jobs={data?.jobs ?? []} loading={isLoading} error={error ? (error instanceof Error ? error.message : 'Unknown error') : undefined} />
 
       <Pagination
         info={data?.pagination}
