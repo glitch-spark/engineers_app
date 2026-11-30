@@ -3858,3 +3858,48 @@ export function listScrapedJobs(params: ScrapedJobsParams) {
 export function getScraperSummary(days: number) {
   return apiFetch<ScraperSummary>(`/job-scraper/summary${qs({ days })}`);
 }
+
+export type SiteProgress = Record<string, unknown> & { site: string; status?: string };
+export type ScrapeSchedule = { enabled: boolean; time: string; timezone: string; sites: string[] };
+/** Timestamps are naive-UTC ISO strings (no "Z"). */
+export type ScrapeRun = {
+  id: string;
+  trigger: 'manual' | 'schedule' | string;
+  requestedBy: string | null;
+  sites: string[];
+  status: string;
+  scheduledFor: string | null;
+  claimedAt: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  lastProgressAt: string | null;
+  cancelRequested: boolean;
+  perSite: SiteProgress[];
+  stopReason: string | null;
+  createdAt: string;
+};
+export type ScrapeRunRow = ScrapeRun & {
+  totals: { found: number; new: number; duplicate: number; possibleDuplicate: number; invalid: number; le1k: number };
+  durationSeconds: number | null;
+};
+export type ScraperStatus = {
+  online: boolean;
+  lastSeenAt: string | null;
+  version: string | null;
+  busy: boolean;
+  sizeFillRunning: boolean;
+  sizeFillStartedAt: string | null;
+  activeRun: ScrapeRunRow | null;
+  schedule: ScrapeSchedule;
+  nextScheduledAt: string | null;
+};
+
+export const getScraperStatus = () => apiFetch<ScraperStatus>('/job-scraper/status');
+export const getScraperSettings = () => apiFetch<{ schedule: ScrapeSchedule }>('/job-scraper/settings');
+export const saveScraperSettings = (schedule: ScrapeSchedule) =>
+  putJSON<{ schedule: ScrapeSchedule }>('/job-scraper/settings', { schedule });
+export const startScrapeRun = (site: string | null) => postJSON<ScrapeRun>('/job-scraper/runs', { site });
+export const cancelScrapeRun = (id: string) => postJSON<ScrapeRun>(`/job-scraper/runs/${encodeURIComponent(id)}/cancel`, {});
+export const listScrapeRuns = (page: number, limit: number) =>
+  apiFetch<{ runs: ScrapeRunRow[]; pagination: Pagination }>(`/job-scraper/runs${qs({ page, limit })}`);
+export const getScrapeRun = (id: string) => apiFetch<ScrapeRun>(`/job-scraper/runs/${encodeURIComponent(id)}`);

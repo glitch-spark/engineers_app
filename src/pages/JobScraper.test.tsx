@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 
-const api = vi.hoisted(() => ({ listScrapedJobs: vi.fn(), getScraperSummary: vi.fn() }));
+const api = vi.hoisted(() => ({ listScrapedJobs: vi.fn(), getScraperStatus: vi.fn(), getScraperSummary: vi.fn() }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const auth = vi.hoisted(() => ({ user: { id: 'u1', role: 'admin' } as { id: string; role: string } }));
 vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: auth.user }) }));
@@ -47,8 +47,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('JobScraper', () => {
-  it('admin sees both tabs and the jobs table', async () => {
+  it('admin sees all tabs; Runs is the default and Jobs link still works', async () => {
+    api.getScraperStatus.mockResolvedValue({ online: true, lastSeenAt: null, version: null, busy: false, sizeFillRunning: false, sizeFillStartedAt: null, activeRun: null, nextScheduledAt: null, schedule: { enabled: false, time: '07:00', timezone: 'UTC', sites: ['all'] } });
     renderAt();
+    expect(screen.getByRole('tab', { name: 'Runs' }).getAttribute('aria-selected')).toBe('true');
+    expect(await screen.findByRole('button', { name: 'Run now: all sites' })).toBeTruthy();
+    cleanup();
+    renderAt('/job-scraper?tab=jobs');
     expect(screen.getByRole('tab', { name: 'Jobs' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Sites' })).toBeTruthy();
     expect(await screen.findByText('No jobs match these filters.')).toBeTruthy();

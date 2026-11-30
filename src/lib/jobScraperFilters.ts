@@ -113,3 +113,6 @@ export function jobScraperCanClear(values: JobScraperUrlValues): boolean {
 export const JOB_SCRAPER_CLEAR_KEYS: JobScraperKey[] = [
   'site', 'band', 'role', 'from', 'to', 'exported', 'source', 'dup', 'q',
 ];
+
+/** Backend timestamps are naive UTC (no "Z"); parse them as UTC. */
+export const parseUtc = (iso: string) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
