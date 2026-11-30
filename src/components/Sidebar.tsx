@@ -9,6 +9,7 @@ import {
   House,
   IdCard,
   MessagesSquare,
+  Radar,
   Receipt,
   Send,
   UserCog,
@@ -77,7 +78,10 @@ const SECTIONS: Section[] = [
   {
     label: 'Admin',
     adminOnly: true,
-    items: [{ href: '/users', label: 'Users', icon: UserCog }],
+    items: [
+      { href: '/users', label: 'Users', icon: UserCog },
+      { href: '/job-scraper', label: 'Job scraper', icon: Radar },
+    ],
   },
 ];
 
