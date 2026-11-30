@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import type { Counts, PlanItemIn, SatGoal } from '../../api/endpoints';
-import { bidsPlan, withBids, type BidKey } from '../../lib/teamGrid';
+import { bidsPlan, regionPerDay, regionWeeks, withBids, type BidKey } from '../../lib/teamGrid';
 import { messageOf } from '../../lib/notify';
-import { parseDateParam, REGION_FIELD, selfRegionsTotal, SELF_REGIONS, weekLabel } from '../../lib/reportWeek';
+import { parseDateParam, REGION_FIELD, selfRegionsTotal, SELF_REGIONS, weekLabel, type SelfRegionField } from '../../lib/reportWeek';
 import SidePanel from '../SidePanel';
 import PlanItemsEditor, { cleanItems, hasOptionsError } from './PlanItemsEditor';
 
@@ -81,11 +81,23 @@ export default function WeekPanel({
   const splitEditable = mode === 'own' && (planEditable || !!data?.exists);
   const profileRegions = new Set((days?.profiles ?? []).filter((p) => !p.archived && p.region).map((p) => REGION_FIELD[p.region!]));
   const regions = SELF_REGIONS.filter((r) => profileRegions.has(r.field) || !!form?.goal[r.field]);
-  const splitOver = !!form && selfRegionsTotal(form.goal) > form.goal.bidsSelf;
-  const splitLeft = form ? form.goal.bidsSelf - selfRegionsTotal(form.goal) : 0;
   // With every live profile in US / EU / LATAM, a part left out of the split belongs nowhere: the days' region
   // targets then add up to less than the self total (e.g. US 182 / day against 200).
   const onlySplitRegions = !(days?.profiles ?? []).some((p) => !p.archived && !(p.region && REGION_FIELD[p.region]));
+  // The split is typed per day (user, 2026-11-30), the unit of the admin's grid; the week amounts are stored.
+  const split = form ? { goal: form.goal, satGoal: form.satGoal } : null;
+  const dailySelf = split ? bidsPlan(split, 'bidsSelf').daily : 0;
+  const perDay = (f: SelfRegionField) => (split ? regionPerDay(form!.goal[f] ?? 0, split) : 0);
+  // Every live profile in one location: that location is the whole total, so there is nothing to split.
+  const oneRegion = onlySplitRegions && profileRegions.size === 1 ? [...profileRegions][0] : null;
+  const splitLeft = dailySelf - regions.reduce((sum, r) => sum + perDay(r.field), 0); // per day
+  const splitOver = !!form && !oneRegion && splitLeft < 0;
+  const typePerDay = (field: SelfRegionField, n: number) => {
+    if (!form || !split) return;
+    const byDay = Object.fromEntries(regions.map((r) => [r.field, r.field === field ? n : perDay(r.field)]));
+    setForm({ ...form, goal: { ...form.goal, ...regionWeeks(byDay, split) } });
+  };
+  const num = (n: number) => n.toLocaleString('en-US');
 
   const save = async () => {
     if (!form || !data) return;
@@ -106,7 +118,10 @@ export default function WeekPanel({
           return;
         }
       } else {
-        await api.putWeekPlan(weekStart, { goal: form.goal, routines, weeklyGoals, recapNotes: form.recapNotes, ...(planEditable ? { satGoal: cleanSat(form.satGoal) } : {}) });
+        const goal = oneRegion && splitEditable
+          ? { ...form.goal, bidsSelfUs: 0, bidsSelfEu: 0, bidsSelfLatam: 0, [oneRegion]: form.goal.bidsSelf }
+          : form.goal;
+        await api.putWeekPlan(weekStart, { goal, routines, weeklyGoals, recapNotes: form.recapNotes, ...(planEditable ? { satGoal: cleanSat(form.satGoal) } : {}) });
       }
       await mutate();
       onSaved();
@@ -214,31 +229,40 @@ export default function WeekPanel({
             {form.goal.bidsSelf > 0 && regions.length > 0 && (
               <div className="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
                 <p className="form-label">Self bids by region</p>
-                <p className="mb-2 text-xs text-muted">
-                  {splitEditable ? 'Split your week\'s self bids across your profiles\' regions.' : 'Set by the person.'} Week total {form.goal.bidsSelf}.
-                </p>
-                <div className="flex flex-wrap items-end gap-3">
-                  {regions.map((r) => (
-                    <label key={r.field} className="flex flex-col gap-1 text-xs text-muted">
-                      {r.label}
-                      {splitEditable ? (
-                        <input type="number" min={0} className="input w-24" aria-label={`Self bids ${r.label} this week`} value={form.goal[r.field] || ''} placeholder="0"
-                          onChange={(e) => setForm({ ...form, goal: { ...form.goal, [r.field]: Math.max(0, Math.floor(Number(e.target.value) || 0)) } })} />
-                      ) : (
-                        <span className="text-sm text-body">{form.goal[r.field] ?? 0}</span>
-                      )}
-                    </label>
-                  ))}
-                  <span className="pb-2 text-xs text-muted">
-                    {splitOver ? <span className="text-red-600 dark:text-red-400" role="alert">{-splitLeft} more than the total</span>
-                      : splitLeft === 0 ? null
-                      : onlySplitRegions ? (
-                        <span className="text-amber-700 dark:text-amber-400" role="status">
-                          {splitLeft} not in any region: {regions.map((r) => r.label).join(' + ')} targets will add up to less than the total
-                        </span>
-                      ) : `Other / no region: ${splitLeft}`}
-                  </span>
-                </div>
+                {oneRegion && splitEditable ? (
+                  <p className="text-xs text-muted">All {num(dailySelf)} / day count as {SELF_REGIONS.find((r) => r.field === oneRegion)!.label}</p>
+                ) : (
+                  <>
+                    <p className="mb-2 text-xs text-muted">
+                      {splitEditable ? "Split your daily self bids across your profiles' regions." : 'Set by the person.'} {num(dailySelf)} / day.
+                    </p>
+                    <div className="flex flex-wrap items-end gap-3">
+                      {regions.map((r) => (
+                        <label key={r.field} className="flex flex-col gap-1 text-xs text-muted">
+                          {r.label} / day
+                          {splitEditable ? (
+                            <input type="number" min={0} className="input w-24" aria-label={`Self bids ${r.label} per day`} value={perDay(r.field) || ''} placeholder="0"
+                              onChange={(e) => typePerDay(r.field, Math.max(0, Math.floor(Number(e.target.value) || 0)))} />
+                          ) : (
+                            <span className="text-sm text-body">{perDay(r.field)}</span>
+                          )}
+                        </label>
+                      ))}
+                      <span className="pb-2 text-xs text-muted">
+                        {splitOver ? <span className="text-red-600 dark:text-red-400" role="alert">{num(-splitLeft)} / day more than the daily total</span>
+                          : splitLeft === 0 ? null
+                          : onlySplitRegions ? (
+                            <span className="text-amber-700 dark:text-amber-400" role="status">
+                              {num(splitLeft)} / day not in any region: {regions.map((r) => r.label).join(' + ')} targets will add up to less than the total
+                            </span>
+                          ) : `Other / no region: ${num(splitLeft)} / day`}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-muted">
+                      Week: {regions.map((r) => `${r.label} ${num(form.goal[r.field] ?? 0)}`).join(' · ')} · other {num(Math.max(form.goal.bidsSelf - selfRegionsTotal(form.goal), 0))}
+                    </p>
+                  </>
+                )}
               </div>
             )}
           </section>
