@@ -84,6 +84,12 @@ describe('RunDetail', () => {
     expect(screen.getByText('dice')).toBeTruthy();
   });
 
+  it('queued run explains it is waiting for the scraper', async () => {
+    api.getScrapeRun.mockResolvedValue(run({ status: 'queued', perSite: [] }));
+    wrap(<RunDetail runId="r1" onClose={() => {}} onChanged={() => {}} />);
+    expect(await screen.findByText(/Waiting for the scraper to pick up this run/)).toBeTruthy();
+  });
+
   it('view jobs link carries the run id', async () => {
     api.getScrapeRun.mockResolvedValue(run());
     wrap(<RunDetail runId="r1" onClose={() => {}} onChanged={() => {}} />);

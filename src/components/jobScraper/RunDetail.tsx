@@ -53,6 +53,9 @@ export default function RunDetail({ runId, onClose, onChanged }: { runId: string
       ) : (
         <div className="space-y-3">
           <StatusBadge run={run} />
+          {run.status === 'queued' && (
+            <p className="text-sm text-muted">Waiting for the scraper to pick up this run. It starts at the scraper's next check-in (about once a minute while it is online).</p>
+          )}
           <div className="table-wrap">
             <table className="min-w-full text-sm">
               <thead className="table-head">
