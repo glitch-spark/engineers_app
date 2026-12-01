@@ -8,7 +8,7 @@ import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../components/Pagination';
 import type { ExportBody, ScrapedJobsParams, ScrapedRole, SizeBand } from '../api/endpoints';
 
 export type JobScraperKey =
-  | 'site' | 'band' | 'role' | 'from' | 'to' | 'exported' | 'source' | 'dup' | 'q' | 'run' | 'closed' | 'sort' | 'page' | 'limit';
+  | 'site' | 'band' | 'role' | 'from' | 'to' | 'exported' | 'source' | 'dup' | 'q' | 'run' | 'closed' | 'nonswe' | 'sort' | 'page' | 'limit';
 export type JobScraperUrlValues = Record<JobScraperKey, string>;
 
 export const JOB_SCRAPER_URL_DEFAULTS: JobScraperUrlValues = {
@@ -23,6 +23,7 @@ export const JOB_SCRAPER_URL_DEFAULTS: JobScraperUrlValues = {
   q: '',
   run: '',
   closed: 'hide',
+  nonswe: 'hide',
   sort: 'posted',
   page: '1',
   limit: String(DEFAULT_PAGE_SIZE),
@@ -59,6 +60,7 @@ export type JobScraperFilters = {
   q: string;
   run: string;
   closed: 'hide' | 'show';
+  nonswe: 'hide' | 'show';
   sort: 'posted' | 'seen';
   page: number;
   limit: number;
@@ -90,6 +92,7 @@ export function parseJobScraperValues(values: JobScraperUrlValues): JobScraperFi
     q: values.q,
     run: values.run.trim(),
     closed: pickOne(values.closed, ['hide', 'show'] as const, 'hide'),
+    nonswe: pickOne(values.nonswe, ['hide', 'show'] as const, 'hide'),
     sort: pickOne(values.sort, ['posted', 'seen'] as const, 'posted'),
     page: Number.isFinite(page) && page > 1 ? page : 1,
     limit: PAGE_SIZES.includes(limit) ? limit : DEFAULT_PAGE_SIZE,
@@ -109,6 +112,7 @@ export function jobScraperListParams(f: JobScraperFilters): ScrapedJobsParams {
   if (f.q.trim()) p.q = f.q.trim();
   if (f.run) p.run = f.run;
   if (f.closed === 'show') p.closed = 'show';
+  if (f.nonswe === 'show') p.nonswe = 'show';
   return p;
 }
 
@@ -129,7 +133,7 @@ export function jobScraperCanClear(values: JobScraperUrlValues): boolean {
 
 /** What Clear puts back. */
 export const JOB_SCRAPER_CLEAR_KEYS: JobScraperKey[] = [
-  'site', 'band', 'role', 'from', 'to', 'exported', 'source', 'dup', 'q', 'run', 'closed',
+  'site', 'band', 'role', 'from', 'to', 'exported', 'source', 'dup', 'q', 'run', 'closed', 'nonswe',
 ];
 
 /** Backend timestamps are naive UTC (no "Z"); parse them as UTC. */

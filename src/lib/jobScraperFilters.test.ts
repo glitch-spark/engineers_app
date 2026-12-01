@@ -3,6 +3,7 @@ import { DEFAULT_PAGE_SIZE } from '../components/Pagination';
 import {
   JOB_SCRAPER_URL_DEFAULTS,
   jobScraperCanClear,
+  jobScraperExportBody,
   jobScraperListParams,
   parseJobScraperValues,
 } from './jobScraperFilters';
@@ -44,6 +45,12 @@ describe('jobScraperFilters', () => {
   it('canClear false on defaults and true after a band', () => {
     expect(jobScraperCanClear(v())).toBe(false);
     expect(jobScraperCanClear(v({ band: 'le1k' }))).toBe(true);
+  });
+
+  it('nonswe filter maps to api and export params', () => {
+    expect(jobScraperListParams(parseJobScraperValues(v({ nonswe: 'show' }))).nonswe).toBe('show');
+    expect('nonswe' in jobScraperListParams(parseJobScraperValues(v()))).toBe(false);
+    expect(jobScraperExportBody(parseJobScraperValues(v({ nonswe: 'show' })), 'scraped').nonswe).toBe('show');
   });
 
   it('closed filter maps to api param', () => {

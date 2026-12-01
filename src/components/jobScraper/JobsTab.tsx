@@ -131,6 +131,10 @@ export default function JobsTab({ sites }: { sites: string[] }) {
           <input type="checkbox" checked={filters.closed === 'show'} onChange={(e) => patchUrl({ closed: e.target.checked ? 'show' : 'hide' })} />
           Show closed
         </label>
+        <label className="flex items-center gap-2 self-end pb-2 text-sm" title="Non-engineering jobs are hidden unless the Role filter picks them">
+          <input type="checkbox" checked={filters.nonswe === 'show'} disabled={filters.role.length > 0} onChange={(e) => patchUrl({ nonswe: e.target.checked ? 'show' : 'hide' })} />
+          Show Not SWE
+        </label>
       </FilterBar>
 
       <div className="flex flex-wrap gap-2">

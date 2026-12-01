@@ -3844,6 +3844,8 @@ export type ScrapedJobsParams = {
   run?: string;
   /** Omitted = hide closed jobs. */
   closed?: 'show';
+  /** Omitted = hide non-engineering jobs (unless a role filter is set). */
+  nonswe?: 'show';
   page?: number;
   limit?: number;
   sort?: 'posted' | 'seen';
@@ -3926,6 +3928,7 @@ export const saveSheetSettings = (sheet: SheetSettings) => putJSON<ScraperSettin
 export type ExportBody = {
   site?: string; size?: string[]; role?: string[]; postedFrom?: string; postedTo?: string;
   exported?: 'yes' | 'no'; source?: 'scraped' | 'manual'; run?: string; dup?: string; q?: string; sort?: string;
+  closed?: 'show'; nonswe?: 'show';
   target: 'scraped' | 'manual';
   dryRun?: boolean;
 };

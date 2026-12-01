@@ -72,6 +72,16 @@ describe('JobsTab', () => {
     await waitFor(() => expect(api.listScrapedJobs).toHaveBeenLastCalledWith(expect.objectContaining({ closed: 'show' })));
   });
 
+  it('Show Not SWE sends nonswe=show; hidden by default', async () => {
+    api.listScrapedJobs.mockResolvedValue(empty);
+    renderTab(['dice']);
+    const box = (await screen.findByLabelText('Show Not SWE')) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(api.listScrapedJobs).toHaveBeenLastCalledWith(expect.not.objectContaining({ nonswe: 'show' }));
+    fireEvent.click(box);
+    await waitFor(() => expect(api.listScrapedJobs).toHaveBeenLastCalledWith(expect.objectContaining({ nonswe: 'show' })));
+  });
+
   it('Retry calls the api and refetches the list', async () => {
     const job = { id: 'j1', url: 'https://x', title: '', company: '', companySize: null, sizeBand: 'unknown', role: 'other_swe',
       location: '', postedAt: null, firstSeenAt: '2026-11-21T00:00:00Z', sites: [], possibleDuplicate: false, manual: true,
