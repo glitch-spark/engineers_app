@@ -3910,9 +3910,26 @@ export type ScraperStatus = {
 };
 
 export const getScraperStatus = () => apiFetch<ScraperStatus>('/job-scraper/status');
-export const getScraperSettings = () => apiFetch<{ schedule: ScrapeSchedule }>('/job-scraper/settings');
+export type SheetSettings = { sheetUrl: string; scrapedTab: string; manualRawTab: string; manualTab: string };
+export type ScraperSettings = { schedule: ScrapeSchedule; sheet: SheetSettings; serviceAccount: string | null };
+export const getScraperSettings = () => apiFetch<ScraperSettings>('/job-scraper/settings');
 export const saveScraperSettings = (schedule: ScrapeSchedule) =>
-  putJSON<{ schedule: ScrapeSchedule }>('/job-scraper/settings', { schedule });
+  putJSON<ScraperSettings>('/job-scraper/settings', { schedule });
+export const saveSheetSettings = (sheet: SheetSettings) => putJSON<ScraperSettings>('/job-scraper/settings', { sheet });
+
+/** `POST /job-scraper/export`: the jobs-list filters as JSON (lists are arrays), plus the target tab. */
+export type ExportBody = {
+  site?: string; size?: string[]; role?: string[]; postedFrom?: string; postedTo?: string;
+  exported?: 'yes' | 'no'; source?: 'scraped' | 'manual'; run?: string; dup?: string; q?: string; sort?: string;
+  target: 'scraped' | 'manual';
+  dryRun?: boolean;
+};
+export type ExportResult = {
+  count: number; added: number; remaining: number; tab: string; sheetTitle: string | null; sheetUrl: string; serviceAccount: string | null;
+};
+export const exportScrapedJobs = (body: ExportBody) => postJSON<ExportResult>('/job-scraper/export', body);
+export type ManualImportResult = { imported: number; duplicate: number; invalid: number; detailsQueued: number; tab: string };
+export const importManualJobs = () => postJSON<ManualImportResult>('/job-scraper/manual-import', {});
 export const startScrapeRun = (site: string | null) => postJSON<ScrapeRun>('/job-scraper/runs', { site });
 export const cancelScrapeRun = (id: string) => postJSON<ScrapeRun>(`/job-scraper/runs/${encodeURIComponent(id)}/cancel`, {});
 export const listScrapeRuns = (page: number, limit: number) =>

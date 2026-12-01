@@ -5,7 +5,7 @@
  * URL `band` is the API's `size`; `from`/`to` are `postedFrom`/`postedTo`.
  */
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../components/Pagination';
-import type { ScrapedJobsParams, ScrapedRole, SizeBand } from '../api/endpoints';
+import type { ExportBody, ScrapedJobsParams, ScrapedRole, SizeBand } from '../api/endpoints';
 
 export type JobScraperKey =
   | 'site' | 'band' | 'role' | 'from' | 'to' | 'exported' | 'source' | 'dup' | 'q' | 'run' | 'sort' | 'page' | 'limit';
@@ -106,6 +106,16 @@ export function jobScraperListParams(f: JobScraperFilters): ScrapedJobsParams {
   if (f.q.trim()) p.q = f.q.trim();
   if (f.run) p.run = f.run;
   return p;
+}
+
+/** `POST /job-scraper/export` body: same filters as the list, lists as arrays, no paging. */
+export function jobScraperExportBody(f: JobScraperFilters, target: ExportBody['target'], dryRun?: boolean): ExportBody {
+  const { page: _p, limit: _l, size, role, ...rest } = jobScraperListParams(f);
+  const body: ExportBody = { ...rest, target };
+  if (size) body.size = f.band;
+  if (role) body.role = f.role;
+  if (dryRun) body.dryRun = true;
+  return body;
 }
 
 /** Whether any filter differs from its default (the Clear button). Sort, page and limit are not filters. */

@@ -1,5 +1,5 @@
-import { useId, useMemo } from 'react';
-import useSWR from 'swr';
+import { useId, useMemo, useState } from 'react';
+import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import {
@@ -13,7 +13,10 @@ import DateRangeFilter from '../filters/DateRangeFilter';
 import MultiSelect from '../MultiSelect';
 import Select from '../Select';
 import Pagination from '../Pagination';
+import { notify } from '../../lib/notify';
 import { JobsTable } from './JobsTable';
+import ExportModal from './ExportModal';
+import SheetSettingsModal from './SheetSettingsModal';
 
 const labelOptions = (labels: Record<string, string>) =>
   Object.entries(labels).map(([value, label]) => ({ value, label }));
@@ -32,6 +35,26 @@ export default function JobsTab({ sites }: { sites: string[] }) {
   });
 
   const { data: runInfo } = useSWR(filters.run ? ['job-scraper-run', filters.run] as const : null, () => api.getScrapeRun(filters.run));
+  const { mutate } = useSWRConfig();
+  const { data: settings, mutate: refreshSettings } = useSWR('job-scraper-settings', api.getScraperSettings);
+  const [modal, setModal] = useState<'export' | 'sheet' | null>(null);
+  const [importing, setImporting] = useState(false);
+  const noSheet = !settings?.sheet.sheetUrl;
+  const noSheetTitle = noSheet ? 'Save the sheet link first' : undefined;
+
+  async function importManual() {
+    setImporting(true);
+    try {
+      const r = await api.importManualJobs();
+      notify.success(`Imported ${r.imported}, ${r.duplicate} already stored, ${r.invalid} invalid; fetching details for ${r.detailsQueued}`);
+      mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-jobs');
+    } catch (e) {
+      notify.error(e);
+    } finally {
+      setImporting(false);
+    }
+  }
+
   const runStarted = runInfo ? runInfo.startedAt ?? runInfo.createdAt : null;
 
   const siteOptions = [{ value: '', label: 'All sites' }, ...(filters.site && !sites.includes(filters.site) ? [...sites, filters.site] : sites).map((s) => ({ value: s, label: s }))];
@@ -87,6 +110,21 @@ export default function JobsTab({ sites }: { sites: string[] }) {
             options={[{ value: 'posted', label: 'Newest posted' }, { value: 'seen', label: 'Newest seen' }]} />
         </FilterField>
       </FilterBar>
+
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn" disabled={noSheet} title={noSheetTitle} onClick={() => setModal('export')}>Export to Google Sheet</button>
+        <button type="button" className="btn" disabled={noSheet || importing} title={noSheetTitle} onClick={importManual}>Import from Manual(Raw)</button>
+        <button type="button" className="btn" disabled={!settings} onClick={() => setModal('sheet')}>Sheet settings</button>
+      </div>
+
+      {modal === 'export' && settings && (
+        <ExportModal filters={filters} sheet={settings.sheet} onClose={() => setModal(null)}
+          onExported={() => { setModal(null); mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-jobs'); }} />
+      )}
+      {modal === 'sheet' && settings && (
+        <SheetSettingsModal sheet={settings.sheet} serviceAccount={settings.serviceAccount} onClose={() => setModal(null)}
+          onSaved={() => { setModal(null); refreshSettings(); }} />
+      )}
 
       {filters.run && (
         <div>
