@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -39,16 +39,24 @@ export default function JobsTab({ sites }: { sites: string[] }) {
   const { mutate } = useSWRConfig();
   const { data: settings, mutate: refreshSettings } = useSWR('job-scraper-settings', api.getScraperSettings);
   const [modal, setModal] = useState<'export' | 'sheet' | null>(null);
+  const [retrying, setRetrying] = useState<ReadonlySet<string>>(new Set());
+  const retryingRef = useRef(new Set<string>());
   const [importing, setImporting] = useState(false);
   const noSheet = !settings?.sheet.sheetUrl;
   const noSheetTitle = noSheet ? 'Save the sheet link first' : undefined;
 
   async function retry(jobId: string) {
+    if (retryingRef.current.has(jobId)) return;
+    retryingRef.current.add(jobId);
+    setRetrying(new Set(retryingRef.current));
     try {
       await api.retryJobDetails(jobId);
-      mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-jobs');
     } catch (e) {
       notify.error(e);
+    } finally {
+      retryingRef.current.delete(jobId);
+      setRetrying(new Set(retryingRef.current));
+      mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-jobs');
     }
   }
 
@@ -120,7 +128,7 @@ export default function JobsTab({ sites }: { sites: string[] }) {
             options={[{ value: 'posted', label: 'Newest posted' }, { value: 'seen', label: 'Newest seen' }]} />
         </FilterField>
         <label className="flex items-center gap-2 self-end pb-2 text-sm">
-          <input type="checkbox" checked={filters.closed === 'show'} onChange={(e) => patchUrl({ closed: e.target.checked ? 'show' : '' })} />
+          <input type="checkbox" checked={filters.closed === 'show'} onChange={(e) => patchUrl({ closed: e.target.checked ? 'show' : 'hide' })} />
           Show closed
         </label>
       </FilterBar>
@@ -151,7 +159,7 @@ export default function JobsTab({ sites }: { sites: string[] }) {
 
       {!!data?.detailsPending && <p className="text-sm text-muted">{data.detailsPending} details pending</p>}
 
-      <JobsTable onRetry={retry} jobs={data?.jobs ?? []} loading={isLoading} error={error ? (error instanceof Error ? error.message : 'Unknown error') : undefined} />
+      <JobsTable onRetry={retry} retrying={retrying} jobs={data?.jobs ?? []} loading={isLoading} error={error ? (error instanceof Error ? error.message : 'Unknown error') : undefined} />
 
       <Pagination
         info={data?.pagination}

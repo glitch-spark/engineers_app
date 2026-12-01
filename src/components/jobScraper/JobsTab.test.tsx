@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { act } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -81,5 +82,57 @@ describe('JobsTab', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(api.retryJobDetails).toHaveBeenCalledWith('j1'));
     await waitFor(() => expect(api.listScrapedJobs.mock.calls.length).toBeGreaterThan(1));
+  });
+
+  const failedJob = { id: 'j1', url: 'https://x', title: '', company: '', companySize: null, sizeBand: 'unknown', role: 'other_swe',
+    location: '', postedAt: null, firstSeenAt: '2026-11-21T00:00:00Z', sites: [], possibleDuplicate: false, manual: true,
+    exportedAt: null, applied: false, details: 'failed', detailsError: 'x' };
+
+  it('double click on Retry sends one POST', async () => {
+    api.listScrapedJobs.mockResolvedValue({ ...empty, jobs: [failedJob], detailsPending: 0 });
+    let done!: () => void;
+    api.retryJobDetails.mockReturnValue(new Promise<void>((r) => { done = r; }));
+    renderTab(['dice']);
+    const btn = await screen.findByRole('button', { name: 'Retry' });
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    expect(api.retryJobDetails).toHaveBeenCalledTimes(1);
+    expect((btn as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { done(); });
+  });
+
+  it('retry error is toasted and the list is refetched', async () => {
+    api.listScrapedJobs.mockResolvedValue({ ...empty, jobs: [failedJob], detailsPending: 0 });
+    api.retryJobDetails.mockRejectedValue(new Error('409'));
+    renderTab(['dice']);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(notify.error).toHaveBeenCalled());
+    await waitFor(() => expect(api.listScrapedJobs.mock.calls.length).toBeGreaterThan(1));
+  });
+
+  it('unchecking Show closed returns to default; Clear hidden', async () => {
+    api.listScrapedJobs.mockResolvedValue(empty);
+    renderTab(['dice'], '/?closed=show');
+    const box = (await screen.findByLabelText('Show closed')) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(screen.queryByRole('button', { name: /clear/i })).not.toBeNull();
+    fireEvent.click(box);
+    await waitFor(() => expect(box.checked).toBe(false));
+    expect(screen.queryByRole('button', { name: /clear/i })).toBeNull();
+  });
+
+  describe('polling', () => {
+    afterEach(() => vi.useRealTimers());
+    const run = async (pending: number) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      api.listScrapedJobs.mockResolvedValue({ ...empty, detailsPending: pending });
+      renderTab(['dice']);
+      await screen.findByText(/No jobs match/);
+      const before = api.listScrapedJobs.mock.calls.length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_500); });
+      return api.listScrapedJobs.mock.calls.length - before;
+    };
+    it('refetches every 10s while details pending', async () => { expect(await run(2)).toBeGreaterThan(0); });
+    it('does not poll when none pending', async () => { expect(await run(0)).toBe(0); });
   });
 });
