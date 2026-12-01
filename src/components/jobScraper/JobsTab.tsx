@@ -148,7 +148,7 @@ export default function JobsTab({ sites }: { sites: string[] }) {
       </div>
 
       {modal === 'export' && settings && (
-        <ExportModal filters={filters} sheet={settings.sheet} isAdmin={isAdmin}
+        <ExportModal filters={filters} sheet={settings.sheet} isAdmin={isAdmin} onSheetSaved={() => refreshSettings()}
           onClose={() => { setModal(null); refreshSettings(); }}
           onExported={() => { refreshSettings(); mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-jobs'); }} />
       )}

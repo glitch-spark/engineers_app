@@ -79,8 +79,9 @@ describe('JobsTab', () => {
     auth.role = 'admin';
     renderTab(['dice']);
     const adminBtn = (await screen.findByRole('button', { name: /Export to master sheet/ })) as HTMLButtonElement;
-    await waitFor(() => expect(api.getScraperSettings).toHaveBeenCalledTimes(2));
-    expect(adminBtn.disabled).toBe(false);
+    await waitFor(() => expect(adminBtn.disabled).toBe(false));
+    fireEvent.click(adminBtn);
+    expect(await screen.findByLabelText('Master sheet')).toBeTruthy();
   });
 
   it('details pending count shown', async () => {
