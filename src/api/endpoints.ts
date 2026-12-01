@@ -3929,12 +3929,12 @@ export type ExportBody = {
   dryRun?: boolean;
 };
 export type ExportResult = {
-  count: number; added: number; remaining: number; tab: string; sheetTitle: string | null; sheetUrl: string; serviceAccount: string | null;
+  count: number; added: number; alreadyInSheet?: number; remaining: number; tab: string; sheetTitle: string | null; sheetUrl: string; serviceAccount: string | null;
 };
 export const exportScrapedJobs = (body: ExportBody) => postJSON<ExportResult>('/job-scraper/export', body);
 export type ManualImportResult = { imported: number; duplicate: number; invalid: number; detailsQueued: number; tab: string };
 export const importManualJobs = () => postJSON<ManualImportResult>('/job-scraper/manual-import', {});
-export const retryJobDetails = (id: string) => postJSON<ScrapedJob>(`/job-scraper/jobs/${id}/retry-details`, {});
+export const retryJobDetails = (id: string) => postJSON<{ id: string; details: string }>(`/job-scraper/jobs/${id}/retry-details`, {});
 export const startScrapeRun = (site: string | null) => postJSON<ScrapeRun>('/job-scraper/runs', { site });
 export const cancelScrapeRun = (id: string) => postJSON<ScrapeRun>(`/job-scraper/runs/${encodeURIComponent(id)}/cancel`, {});
 export const listScrapeRuns = (page: number, limit: number) =>

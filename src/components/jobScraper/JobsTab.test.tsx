@@ -77,7 +77,7 @@ describe('JobsTab', () => {
       location: '', postedAt: null, firstSeenAt: '2026-11-21T00:00:00Z', sites: [], possibleDuplicate: false, manual: true,
       exportedAt: null, applied: false, details: 'failed', detailsError: 'x' };
     api.listScrapedJobs.mockResolvedValue({ ...empty, jobs: [job], detailsPending: 0 });
-    api.retryJobDetails.mockResolvedValue({});
+    api.retryJobDetails.mockResolvedValue({ id: 'j1', details: 'pending' });
     renderTab(['dice']);
     fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(api.retryJobDetails).toHaveBeenCalledWith('j1'));

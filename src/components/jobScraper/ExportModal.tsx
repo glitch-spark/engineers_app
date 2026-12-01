@@ -27,7 +27,7 @@ export default function ExportModal({ filters, sheet, onClose, onExported }: {
     setError('');
     try {
       const r = await api.exportScrapedJobs(jobScraperExportBody(filters, target));
-      notify.success(`Added ${r.added} rows to ${r.tab}`);
+      notify.success(`Added ${r.added} rows to ${r.tab}` + (r.alreadyInSheet ? ` (${r.alreadyInSheet} already in the sheet)` : ''));
       onExported();
     } catch (e) {
       setError(messageOf(e, 'Export failed'));
