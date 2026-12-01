@@ -7,11 +7,13 @@ import { SWRConfig } from 'swr';
 import JobsTab from './JobsTab';
 
 const api = vi.hoisted(() => ({ listScrapedJobs: vi.fn(), getScraperSettings: vi.fn(), importManualJobs: vi.fn(), retryJobDetails: vi.fn() }));
+const auth = vi.hoisted(() => ({ role: 'admin' }));
+vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('../../lib/notify', () => ({ notify }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); auth.role = 'admin'; });
 
 const renderTab = (sites: string[], url = '/') =>
   render(
@@ -38,6 +40,21 @@ describe('JobsTab', () => {
     sheet: { sheetUrl, scrapedTab: 'Engineer', manualRawTab: 'Raw', manualTab: 'Filtered' },
   });
   const empty = { jobs: [], pagination: { page: 1, limit: 25, total: 0, totalPages: 1 } };
+
+  it('staff does not see Sheet settings or Import; admin does', async () => {
+    api.listScrapedJobs.mockResolvedValue(empty);
+    api.getScraperSettings.mockResolvedValue(settings('https://s'));
+    auth.role = 'staff';
+    renderTab(['dice']);
+    await screen.findByRole('button', { name: /Export to Google Sheet/ });
+    expect(screen.queryByRole('button', { name: 'Sheet settings' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Import from Manual/ })).toBeNull();
+    cleanup();
+    auth.role = 'admin';
+    renderTab(['dice']);
+    expect(await screen.findByRole('button', { name: 'Sheet settings' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Import from Manual/ })).toBeTruthy();
+  });
 
   it('import button toasts counts', async () => {
     api.listScrapedJobs.mockResolvedValue(empty);

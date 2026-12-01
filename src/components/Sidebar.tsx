@@ -64,6 +64,7 @@ const SECTIONS: Section[] = [
     items: [
       { href: '/bidders', label: 'Bidders', icon: Handshake },
       { href: '/job-applies', label: 'Auto apply', icon: Send },
+      { href: '/job-scraper', label: 'Job scraper', icon: Radar },
       { href: '/resume', label: 'Tailor resume', icon: FilePenLine, isActive: isTailorSection },
     ],
   },
@@ -80,7 +81,6 @@ const SECTIONS: Section[] = [
     adminOnly: true,
     items: [
       { href: '/users', label: 'Users', icon: UserCog },
-      { href: '/job-scraper', label: 'Job scraper', icon: Radar },
     ],
   },
 ];

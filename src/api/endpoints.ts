@@ -3898,6 +3898,8 @@ export type ScrapeRun = {
   perSite: SiteProgress[];
   stopReason: string | null;
   createdAt: string;
+  /** Posting window in days the run scraped (1 = last day); null for runs before this existed. */
+  ageDays: number | null;
 };
 export type ScrapeRunRow = ScrapeRun & {
   totals: { found: number; new: number; duplicate: number; possibleDuplicate: number; invalid: number; le1k: number };

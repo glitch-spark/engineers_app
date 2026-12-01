@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
+import { useAuth } from '../../auth/useAuth';
 import * as api from '../../api/endpoints';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import {
@@ -26,6 +27,7 @@ const PRESETS = [{ value: 'all_time' as const, label: 'All time' }, ...presetOpt
 
 export default function JobsTab({ sites }: { sites: string[] }) {
   const id = useId();
+  const isAdmin = useAuth().user?.role === 'admin';
   const [urlValues, patchUrl] = useUrlFilters(JOB_SCRAPER_URL_DEFAULTS);
   const filters = useMemo(() => parseJobScraperValues(urlValues), [urlValues]);
   const params = useMemo(() => jobScraperListParams(filters), [filters]);
@@ -139,8 +141,8 @@ export default function JobsTab({ sites }: { sites: string[] }) {
 
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn" disabled={noSheet} title={noSheetTitle} onClick={() => setModal('export')}>Export to Google Sheet</button>
-        <button type="button" className="btn" disabled={noSheet || importing} title={noSheetTitle} onClick={importManual}>Import from Manual(Raw)</button>
-        <button type="button" className="btn" disabled={!settings} onClick={() => setModal('sheet')}>Sheet settings</button>
+        {isAdmin && <button type="button" className="btn" disabled={noSheet || importing} title={noSheetTitle} onClick={importManual}>Import from Manual(Raw)</button>}
+        {isAdmin && <button type="button" className="btn" disabled={!settings} onClick={() => setModal('sheet')}>Sheet settings</button>}
       </div>
 
       {modal === 'export' && settings && (

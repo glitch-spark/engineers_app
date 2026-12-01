@@ -18,6 +18,8 @@ const sitesLabel = (r: ScrapeRun) => {
   return isActive(r) ? `${done} done` : `${done} / ${r.perSite.length}`;
 };
 
+export const fmtDays = (n: number | null) => (n == null ? '—' : n === 1 ? '1 day' : `${n} days`);
+
 export function StatusBadge({ run }: { run: ScrapeRun }) {
   const bad = run.status === 'failed' || run.status === 'stopped';
   return (
@@ -28,7 +30,7 @@ export function StatusBadge({ run }: { run: ScrapeRun }) {
   );
 }
 
-const HEADERS = ['Started', 'Trigger', 'Sites', 'Found', 'New', 'Duplicates', '≤1k', 'Status', 'Duration'];
+const HEADERS = ['Started', 'Trigger', 'Sites', 'Found', 'New', 'Duplicates', '≤1k', 'Window', 'Status', 'Duration'];
 
 export function RunsTable({ runs, loading, error, onSelect }: {
   runs: ScrapeRunRow[]; loading: boolean; error?: string; onSelect: (id: string) => void;
@@ -57,6 +59,7 @@ export function RunsTable({ runs, loading, error, onSelect }: {
               <td className="px-3 py-2">{r.totals.new}</td>
               <td className="px-3 py-2">{r.totals.duplicate}</td>
               <td className="px-3 py-2">{r.totals.le1k}</td>
+              <td className="px-3 py-2 whitespace-nowrap">{fmtDays(r.ageDays)}</td>
               <td className="px-3 py-2"><StatusBadge run={r} /></td>
               <td className="px-3 py-2 whitespace-nowrap">{fmtDuration(r.durationSeconds)}</td>
             </tr>

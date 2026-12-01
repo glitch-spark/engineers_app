@@ -21,7 +21,7 @@ const run = (over: Partial<ScrapeRun> = {}): ScrapeRun => ({
   id: 'r1', trigger: 'schedule', requestedBy: null, sites: ['all'], status: 'done', scheduledFor: null, claimedAt: null,
   startedAt: '2026-11-30T10:00:00', finishedAt: null, lastProgressAt: null, cancelRequested: false,
   perSite: [site('dice'), site('indeed', { status: 'failed', error: 'blocked by captcha' })], stopReason: null,
-  createdAt: '2026-11-30T09:59:00', ...over,
+  createdAt: '2026-11-30T09:59:00', ageDays: null, ...over,
 });
 const row = (over: Partial<ScrapeRunRow> = {}): ScrapeRunRow => ({
   ...run(), totals: { found: 10, new: 4, duplicate: 2, possibleDuplicate: 0, invalid: 0, le1k: 2 }, durationSeconds: 125, ...over,
@@ -31,6 +31,13 @@ const wrap = (ui: React.ReactNode) => render(
 );
 
 describe('RunsTable', () => {
+  it('run row shows window', () => {
+    wrap(<RunsTable runs={[row({ ageDays: 3 }), row({ id: 'r2', ageDays: 1 }), row({ id: 'r3', ageDays: null })]} loading={false} onSelect={() => {}} />);
+    expect(screen.getByText('Window')).toBeTruthy();
+    expect(screen.getByText('3 days')).toBeTruthy();
+    expect(screen.getByText('1 day')).toBeTruthy();
+  });
+
   it('renders trigger, sites and totals', () => {
     wrap(<RunsTable runs={[row(), row({ id: 'r2', trigger: 'manual', requestedBy: 'u1', sites: ['dice'] })]} loading={false} onSelect={() => {}} />);
     expect(screen.getByText('Schedule')).toBeTruthy();
@@ -84,6 +91,12 @@ describe('RunsTable', () => {
 });
 
 describe('RunDetail', () => {
+  it('shows the window sentence', async () => {
+    api.getScrapeRun.mockResolvedValue(run({ ageDays: 3 }));
+    wrap(<RunDetail runId="r1" onClose={() => {}} onChanged={() => {}} />);
+    expect(await screen.findByText('Jobs posted in the last 3 days')).toBeTruthy();
+  });
+
   it('detail lists per-site errors', async () => {
     api.getScrapeRun.mockResolvedValue(run());
     wrap(<RunDetail runId="r1" onClose={() => {}} onChanged={() => {}} />);

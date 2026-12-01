@@ -67,10 +67,11 @@ describe('JobScraper', () => {
     expect(screen.getByRole('tab', { name: 'Jobs' }).getAttribute('aria-selected')).toBe('true');
   });
 
-  it('staff user is redirected to dashboard', async () => {
+  it('staff user can open the page (no redirect)', async () => {
     auth.user = { id: 'u2', role: 'staff' };
-    renderAt();
-    expect(await screen.findByText('Dashboard page')).toBeTruthy();
+    renderAt('/job-scraper?tab=sites');
+    expect(await screen.findByText('dice')).toBeTruthy();
+    expect(screen.queryByText('Dashboard page')).toBeNull();
   });
 
   it('summary failure shows an error message, not a spinner', async () => {

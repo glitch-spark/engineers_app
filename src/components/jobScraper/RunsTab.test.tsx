@@ -8,6 +8,8 @@ import RunsTab from './RunsTab';
 
 const api = vi.hoisted(() => ({ getScraperStatus: vi.fn(), startScrapeRun: vi.fn(), saveScraperSettings: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
+const auth = vi.hoisted(() => ({ role: 'admin' }));
+vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock('../../lib/notify', async (orig) => ({ ...(await orig<object>()), notify: toast }));
 
@@ -27,6 +29,16 @@ const renderTab = () =>
   );
 
 describe('RunsTab', () => {
+  afterEach(() => { auth.role = 'admin'; });
+
+  it('staff does not see Edit schedule', async () => {
+    auth.role = 'staff';
+    api.getScraperStatus.mockResolvedValue(status());
+    renderTab();
+    await screen.findByText(/Daily at/);
+    expect(screen.queryByRole('button', { name: 'Edit schedule' })).toBeNull();
+  });
+
   it('shows online and offline', async () => {
     api.getScraperStatus.mockResolvedValue(status());
     renderTab();

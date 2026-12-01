@@ -7,7 +7,7 @@ import { parseUtc } from '../../lib/jobScraperFilters';
 import ConfirmDialog from '../ConfirmDialog';
 import LoadingSpinner from '../LoadingSpinner';
 import SidePanel from '../SidePanel';
-import { StatusBadge, isActive, triggerLabel } from './RunsTable';
+import { StatusBadge, fmtDays, isActive, triggerLabel } from './RunsTable';
 
 export default function RunDetail({ runId, onClose, onChanged }: { runId: string; onClose: () => void; onChanged: () => void }) {
   const { data: run, error, mutate } = useSWR(['job-scraper-run', runId] as const, () => api.getScrapeRun(runId), {
@@ -53,6 +53,7 @@ export default function RunDetail({ runId, onClose, onChanged }: { runId: string
       ) : (
         <div className="space-y-3">
           <StatusBadge run={run} />
+          {run.ageDays != null && <p className="text-sm text-muted">Jobs posted in the last {fmtDays(run.ageDays)}</p>}
           {run.status === 'queued' && (
             <p className="text-sm text-muted">Waiting for the scraper to pick up this run. It starts at the scraper's next check-in (about once a minute while it is online).</p>
           )}
