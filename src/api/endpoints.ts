@@ -3825,6 +3825,8 @@ export type ScrapedJob = {
   manual: boolean;
   exportedAt: string | null;
   applied: boolean;
+  details: 'pending' | 'fetching' | 'done' | 'failed' | 'closed' | null;
+  detailsError: string | null;
 };
 
 /** `GET /job-scraper/jobs` query; lists are comma-joined, empty values omitted. */
@@ -3840,6 +3842,8 @@ export type ScrapedJobsParams = {
   q?: string;
   /** Only jobs first found by this scrape run. */
   run?: string;
+  /** Omitted = hide closed jobs. */
+  closed?: 'show';
   page?: number;
   limit?: number;
   sort?: 'posted' | 'seen';
@@ -3854,7 +3858,7 @@ export type ScraperSummary = {
 };
 
 export function listScrapedJobs(params: ScrapedJobsParams) {
-  return apiFetch<{ jobs: ScrapedJob[]; pagination: Pagination }>(`/job-scraper/jobs${qs(params)}`);
+  return apiFetch<{ jobs: ScrapedJob[]; pagination: Pagination; detailsPending: number }>(`/job-scraper/jobs${qs(params)}`);
 }
 
 export function getScraperSummary(days: number) {
@@ -3929,6 +3933,8 @@ export type ExportResult = {
 };
 export const exportScrapedJobs = (body: ExportBody) => postJSON<ExportResult>('/job-scraper/export', body);
 export type ManualImportResult = { imported: number; duplicate: number; invalid: number; detailsQueued: number; tab: string };
+export const retryJobDetails = (id: string) => postJSON<ScrapedJob>(`/job-scraper/jobs/${id}/retry-details`, {});
+
 export const importManualJobs = () => postJSON<ManualImportResult>('/job-scraper/manual-import', {});
 export const startScrapeRun = (site: string | null) => postJSON<ScrapeRun>('/job-scraper/runs', { site });
 export const cancelScrapeRun = (id: string) => postJSON<ScrapeRun>(`/job-scraper/runs/${encodeURIComponent(id)}/cancel`, {});

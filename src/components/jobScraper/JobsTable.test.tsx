@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { JobsTable } from './JobsTable';
 import type { ScrapedJob } from '../../api/endpoints';
 
@@ -22,10 +22,32 @@ const job = (over: Partial<ScrapedJob> = {}): ScrapedJob => ({
   manual: false,
   exportedAt: null,
   applied: false,
+  details: null,
+  detailsError: null,
   ...over,
 });
 
 describe('JobsTable', () => {
+  it('pending manual job shows placeholder title and Fetching badge', () => {
+    render(<JobsTable loading={false} jobs={[job({ title: '', manual: true, details: 'pending' })]} />);
+    expect(screen.getByText('(details pending)').closest('a')).toBeTruthy();
+    expect(screen.getByText('Fetching details')).toBeTruthy();
+  });
+
+  it('failed job shows reason and Retry calls retryJobDetails', () => {
+    const onRetry = vi.fn();
+    render(<JobsTable loading={false} onRetry={onRetry} jobs={[job({ title: '', details: 'failed', detailsError: 'timeout' })]} />);
+    expect(screen.getByText('(no title)')).toBeTruthy();
+    expect(screen.getByText('Details failed').getAttribute('title')).toBe('timeout');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledWith('j1');
+  });
+
+  it('closed job shows Closed badge', () => {
+    render(<JobsTable loading={false} jobs={[job({ details: 'closed' })]} />);
+    expect(screen.getByText('Closed')).toBeTruthy();
+  });
+
   it('renders size band and badges', () => {
     render(<JobsTable loading={false} jobs={[job({ applied: true, possibleDuplicate: true })]} />);
     expect(screen.getByText('≤1k')).toBeTruthy();

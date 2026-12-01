@@ -32,6 +32,7 @@ export default function JobsTab({ sites }: { sites: string[] }) {
 
   const { data, error, isLoading } = useSWR(['job-scraper-jobs', params] as const, () => api.listScrapedJobs(params), {
     keepPreviousData: true,
+    refreshInterval: (d) => (d && d.detailsPending > 0 ? 10_000 : 0),
   });
 
   const { data: runInfo } = useSWR(filters.run ? ['job-scraper-run', filters.run] as const : null, () => api.getScrapeRun(filters.run));
@@ -41,6 +42,15 @@ export default function JobsTab({ sites }: { sites: string[] }) {
   const [importing, setImporting] = useState(false);
   const noSheet = !settings?.sheet.sheetUrl;
   const noSheetTitle = noSheet ? 'Save the sheet link first' : undefined;
+
+  async function retry(jobId: string) {
+    try {
+      await api.retryJobDetails(jobId);
+      mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-jobs');
+    } catch (e) {
+      notify.error(e);
+    }
+  }
 
   async function importManual() {
     setImporting(true);
@@ -109,6 +119,10 @@ export default function JobsTab({ sites }: { sites: string[] }) {
           <Select id={`${id}-sort`} className="w-full text-sm" value={filters.sort} onChange={(sort) => patchUrl({ sort })}
             options={[{ value: 'posted', label: 'Newest posted' }, { value: 'seen', label: 'Newest seen' }]} />
         </FilterField>
+        <label className="flex items-center gap-2 self-end pb-2 text-sm">
+          <input type="checkbox" checked={filters.closed === 'show'} onChange={(e) => patchUrl({ closed: e.target.checked ? 'show' : '' })} />
+          Show closed
+        </label>
       </FilterBar>
 
       <div className="flex flex-wrap gap-2">
@@ -135,7 +149,9 @@ export default function JobsTab({ sites }: { sites: string[] }) {
         </div>
       )}
 
-      <JobsTable jobs={data?.jobs ?? []} loading={isLoading} error={error ? (error instanceof Error ? error.message : 'Unknown error') : undefined} />
+      {!!data?.detailsPending && <p className="text-sm text-muted">{data.detailsPending} details pending</p>}
+
+      <JobsTable onRetry={retry} jobs={data?.jobs ?? []} loading={isLoading} error={error ? (error instanceof Error ? error.message : 'Unknown error') : undefined} />
 
       <Pagination
         info={data?.pagination}

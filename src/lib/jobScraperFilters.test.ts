@@ -46,6 +46,12 @@ describe('jobScraperFilters', () => {
     expect(jobScraperCanClear(v({ band: 'le1k' }))).toBe(true);
   });
 
+  it('closed filter maps to api param', () => {
+    expect(jobScraperListParams(parseJobScraperValues(v({ closed: 'show' }))).closed).toBe('show');
+    expect('closed' in jobScraperListParams(parseJobScraperValues(v({ closed: 'junk' })))).toBe(false);
+    expect('closed' in jobScraperListParams(parseJobScraperValues(v()))).toBe(false);
+  });
+
   it('run key maps to run param', () => {
     expect(jobScraperListParams(parseJobScraperValues(v({ run: 'r1' }))).run).toBe('r1');
     expect('run' in jobScraperListParams(parseJobScraperValues(v()))).toBe(false);

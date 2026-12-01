@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import JobsTab from './JobsTab';
 
-const api = vi.hoisted(() => ({ listScrapedJobs: vi.fn(), getScraperSettings: vi.fn(), importManualJobs: vi.fn() }));
+const api = vi.hoisted(() => ({ listScrapedJobs: vi.fn(), getScraperSettings: vi.fn(), importManualJobs: vi.fn(), retryJobDetails: vi.fn() }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('../../lib/notify', () => ({ notify }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
@@ -56,5 +56,30 @@ describe('JobsTab', () => {
     const btn = (await screen.findByRole('button', { name: /Export to Google Sheet/ })) as HTMLButtonElement;
     await waitFor(() => expect(btn.title).toBe('Save the sheet link first'));
     expect(btn.disabled).toBe(true);
+  });
+
+  it('details pending count shown', async () => {
+    api.listScrapedJobs.mockResolvedValue({ ...empty, detailsPending: 4 });
+    renderTab(['dice']);
+    expect(await screen.findByText('4 details pending')).toBeTruthy();
+  });
+
+  it('Show closed sends closed=show', async () => {
+    api.listScrapedJobs.mockResolvedValue(empty);
+    renderTab(['dice']);
+    fireEvent.click(await screen.findByLabelText('Show closed'));
+    await waitFor(() => expect(api.listScrapedJobs).toHaveBeenLastCalledWith(expect.objectContaining({ closed: 'show' })));
+  });
+
+  it('Retry calls the api and refetches the list', async () => {
+    const job = { id: 'j1', url: 'https://x', title: '', company: '', companySize: null, sizeBand: 'unknown', role: 'other_swe',
+      location: '', postedAt: null, firstSeenAt: '2026-11-21T00:00:00Z', sites: [], possibleDuplicate: false, manual: true,
+      exportedAt: null, applied: false, details: 'failed', detailsError: 'x' };
+    api.listScrapedJobs.mockResolvedValue({ ...empty, jobs: [job], detailsPending: 0 });
+    api.retryJobDetails.mockResolvedValue({});
+    renderTab(['dice']);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(api.retryJobDetails).toHaveBeenCalledWith('j1'));
+    await waitFor(() => expect(api.listScrapedJobs.mock.calls.length).toBeGreaterThan(1));
   });
 });

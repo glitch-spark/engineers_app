@@ -7,7 +7,7 @@ const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(
 
 const BADGE = 'rounded border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5 text-xs';
 
-export function JobsTable({ jobs, loading, error }: { jobs: ScrapedJob[]; loading: boolean; error?: string }) {
+export function JobsTable({ jobs, loading, error, onRetry }: { jobs: ScrapedJob[]; loading: boolean; error?: string; onRetry?: (id: string) => void }) {
   const alert = error ? <p role="alert" className="p-6 text-sm text-red-700 dark:text-red-400">Couldn't load jobs: {error}</p> : null;
   if (error && jobs.length === 0) return <div className="table-wrap">{alert}</div>;
   if (loading && jobs.length === 0) return <LoadingSpinner className="p-6" text="Loading..." />;
@@ -32,7 +32,7 @@ export function JobsTable({ jobs, loading, error }: { jobs: ScrapedJob[]; loadin
               <tr key={j.id}>
                 <td className="px-3 py-2 whitespace-nowrap">{fmtDate(j.postedAt)}</td>
                 <td className="px-3 py-2">
-                  <a href={safeHref(j.url)} target="_blank" rel="noopener noreferrer" className="link">{j.title}</a>
+                  <a href={safeHref(j.url)} target="_blank" rel="noopener noreferrer" className="link">{j.title || (j.details === 'pending' ? '(details pending)' : '(no title)')}</a>
                 </td>
                 <td className="px-3 py-2">{j.company}</td>
                 <td className="px-3 py-2">
@@ -45,6 +45,14 @@ export function JobsTable({ jobs, loading, error }: { jobs: ScrapedJob[]; loadin
                     {j.applied && <span className={BADGE}>Applied</span>}
                     {j.possibleDuplicate && <span className={BADGE}>Possible duplicate</span>}
                     {j.manual && <span className={BADGE}>Manual</span>}
+                    {(j.details === 'pending' || j.details === 'fetching') && <span className={BADGE}>Fetching details</span>}
+                    {j.details === 'failed' && (
+                      <>
+                        <span className={BADGE} title={j.detailsError ?? undefined}>Details failed</span>
+                        {onRetry && <button type="button" className="btn" onClick={() => onRetry(j.id)}>Retry</button>}
+                      </>
+                    )}
+                    {j.details === 'closed' && <span className={BADGE}>Closed</span>}
                   </div>
                 </td>
                 <td className="px-3 py-2 whitespace-nowrap">{fmtDate(j.exportedAt)}</td>
