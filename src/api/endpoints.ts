@@ -3931,11 +3931,13 @@ export type ExportBody = {
   site?: string; size?: string[]; role?: string[]; postedFrom?: string; postedTo?: string;
   exported?: 'yes' | 'no'; source?: 'scraped' | 'manual'; run?: string; dup?: string; q?: string; sort?: string;
   closed?: 'show'; nonswe?: 'show';
-  target: 'scraped' | 'manual';
+  target: 'day' | 'scraped' | 'manual';
+  /** `day` only; empty means the default date tab. */
+  tab?: string;
   dryRun?: boolean;
 };
 export type ExportResult = {
-  count: number; added: number; alreadyInSheet?: number; remaining: number; tab: string; sheetTitle: string | null; sheetUrl: string; serviceAccount: string | null;
+  count: number; added: number; alreadyInSheet?: number; alreadyInTab?: number; remaining: number; tab: string; tabExists?: boolean; tabUrl?: string; sheetTitle: string | null; sheetUrl: string; serviceAccount: string | null;
 };
 export const exportScrapedJobs = (body: ExportBody) => postJSON<ExportResult>('/job-scraper/export', body);
 export type ManualImportResult = { imported: number; duplicate: number; invalid: number; detailsQueued: number; tab: string };

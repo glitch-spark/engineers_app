@@ -46,7 +46,7 @@ describe('JobsTab', () => {
     api.getScraperSettings.mockResolvedValue(settings('https://s'));
     auth.role = 'staff';
     renderTab(['dice']);
-    await screen.findByRole('button', { name: /Export to Google Sheet/ });
+    await screen.findByRole('button', { name: /Export to master sheet/ });
     expect(screen.queryByRole('button', { name: 'Sheet settings' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Import from Manual/ })).toBeNull();
     cleanup();
@@ -67,13 +67,20 @@ describe('JobsTab', () => {
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Imported 3, 2 already stored, 1 invalid; fetching details for 3'));
   });
 
-  it('export disabled without sheet link', async () => {
+  it('export without sheet link: disabled for staff, open for admin', async () => {
     api.listScrapedJobs.mockResolvedValue(empty);
     api.getScraperSettings.mockResolvedValue(settings(''));
+    auth.role = 'staff';
     renderTab(['dice']);
-    const btn = (await screen.findByRole('button', { name: /Export to Google Sheet/ })) as HTMLButtonElement;
-    await waitFor(() => expect(btn.title).toBe('Save the sheet link first'));
+    const btn = (await screen.findByRole('button', { name: /Export to master sheet/ })) as HTMLButtonElement;
+    await waitFor(() => expect(btn.title).toBe('Ask an admin to set the sheet link'));
     expect(btn.disabled).toBe(true);
+    cleanup();
+    auth.role = 'admin';
+    renderTab(['dice']);
+    const adminBtn = (await screen.findByRole('button', { name: /Export to master sheet/ })) as HTMLButtonElement;
+    await waitFor(() => expect(api.getScraperSettings).toHaveBeenCalledTimes(2));
+    expect(adminBtn.disabled).toBe(false);
   });
 
   it('details pending count shown', async () => {

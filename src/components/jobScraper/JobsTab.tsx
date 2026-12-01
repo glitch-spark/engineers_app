@@ -46,6 +46,8 @@ export default function JobsTab({ sites }: { sites: string[] }) {
   const [importing, setImporting] = useState(false);
   const noSheet = !settings?.sheet.sheetUrl;
   const noSheetTitle = noSheet ? 'Save the sheet link first' : undefined;
+  // Admins can enter the link inside the export dialog.
+  const exportBlocked = noSheet && !isAdmin;
 
   async function retry(jobId: string) {
     if (retryingRef.current.has(jobId)) return;
@@ -140,14 +142,15 @@ export default function JobsTab({ sites }: { sites: string[] }) {
       </FilterBar>
 
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn" disabled={noSheet} title={noSheetTitle} onClick={() => setModal('export')}>Export to Google Sheet</button>
+        <button type="button" className="btn" disabled={exportBlocked} title={exportBlocked ? 'Ask an admin to set the sheet link' : undefined} onClick={() => setModal('export')}>Export to master sheet</button>
         {isAdmin && <button type="button" className="btn" disabled={noSheet || importing} title={noSheetTitle} onClick={importManual}>Import from Manual(Raw)</button>}
         {isAdmin && <button type="button" className="btn" disabled={!settings} onClick={() => setModal('sheet')}>Sheet settings</button>}
       </div>
 
       {modal === 'export' && settings && (
-        <ExportModal filters={filters} sheet={settings.sheet} onClose={() => setModal(null)}
-          onExported={() => { setModal(null); mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-jobs'); }} />
+        <ExportModal filters={filters} sheet={settings.sheet} isAdmin={isAdmin}
+          onClose={() => { setModal(null); refreshSettings(); }}
+          onExported={() => { refreshSettings(); mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-jobs'); }} />
       )}
       {modal === 'sheet' && settings && (
         <SheetSettingsModal sheet={settings.sheet} serviceAccount={settings.serviceAccount} onClose={() => setModal(null)}

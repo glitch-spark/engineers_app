@@ -117,11 +117,12 @@ export function jobScraperListParams(f: JobScraperFilters): ScrapedJobsParams {
 }
 
 /** `POST /job-scraper/export` body: same filters as the list, lists as arrays, no paging. */
-export function jobScraperExportBody(f: JobScraperFilters, target: ExportBody['target'], dryRun?: boolean): ExportBody {
+export function jobScraperExportBody(f: JobScraperFilters, target: ExportBody['target'], dryRun?: boolean, tab?: string): ExportBody {
   const { page: _p, limit: _l, size, role, ...rest } = jobScraperListParams(f);
   const body: ExportBody = { ...rest, target };
   if (size) body.size = f.band;
   if (role) body.role = f.role;
+  if (tab) body.tab = tab;
   if (dryRun) body.dryRun = true;
   return body;
 }
