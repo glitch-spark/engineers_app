@@ -3908,6 +3908,7 @@ export type ScraperStatus = {
   busy: boolean;
   sizeFillRunning: boolean;
   sizeFillStartedAt: string | null;
+  sites?: string[]; // sites the scraper can run (its full-run list); empty until it checks in
   activeRun: ScrapeRunRow | null;
   schedule: ScrapeSchedule;
   nextScheduledAt: string | null;

@@ -25,11 +25,13 @@ export default function RunsTab({ sites }: { sites: string[] }) {
       ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load scraper status: {error instanceof Error ? error.message : String(error)}</p>
       : <LoadingSpinner className="p-6" text="Loading..." />;
   }
+  // The scraper reports the sites it can run; before its first check-in, fall back to sites that have jobs.
+  const runnable = data.sites?.length ? [...data.sites].sort() : sites;
   return (
     <div className="space-y-4">
       <div className="grid gap-4 md:grid-cols-2">
-        <ScraperCard status={data} sites={sites} onChanged={() => { void mutate(); void runs.mutate(); }} />
-        <ScheduleCard status={data} sites={sites} onSaved={() => void mutate()} />
+        <ScraperCard status={data} sites={runnable} onChanged={() => { void mutate(); void runs.mutate(); }} />
+        <ScheduleCard status={data} sites={runnable} onSaved={() => void mutate()} />
       </div>
       <RunsTable runs={runs.data?.runs ?? []} loading={runs.isLoading} onSelect={setSelected}
         error={runs.error ? (runs.error instanceof Error ? runs.error.message : 'Unknown error') : undefined} />

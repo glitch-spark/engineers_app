@@ -79,4 +79,20 @@ describe('RunsTab', () => {
       enabled: true, time: '09:30', timezone: 'America/New_York', sites: ['dice'],
     }));
   });
+
+  it('one-site run uses the sites the scraper reports, sorted', async () => {
+    api.getScraperStatus.mockResolvedValue(status({ sites: ['remotive', 'himalayas'] }));
+    api.startScrapeRun.mockResolvedValue({});
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Run one site' }));
+    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith('himalayas'));
+  });
+
+  it('falls back to sites with jobs before the scraper reports its list', async () => {
+    api.getScraperStatus.mockResolvedValue(status({ sites: [] }));
+    api.startScrapeRun.mockResolvedValue({});
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Run one site' }));
+    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith('dice'));
+  });
 });
