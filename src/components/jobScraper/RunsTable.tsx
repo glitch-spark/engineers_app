@@ -12,8 +12,9 @@ export const triggerLabel = (r: ScrapeRun) =>
 // An active "all" run's site list grows as sites start, so a total would mislead.
 const sitesLabel = (r: ScrapeRun) => {
   if (r.sites.length === 1 && r.sites[0] !== 'all') return r.sites[0];
-  if (!r.perSite.length) return 'All';
   const done = r.perSite.filter((p) => p.status === 'done').length;
+  if (r.sites[0] !== 'all') return `${done} / ${r.sites.length}`; // several picked sites: the total is known up front
+  if (!r.perSite.length) return 'All';
   return isActive(r) ? `${done} done` : `${done} / ${r.perSite.length}`;
 };
 

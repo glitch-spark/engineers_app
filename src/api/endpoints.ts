@@ -3939,7 +3939,8 @@ export const exportScrapedJobs = (body: ExportBody) => postJSON<ExportResult>('/
 export type ManualImportResult = { imported: number; duplicate: number; invalid: number; detailsQueued: number; tab: string };
 export const importManualJobs = () => postJSON<ManualImportResult>('/job-scraper/manual-import', {});
 export const retryJobDetails = (id: string) => postJSON<{ id: string; details: string }>(`/job-scraper/jobs/${id}/retry-details`, {});
-export const startScrapeRun = (site: string | null) => postJSON<ScrapeRun>('/job-scraper/runs', { site });
+/** `null` or an empty list runs every site. */
+export const startScrapeRun = (sites: string[] | null) => postJSON<ScrapeRun>('/job-scraper/runs', { sites: sites ?? [] });
 export const cancelScrapeRun = (id: string) => postJSON<ScrapeRun>(`/job-scraper/runs/${encodeURIComponent(id)}/cancel`, {});
 export const listScrapeRuns = (page: number, limit: number) =>
   apiFetch<{ runs: ScrapeRunRow[]; pagination: Pagination }>(`/job-scraper/runs${qs({ page, limit })}`);

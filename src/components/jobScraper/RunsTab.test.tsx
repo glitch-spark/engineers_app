@@ -80,19 +80,36 @@ describe('RunsTab', () => {
     }));
   });
 
-  it('one-site run uses the sites the scraper reports, sorted', async () => {
-    api.getScraperStatus.mockResolvedValue(status({ sites: ['remotive', 'himalayas'] }));
+  const openPicker = async () => fireEvent.click(await screen.findByRole('combobox', { name: 'Sites to run' }));
+  const optionNames = () => screen.getAllByRole('option').map((o) => o.textContent);
+
+  it('lists the sites the scraper reports, sorted, and runs the picked ones', async () => {
+    api.getScraperStatus.mockResolvedValue(status({ sites: ['remotive', 'himalayas', 'dice'] }));
     api.startScrapeRun.mockResolvedValue({});
     renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'Run one site' }));
-    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith('himalayas'));
+    await openPicker();
+    expect(optionNames()).toEqual(['dice', 'himalayas', 'remotive']);
+    fireEvent.click(screen.getByRole('option', { name: 'remotive' }));
+    fireEvent.click(screen.getByRole('option', { name: 'dice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run 2 sites' }));
+    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(['remotive', 'dice']));
+  });
+
+  it('one picked site; nothing picked disables the button', async () => {
+    api.getScraperStatus.mockResolvedValue(status({ sites: ['himalayas'] }));
+    api.startScrapeRun.mockResolvedValue({});
+    renderTab();
+    expect(((await screen.findByRole('button', { name: 'Run selected site' })) as HTMLButtonElement).disabled).toBe(true);
+    await openPicker();
+    fireEvent.click(screen.getByRole('option', { name: 'himalayas' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run selected site' }));
+    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(['himalayas']));
   });
 
   it('falls back to sites with jobs before the scraper reports its list', async () => {
     api.getScraperStatus.mockResolvedValue(status({ sites: [] }));
-    api.startScrapeRun.mockResolvedValue({});
     renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'Run one site' }));
-    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith('dice'));
+    await openPicker();
+    expect(optionNames()).toEqual(['dice', 'indeed']);
   });
 });

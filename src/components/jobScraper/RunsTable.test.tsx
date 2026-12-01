@@ -68,6 +68,13 @@ describe('RunsTable', () => {
     expect(screen.getByText('All')).toBeTruthy();
   });
 
+  it('several picked sites show done / picked, even while queued', () => {
+    wrap(<RunsTable runs={[
+      row({ id: 'q', status: 'queued', sites: ['dice', 'jobicy', 'lever'], perSite: [] }),
+    ]} loading={false} onSelect={() => {}} />);
+    expect(screen.getByText('0 / 3')).toBeTruthy();
+  });
+
   it('row click selects the run', () => {
     const onSelect = vi.fn();
     wrap(<RunsTable runs={[row()]} loading={false} onSelect={onSelect} />);

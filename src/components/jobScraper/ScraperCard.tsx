@@ -2,18 +2,19 @@ import { useState } from 'react';
 import * as api from '../../api/endpoints';
 import { notify } from '../../lib/notify';
 import { parseUtc } from '../../lib/jobScraperFilters';
-import Select from '../Select';
+import MultiSelect from '../MultiSelect';
 
 export default function ScraperCard({ status, sites, onChanged }: { status: api.ScraperStatus; sites: string[]; onChanged: () => void }) {
-  const [site, setSite] = useState(sites[0] ?? '');
+  const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const active = !!status.activeRun;
   const reason = active ? 'A run is in progress' : '';
 
-  async function run(s: string | null) {
+  async function run(s: string[] | null) {
     setBusy(true);
     try {
       await api.startScrapeRun(s);
+      if (s) setPicked([]);
       notify.success(status.online ? 'Run queued' : 'Queued — will start when the scraper checks in');
     } catch (e) {
       notify.error(e); // 409 carries the API message
@@ -38,9 +39,15 @@ export default function ScraperCard({ status, sites, onChanged }: { status: api.
       <div className="text-sm text-muted">Size fill: {status.sizeFillRunning ? 'running' : 'idle'}</div>
       <div className="flex flex-wrap items-end gap-2">
         <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => run(null)}>Run now: all sites</button>
-        <Select ariaLabel="Site to run" className="w-40 text-sm" value={site} onChange={setSite}
-          options={sites.map((s) => ({ value: s, label: s }))} disabled={disabled || !sites.length} />
-        <button type="button" className="btn" disabled={disabled || !site} onClick={() => run(site)}>Run one site</button>
+      </div>
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="min-w-[16rem] flex-1">
+          <MultiSelect ariaLabel="Sites to run" placeholder="Pick sites…" value={picked} onChange={setPicked}
+            options={sites.map((s) => ({ value: s, label: s }))} disabled={disabled || !sites.length} />
+        </div>
+        <button type="button" className="btn" disabled={disabled || !picked.length} onClick={() => run(picked)}>
+          {picked.length > 1 ? `Run ${picked.length} sites` : 'Run selected site'}
+        </button>
       </div>
       {reason && <p className="text-xs text-muted">{reason}</p>}
     </section>
