@@ -18,6 +18,7 @@ export default function ExportModal({ filters, sheet, isAdmin, onClose, onExport
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [defaultTab, setDefaultTab] = useState(''); // the server's default tab, kept while a re-check is pending
+  const [recheck, setRecheck] = useState(0); // bumped by "Check again" to re-run the dry run
   const inFlight = useRef(false);
   // An admin's changed (or first) link is checked via a save + dry run before any export.
   const needsSave = isAdmin && (!savedUrl || url.trim() !== savedUrl);
@@ -36,7 +37,7 @@ export default function ExportModal({ filters, sheet, isAdmin, onClose, onExport
     }
     const t = setTimeout(run, TAB_DEBOUNCE_MS);
     return () => { live = false; clearTimeout(t); };
-  }, [filters, tab, savedUrl]);
+  }, [filters, tab, savedUrl, recheck]);
 
   async function saveLink() {
     if (inFlight.current) return;
@@ -96,6 +97,9 @@ export default function ExportModal({ filters, sheet, isAdmin, onClose, onExport
           {shown && <p className="text-xs text-muted">{shown.tabExists ? `Exists · ${shown.alreadyInTab ?? 0} of these already in it` : 'New tab'}</p>}
         </div>
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+        {error && !preview && savedUrl && !needsSave && !done && (
+          <button type="button" className="btn" onClick={() => setRecheck((n) => n + 1)}>Check again</button>
+        )}
         {done && (
           <p className="text-sm">
             Added {done.added} rows to {done.tab}

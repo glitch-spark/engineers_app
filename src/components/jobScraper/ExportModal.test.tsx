@@ -141,6 +141,18 @@ describe('ExportModal', () => {
     expect(api.exportScrapedJobs.mock.calls[1][0].dryRun).toBeFalsy();
   });
 
+  it('a failed dry run offers Check again, which re-runs it', async () => {
+    api.exportScrapedJobs.mockRejectedValueOnce(new ApiError(400, { error: 'not shared' }, 'not shared'));
+    renderModal(true);
+    expect(await screen.findByText('not shared')).toBeTruthy();
+    expect(api.exportScrapedJobs).toHaveBeenCalledTimes(1);
+    api.exportScrapedJobs.mockResolvedValue(dry());
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByRole('button', { name: 'Export 12 jobs' })).toBeTruthy();
+    expect(api.exportScrapedJobs).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
+  });
+
   it('400 shows inline', async () => {
     api.exportScrapedJobs.mockRejectedValue(new ApiError(400, { error: "Tab names can't contain /" }, "Tab names can't contain /"));
     renderModal();
