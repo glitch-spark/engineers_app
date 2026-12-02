@@ -3877,6 +3877,8 @@ export type SiteProgress = {
   invalid: number;
   le1k: number;
   error: string | null;
+  /** Limits the site hit (page caps etc.); absent on runs from older backends. */
+  limits?: string[];
   startedAt: string | null;
   finishedAt: string | null;
 };

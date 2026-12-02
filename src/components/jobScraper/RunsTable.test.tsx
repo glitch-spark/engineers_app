@@ -90,6 +90,21 @@ describe('RunsTable', () => {
   });
 });
 
+describe('limits', () => {
+  it('runs table shows limits count', () => {
+    const perSite = [site('dice', { limits: ['page limit (200)', 'newest 100'] }), site('indeed', { limits: ['cap'] })];
+    wrap(<RunsTable runs={[row({ perSite })]} loading={false} onSelect={() => {}} />);
+    expect(screen.getByText('· 3 limits')).toBeTruthy();
+  });
+
+  it('run detail shows limit reasons', async () => {
+    api.getScrapeRun.mockResolvedValue(run({ perSite: [site('dice', { limits: ['page limit (200)'] })] }));
+    wrap(<RunDetail runId="r1" onClose={() => {}} onChanged={() => {}} />);
+    expect(await screen.findByText('limit hit')).toBeTruthy();
+    expect(screen.getByText('page limit (200)')).toBeTruthy();
+  });
+});
+
 describe('RunDetail', () => {
   it('shows the window sentence', async () => {
     api.getScrapeRun.mockResolvedValue(run({ ageDays: 3 }));

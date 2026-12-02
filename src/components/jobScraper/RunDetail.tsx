@@ -60,7 +60,7 @@ export default function RunDetail({ runId, onClose, onChanged }: { runId: string
           <div className="table-wrap">
             <table className="min-w-full text-sm">
               <thead className="table-head">
-                <tr>{['Site', 'Status', 'Found', 'New', 'Duplicates', '≤1k', 'Error'].map((h) => <th key={h} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>)}</tr>
+                <tr>{['Site', 'Status', 'Found', 'New', 'Duplicates', '≤1k', 'Error / note'].map((h) => <th key={h} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>)}</tr>
               </thead>
               <tbody className="row-divider">
                 {run.perSite.map((p) => (
@@ -71,7 +71,15 @@ export default function RunDetail({ runId, onClose, onChanged }: { runId: string
                     <td className="px-3 py-2">{p.new}</td>
                     <td className="px-3 py-2">{p.duplicate}</td>
                     <td className="px-3 py-2">{p.le1k}</td>
-                    <td className="px-3 py-2 text-red-700 dark:text-red-400">{p.error}</td>
+                    <td className="px-3 py-2">
+                      {p.error && <div className="text-red-700 dark:text-red-400">{p.error}</div>}
+                      {!!p.limits?.length && (
+                        <div>
+                          <span className="rounded border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-xs text-amber-700 dark:text-amber-400">limit hit</span>
+                          <ul className="mt-0.5 text-xs text-muted">{p.limits.map((l) => <li key={l}>{l}</li>)}</ul>
+                        </div>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
