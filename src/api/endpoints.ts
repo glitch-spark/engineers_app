@@ -4025,6 +4025,42 @@ export const getScrapeRun = (id: string) => apiFetch<ScrapeRun>(`/job-scraper/ru
 
 // ---------- evaluations ----------
 
+export interface EvaluationProcess {
+  scheduled: string;
+  observed: string;
+  mismatch: boolean;
+  note: string;
+}
+
+export interface EvaluationQuestionReview {
+  ref: string | null;
+  question: string;
+  score: number | null;
+  whatHappened: string;
+  better: string;
+  missed: string[];
+  said?: string;
+  suggested?: string;
+  suggestionUse?: string;
+  coverage?: number;
+  unverifiedQuotes?: string[];
+}
+
+export interface EvaluationDelivery {
+  candidateWords: number;
+  interviewerWords: number;
+  talkShare: number;
+  answers: number;
+  medianAnswerWords: number | null;
+  longestAnswerWords: number | null;
+  medianAnswerSeconds: number | null;
+  medianResponseSeconds: number | null;
+  slowResponses: number;
+  fillerPer100Words: number;
+  topFillers: { word: string; count: number }[];
+  interruptions: number;
+}
+
 export interface RoundEvaluation {
   id: string | null;
   interviewId: string;
@@ -4038,12 +4074,15 @@ export interface RoundEvaluation {
   scores: Record<string, number>;
   /** Dimension to a one-sentence note. */
   scoreNotes: Record<string, string>;
-  process: Record<string, unknown>;
-  questionReviews: unknown[];
+  /** Empty until ready. */
+  process: Partial<EvaluationProcess>;
+  questionReviews: EvaluationQuestionReview[];
+  /** "point — evidence" strings. */
   strengths: string[];
   weaknesses: string[];
-  improvements: unknown[];
-  delivery: Record<string, unknown>;
+  improvements: { point: string; why: string }[];
+  /** Empty ({}) when nothing was said. */
+  delivery: Partial<EvaluationDelivery>;
   errorMessage: string | null;
   generatedAt: string | null;
 }

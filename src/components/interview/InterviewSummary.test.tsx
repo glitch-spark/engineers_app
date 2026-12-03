@@ -5,6 +5,7 @@ import InterviewSummary from './InterviewSummary';
 import type { Interview } from './types';
 
 vi.mock('./RoundCallerPicker', () => ({ default: () => <span>Ana</span> }));
+vi.mock('./RoundEvaluationSection', () => ({ default: () => null }));
 vi.mock('./useBriefDownload', () => ({ useBriefDownload: () => ({ start: vi.fn(), busy: false, dialog: null }) }));
 
 const soon = new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString();

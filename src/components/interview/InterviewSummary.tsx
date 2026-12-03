@@ -22,6 +22,7 @@ import { TailoredScore } from '../jobApplies/Suggestions';
 import { KIND_LABEL } from './CompanyMatchField';
 import { LinkedResumeDownload, reasonLabel } from './LinkedResumeCard';
 import { safeHref } from '../../lib/safeHref';
+import RoundEvaluationSection from './RoundEvaluationSection';
 import RoundDetailsView, { CompanyResearchView } from './RoundDetailsView';
 
 function when(iso: string | null | undefined, end: string | null | undefined, tz: string): string {
@@ -398,6 +399,7 @@ function FullSummary({
                 </div>
                 {e.id !== spotRound?.id && <RoundDetailsView round={e} />}
                 <StatusNote status={e.status} reason={e.statusReason} note={e.statusNote} className="mt-1.5" />
+                <RoundEvaluationSection interviewId={iv._id} ownerId={typeof iv.createdBy === 'object' ? iv.createdBy._id : iv.createdBy} round={e} />
                 {preview && (
                   <div className="mt-1.5 rounded-lg bg-zinc-50 px-2.5 py-1.5 text-xs text-body dark:bg-zinc-900/60">
                     <p className={open ? 'whitespace-pre-wrap' : 'line-clamp-2'}>
