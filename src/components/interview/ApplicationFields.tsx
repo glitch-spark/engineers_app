@@ -8,6 +8,7 @@ import { NO_MATCH_REASONS, SELF, defaultAppliedBy, type ApplicationFormState } f
 import type { InterviewAppliedBy, InterviewResumeLink, NoMatchReason } from '../../api/endpoints';
 import CompanyMatchField from './CompanyMatchField';
 import LinkedResumeCard from './LinkedResumeCard';
+import CompanyResearchField from './CompanyResearchField';
 
 const POSITION_SUGGESTIONS = ['Backend', 'Frontend', 'Fullstack', 'AI / ML', 'Mobile', 'DevOps', 'Data', 'QA', 'Other'];
 
@@ -242,6 +243,9 @@ export default function ApplicationFields({
           />
         </div>
       </div>
+      {interviewId && (
+        <CompanyResearchField app={app} onChange={onChange} disabled={disabled} idPrefix={idPrefix} interviewId={interviewId} />
+      )}
     </fieldset>
   );
 }

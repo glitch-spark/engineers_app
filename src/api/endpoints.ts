@@ -1172,7 +1172,7 @@ export type InterviewStageInput = Partial<RoundInput> & {
   rescheduleReason?: string;
   rescheduleNote?: string;
   interviewers?: RoundInterviewer[];
-  interviewType?: 'phone' | 'video' | 'onsite' | 'other' | null;
+  interviewType?: 'phone' | 'video' | 'onsite' | 'other' | '' | null;
   meetingUrl?: string;
 };
 

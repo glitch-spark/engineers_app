@@ -3,6 +3,7 @@ import { INTERVIEW_STATUSES, STATUS_NOTE_MAX, statusNotePrompt, statusReasonProm
 import { DURATION_OPTIONS, type RoundFormState } from '../../lib/interviewForm';
 import StagePicker from './StagePicker';
 import CallerFields from './CallerFields';
+import RoundDetailsFields from './RoundDetailsFields';
 import ReasonSelect, { RescheduleQuestion } from './ReasonSelect';
 import { fromZoned, zoneAbbrev } from '../../lib/interviewTimezone';
 
@@ -24,6 +25,7 @@ export default function RoundFields({
   callerEditable = true,
   ownerId,
   reschedule = false,
+  details = false,
 }: {
   round: RoundFormState;
   onChange: (patch: Partial<RoundFormState>) => void;
@@ -38,6 +40,8 @@ export default function RoundFields({
   ownerId?: string;
   /** The saved start of a scheduled round was changed: ask why it was rescheduled. */
   reschedule?: boolean;
+  /** Existing round, owner or admin: edit interviewers, type and meeting link (they replace the single name). */
+  details?: boolean;
 }) {
   const id = (k: string) => `${idPrefix}-round-${k}`;
   const req = <span className="text-red-700 dark:text-red-400" aria-hidden> *</span>;
@@ -106,12 +110,16 @@ export default function RoundFields({
         <RescheduleQuestion id={id('reschedule')} reason={round.rescheduleReason} note={round.rescheduleNote}
           onChange={onChange} disabled={disabled} />
       )}
-      <div>
-        <label htmlFor={id('interviewer')} className="block text-sm font-medium mb-1">Interviewer</label>
-        <input id={id('interviewer')} className="input" value={round.interviewerName} disabled={disabled}
-          placeholder="Name of the interviewer or recruiter"
-          onChange={(e) => onChange({ interviewerName: e.target.value })} />
-      </div>
+      {details ? (
+        <RoundDetailsFields round={round} onChange={onChange} disabled={disabled} idPrefix={idPrefix} />
+      ) : (
+        <div>
+          <label htmlFor={id('interviewer')} className="block text-sm font-medium mb-1">Interviewer</label>
+          <input id={id('interviewer')} className="input" value={round.interviewerName} disabled={disabled}
+            placeholder="Name of the interviewer or recruiter"
+            onChange={(e) => onChange({ interviewerName: e.target.value })} />
+        </div>
+      )}
       <CallerFields round={round} onChange={onChange} disabled={disabled} idPrefix={idPrefix} callerEditable={callerEditable} ownerId={ownerId} />
       <div>
         <label htmlFor={id('note')} className="block text-sm font-medium mb-1">Notes</label>

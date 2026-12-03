@@ -22,6 +22,7 @@ import { TailoredScore } from '../jobApplies/Suggestions';
 import { KIND_LABEL } from './CompanyMatchField';
 import { LinkedResumeDownload, reasonLabel } from './LinkedResumeCard';
 import { safeHref } from '../../lib/safeHref';
+import RoundDetailsView, { CompanyResearchView } from './RoundDetailsView';
 
 function when(iso: string | null | undefined, end: string | null | undefined, tz: string): string {
   if (!iso) return 'No date';
@@ -248,10 +249,13 @@ function FullSummary({
           </div>
           {spot.kind === 'last' && <StatusNote status={spotRound.status} reason={spotRound.statusReason} note={spotRound.statusNote} className="mt-2" />}
           <div className="mt-1.5 text-sm">
-            {spotRound.interviewerName
-              ? <span className="text-body">with {spotRound.interviewerName}</span>
-              : canEdit && spot.kind === 'next' && <QuickAdd label="Add interviewer" onClick={() => onEditRound(spotRound.id)} />}
+            {spotRound.interviewers?.length
+              ? null
+              : spotRound.interviewerName
+                ? <span className="text-body">with {spotRound.interviewerName}</span>
+                : canEdit && spot.kind === 'next' && <QuickAdd label="Add interviewer" onClick={() => onEditRound(spotRound.id)} />}
           </div>
+          <RoundDetailsView round={spotRound} />
           {spotRound.caller?.enabled && (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
               <PhoneCall size={14} className="text-sky-600" aria-hidden />
@@ -294,6 +298,7 @@ function FullSummary({
               <span className="block truncate">{iv.jobUrl}</span>
             ) : canEdit ? <QuickAdd label="Add job link" onClick={onEditDetails} /> : '—'}
           </dd>
+          <CompanyResearchView url={iv.companyUrl} research={iv.companyResearch} />
           <dt className="text-muted">Resume</dt>
           <dd className="min-w-0">
             {iv.resumeLink?.kind === 'none' ? (
@@ -383,7 +388,7 @@ function FullSummary({
                   </span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                  {e.interviewerName && <span>with {e.interviewerName}</span>}
+                  {!e.interviewers?.length && e.interviewerName && <span>with {e.interviewerName}</span>}
                   {e.caller?.enabled && (
                     <span className="inline-flex flex-wrap items-center gap-1.5">
                       <PhoneCall size={12} aria-hidden />
@@ -391,6 +396,7 @@ function FullSummary({
                     </span>
                   )}
                 </div>
+                {e.id !== spotRound?.id && <RoundDetailsView round={e} />}
                 <StatusNote status={e.status} reason={e.statusReason} note={e.statusNote} className="mt-1.5" />
                 {preview && (
                   <div className="mt-1.5 rounded-lg bg-zinc-50 px-2.5 py-1.5 text-xs text-body dark:bg-zinc-900/60">
