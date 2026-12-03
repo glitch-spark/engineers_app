@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, FileText, Trash2, Upload } from 'lucide-react';
 import { useAuth } from '../../auth/useAuth';
 import * as api from '../../api/endpoints';
-import { notify } from '../../lib/notify';
+import { messageOf, notify } from '../../lib/notify';
 import { OFFER_DOC_EXTENSIONS, OFFER_STATUSES, checkOfferFile } from '../../lib/offerFilters';
 import SidePanel from '../SidePanel';
 import ConfirmDialog from '../ConfirmDialog';
@@ -60,6 +60,7 @@ export default function OfferPanel({
   const [form, setForm] = useState<Form>(offer ? fromOffer(offer) : EMPTY);
   const [base, setBase] = useState<Form>(offer ? fromOffer(offer) : EMPTY);
   const [loadingIv, setLoadingIv] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [confirm, setConfirm] = useState<'archive' | { docId: string; name: string } | null>(null);
@@ -81,9 +82,14 @@ export default function OfferPanel({
     if (offer || !create) return;
     let live = true;
     setLoadingIv(true);
+    setLoadError('');
     api.getInterview(create.interviewId)
       .then((iv) => {
         if (!live) return;
+        if (iv.summaryOnly) {
+          setLoadError('You can only add offers to your own interviews.');
+          return;
+        }
         const str = (v: unknown) => (typeof v === 'string' ? v : '');
         const next: Form = {
           ...EMPTY,
@@ -94,7 +100,9 @@ export default function OfferPanel({
         setForm(next);
         setBase(next);
       })
-      .catch((err) => notify.error(err, 'Failed to load the interview'))
+      .catch((err) => {
+        if (live) setLoadError(messageOf(err, 'Failed to load the interview.'));
+      })
       .finally(() => { if (live) setLoadingIv(false); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -206,7 +214,7 @@ export default function OfferPanel({
     }
   };
 
-  const ro = !canEdit;
+  const ro = !canEdit || !!loadError;
   const title = cur ? `${cur.companyName || 'Offer'}${cur.roleTitle ? ` · ${cur.roleTitle}` : ''}` : 'New offer';
 
   return (
@@ -218,7 +226,9 @@ export default function OfferPanel({
         onClose={onClose}
         dirty={dirty}
         footer={
-          ro ? (
+          loadError ? (
+            <button type="button" className="btn-outline text-sm" onClick={onClose}>Close</button>
+          ) : ro ? (
             <span className="mr-auto text-xs text-muted">View only</span>
           ) : (
             <>
@@ -229,7 +239,7 @@ export default function OfferPanel({
               )}
               {problem && dirty && <span className="text-xs text-muted">{problem}</span>}
               <button type="button" className="btn-outline text-sm" onClick={onClose}>Close</button>
-              <button type="button" className="btn text-sm" onClick={save} disabled={saving || loadingIv || !!problem || (!!cur && !dirty)}>
+              <button type="button" className="btn text-sm" onClick={save} disabled={saving || loadingIv || !!loadError || !!problem || (!!cur && !dirty)}>
                 {saving ? 'Saving…' : cur ? 'Save' : 'Add offer'}
               </button>
             </>
@@ -237,6 +247,11 @@ export default function OfferPanel({
         }
       >
         <div className="space-y-4">
+          {loadError && (
+            <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+              {loadError}
+            </p>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="offer-company" className="form-label mb-1 block">Company</label>
