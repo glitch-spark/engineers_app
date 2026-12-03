@@ -15,6 +15,7 @@ export default function CompanyResearchField({
   disabled,
   idPrefix,
   interviewId,
+  onResearched,
 }: {
   app: ApplicationFormState;
   onChange: (patch: Partial<ApplicationFormState>) => void;
@@ -22,6 +23,8 @@ export default function CompanyResearchField({
   idPrefix: string;
   /** The saved interview (research is saved on it); without one the field is not offered. */
   interviewId: string;
+  /** Called with the saved URL and summary so the parent's copy of the interview stays current. */
+  onResearched?: (res: { companyUrl: string; companyResearch: string }) => void;
 }) {
   const { mutate } = useSWRConfig();
   const [running, setRunning] = useState(false);
@@ -35,6 +38,7 @@ export default function CompanyResearchField({
     try {
       const res = await api.researchCompany(interviewId, url);
       onChange({ companyUrl: res.companyUrl, companyResearch: res.companyResearch });
+      onResearched?.(res);
       void mutate((key) => Array.isArray(key) && INTERVIEW_KEYS.includes(key[0]));
       notify.success('Company researched');
     } catch (err) {

@@ -256,16 +256,16 @@ export default function OfferPanel({
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="offer-company" className="form-label mb-1 block">Company</label>
-              <input id="offer-company" className="input w-full" value={form.companyName} disabled={ro} onChange={(e) => set('companyName', e.target.value)} />
+              <input id="offer-company" maxLength={255} className="input w-full" value={form.companyName} disabled={ro} onChange={(e) => set('companyName', e.target.value)} />
             </div>
             <div>
               <label htmlFor="offer-role" className="form-label mb-1 block">Role</label>
-              <input id="offer-role" className="input w-full" value={form.roleTitle} disabled={ro} onChange={(e) => set('roleTitle', e.target.value)} />
+              <input id="offer-role" maxLength={255} className="input w-full" value={form.roleTitle} disabled={ro} onChange={(e) => set('roleTitle', e.target.value)} />
             </div>
           </div>
           <div>
             <label htmlFor="offer-url" className="form-label mb-1 block">Company URL</label>
-            <input id="offer-url" type="url" className="input w-full" placeholder="https://" value={form.companyUrl} disabled={ro} onChange={(e) => set('companyUrl', e.target.value)} />
+            <input id="offer-url" type="url" maxLength={2000} className="input w-full" placeholder="https://" value={form.companyUrl} disabled={ro} onChange={(e) => set('companyUrl', e.target.value)} />
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
@@ -311,7 +311,7 @@ export default function OfferPanel({
           </div>
           <div>
             <label htmlFor="offer-notes" className="form-label mb-1 block">Notes</label>
-            <textarea id="offer-notes" rows={4} className="input w-full" value={form.notes} disabled={ro} onChange={(e) => set('notes', e.target.value)} />
+            <textarea id="offer-notes" rows={4} maxLength={8000} className="input w-full" value={form.notes} disabled={ro} onChange={(e) => set('notes', e.target.value)} />
           </div>
 
           <section aria-labelledby="offer-docs" className="border-t border-zinc-200 pt-4 dark:border-zinc-800">

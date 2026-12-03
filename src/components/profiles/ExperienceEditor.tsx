@@ -4,7 +4,7 @@ import * as api from '../../api/endpoints';
 import type { Experience, Project } from '../../api/endpoints';
 import { notify } from '../../lib/notify';
 import {
-  MAX_COMPANIES, MAX_PROJECTS_PER_COMPANY, emptyExperience, emptyProject, experienceLimitError, moveItem, recordsDirty,
+  MAX_COMPANIES, MAX_PROJECTS_PER_COMPANY, emptyExperience, emptyProject, experienceLimitError, experienceMissingKeyError, moveItem, recordsDirty,
 } from '../../lib/profileRecords';
 import { RowActions, SaveBar, TagsField, TextField, useFollowSaved, useUnsavedGuard } from './recordFields';
 
@@ -15,7 +15,7 @@ export default function ExperienceEditor({ accountId, saved, onSaved }: {
   const [draft, setDraft] = useState<Experience[]>(saved);
   const [saving, setSaving] = useState(false);
   const dirty = useMemo(() => recordsDirty(saved, draft), [saved, draft]);
-  const limitError = experienceLimitError(draft);
+  const limitError = experienceLimitError(draft) ?? experienceMissingKeyError(draft);
   useUnsavedGuard(dirty);
   useFollowSaved(saved, dirty, setDraft);
 

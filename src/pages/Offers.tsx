@@ -23,6 +23,7 @@ const fmtDay = (iso: string | null | undefined) => (iso
 export default function OffersPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
+  const showOwner = isAdmin || user?.role === 'interview_manager';
   const ids = { status: useId(), profile: useId(), user: useId() };
   const [urlValues, patchUrl, resetUrl] = useUrlFilters(OFFER_URL_DEFAULTS);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -112,7 +113,7 @@ export default function OffersPage() {
                   <th className="px-4 py-2.5">Salary</th>
                   <th className="px-4 py-2.5">Status</th>
                   <th className="px-4 py-2.5">Start date</th>
-                  {isAdmin && <th className="px-4 py-2.5">Owner</th>}
+                  {showOwner && <th className="px-4 py-2.5">Owner</th>}
                   <th className="px-4 py-2.5">Updated</th>
                 </tr>
               </thead>
@@ -137,7 +138,7 @@ export default function OffersPage() {
                       </span>
                     </td>
                     <td className="px-4 py-2.5 tabular-nums">{fmtDay(o.startDate)}</td>
-                    {isAdmin && (
+                    {showOwner && (
                       <td className="px-4 py-2.5">
                         <NameWithAvatar name={o.ownerName || o.ownerEmail || '—'} />
                       </td>

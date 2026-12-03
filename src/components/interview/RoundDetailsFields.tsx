@@ -37,7 +37,7 @@ export default function RoundDetailsFields({
         </div>
         <div>
           <label htmlFor={id('meeting')} className="block text-sm font-medium mb-1">Meeting link</label>
-          <input id={id('meeting')} className="input" type="url" value={round.meetingUrl} disabled={disabled}
+          <input id={id('meeting')} className="input" type="url" value={round.meetingUrl} disabled={disabled} maxLength={512}
             placeholder="https://…" aria-invalid={meetingBad || undefined}
             onChange={(e) => onChange({ meetingUrl: e.target.value })} />
           {meetingBad && <p className="mt-1 text-xs text-red-700 dark:text-red-400">Must start with http:// or https://</p>}

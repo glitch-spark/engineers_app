@@ -246,6 +246,7 @@ export default function InterviewPanel({
               setMode('view');
             }}
             onCancel={() => (iv ? setMode('view') : onClose())}
+            onResearched={(res) => iv && applySaved({ ...iv, ...res })}
           />
         )}
       </aside>

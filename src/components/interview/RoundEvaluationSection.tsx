@@ -14,6 +14,8 @@ export default function RoundEvaluationSection({
 }) {
   const { user } = useAuth();
   const canEvaluate = !!round.transcript?.trim() || round.status === 'completed';
+  // Only rounds that happened (or have a transcript) can have an evaluation or live sessions; skip the requests otherwise.
+  if (!canEvaluate && round.status !== 'passed' && round.status !== 'rejected') return null;
   return (
     <>
       <EvaluationCard

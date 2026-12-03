@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  STORY_COMPETENCIES, emptyExperience, emptyProject, emptyStory, experienceLimitError, moveItem, splitTags, storyLimitError,
+  STORY_COMPETENCIES, emptyExperience, emptyProject, emptyStory, experienceLimitError, experienceMissingKeyError, moveItem,
+  splitTags, storyLimitError, storyMissingKeyError,
 } from './profileRecords';
+import type { Experience } from '../api/endpoints';
 
 describe('splitTags', () => {
   it('trims and de-duplicates', () => {
@@ -57,5 +59,33 @@ describe('limits', () => {
   it('stories: 40', () => {
     expect(storyLimitError(Array.from({ length: 40 }, () => emptyStory()))).toBeNull();
     expect(storyLimitError(Array.from({ length: 41 }, () => emptyStory()))).toMatch(/40 stories/);
+  });
+});
+
+describe('missingKeyError', () => {
+  const blankExp = (over: Partial<Experience> = {}): Experience => ({ ...emptyExperience(), ...over });
+
+  it('accepts empty rows and complete rows', () => {
+    expect(experienceMissingKeyError([blankExp(), blankExp({ companyName: 'Acme', projects: [{ ...emptyProject(), name: 'X' }] })])).toBeNull();
+    expect(storyMissingKeyError([emptyStory(), { ...emptyStory(), title: 'T', action: 'a' }])).toBeNull();
+  });
+
+  it('names a company with content but no name', () => {
+    expect(experienceMissingKeyError([blankExp({ companyName: 'A' }), blankExp({ roleTitle: 'Dev' })])).toBe('Company 2 needs a name.');
+  });
+
+  it('names a project with content but no name, with its company', () => {
+    const list = [blankExp({ companyName: 'Acme', projects: [{ ...emptyProject(), name: 'ok' }, { ...emptyProject(), impact: 'big' }] })];
+    expect(experienceMissingKeyError(list)).toBe('Project 2 of Acme needs a name.');
+  });
+
+  it('treats whitespace-only names as blank and a company with only blank projects as empty', () => {
+    expect(experienceMissingKeyError([blankExp({ companyName: '  ', summary: 'x' })])).toBe('Company 1 needs a name.');
+    expect(experienceMissingKeyError([blankExp({ projects: [emptyProject()] })])).toBeNull();
+  });
+
+  it('names a story with content but no title', () => {
+    expect(storyMissingKeyError([emptyStory(), { ...emptyStory(), result: 'won' }])).toBe('Story 2 needs a title.');
+    expect(storyMissingKeyError([{ ...emptyStory(), competencies: ['Leadership'] }])).toBe('Story 1 needs a title.');
   });
 });

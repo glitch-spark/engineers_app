@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import useSWR from 'swr';
 import { ChevronDown, ChevronRight, Loader2, RefreshCw } from 'lucide-react';
 import * as api from '../../api/endpoints';
@@ -147,22 +147,27 @@ export default function EvaluationCard({
   canEvaluate: boolean;
 }) {
   const [busy, setBusy] = useState(false);
+  const errored = useRef(false);
   const { data, error, mutate } = useSWR(
     ['round-evaluation', interviewId, roundId] as const,
     () => api.getRoundEvaluation(interviewId, roundId),
     {
       revalidateOnFocus: false,
       shouldRetryOnError: false,
-      refreshInterval: (latest) => (isPending(latest?.evaluation) ? 4000 : 0),
+      onError: () => { errored.current = true; },
+      onSuccess: () => { errored.current = false; },
+      refreshInterval: (latest) => (isPending(latest?.evaluation) && !errored.current ? 4000 : 0),
     },
   );
   if (error instanceof ApiError && error.status === 404) return null;
   if (!data && !error) return null;
   const ev = data?.evaluation ?? null;
   const pending = isPending(ev);
+  if (!ev && !(canRegenerate && canEvaluate)) return null;
 
   const run = async () => {
     setBusy(true);
+    errored.current = false;
     try {
       const res = await api.regenerateEvaluation(interviewId, roundId);
       await mutate(res, { revalidate: false });

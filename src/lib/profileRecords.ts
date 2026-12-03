@@ -71,5 +71,34 @@ export function storyLimitError(list: readonly Story[]): string | null {
   return list.length > MAX_STORIES ? `At most ${MAX_STORIES} stories.` : null;
 }
 
+const filled = (v: unknown): boolean =>
+  Array.isArray(v) ? v.length > 0 : typeof v === 'string' ? v.trim() !== '' : false;
+const hasContent = (o: object, skip: string[]): boolean =>
+  Object.entries(o).some(([k, v]) => !skip.includes(k) && filled(v));
+
+/**
+ * The server drops a company without a name (and its projects), a project without a name and a story without a title,
+ * so saving one with other content filled in would lose it silently. Completely empty rows are fine (dropped).
+ */
+export function experienceMissingKeyError(list: readonly Experience[]): string | null {
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    const projectHasContent = e.projects.some((p) => hasContent(p, ['id']));
+    if (!e.companyName.trim() && (hasContent(e, ['id', 'projects']) || projectHasContent)) return `Company ${i + 1} needs a name.`;
+    for (let k = 0; k < e.projects.length; k++) {
+      const p = e.projects[k];
+      if (!p.name.trim() && hasContent(p, ['id'])) return `Project ${k + 1} of ${e.companyName.trim()} needs a name.`;
+    }
+  }
+  return null;
+}
+
+export function storyMissingKeyError(list: readonly Story[]): string | null {
+  for (let i = 0; i < list.length; i++) {
+    if (!list[i].title.trim() && hasContent(list[i], ['id'])) return `Story ${i + 1} needs a title.`;
+  }
+  return null;
+}
+
 /** Whether two lists differ (rows are plain JSON). */
 export const recordsDirty = (a: unknown, b: unknown): boolean => JSON.stringify(a) !== JSON.stringify(b);

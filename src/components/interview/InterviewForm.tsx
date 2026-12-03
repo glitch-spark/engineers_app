@@ -70,6 +70,7 @@ export default function InterviewForm({
   prefill,
   onSaved,
   onCancel,
+  onResearched,
 }: {
   mode: InterviewFormMode;
   interview?: Interview | null;
@@ -77,6 +78,8 @@ export default function InterviewForm({
   prefill?: RoundPrefill;
   onSaved: (saved: Interview) => void;
   onCancel: () => void;
+  /** Company research was saved on the interview (outside the form's own Save). */
+  onResearched?: (res: { companyUrl: string; companyResearch: string }) => void;
 }) {
   const idPrefix = useId();
   const { tz } = useInterviewTimezone();
@@ -195,6 +198,7 @@ export default function InterviewForm({
             idPrefix={idPrefix}
             savedLink={interview?.resumeLink}
             interviewId={interview?._id}
+            onResearched={onResearched}
             savedAppliedBy={interview?.appliedBy}
             autoAppliedBy={mode === 'new'}
           />

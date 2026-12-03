@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import type { Story } from '../../api/endpoints';
 import { notify } from '../../lib/notify';
-import { MAX_STORIES, STORY_COMPETENCIES, emptyStory, moveItem, recordsDirty, storyLimitError } from '../../lib/profileRecords';
+import { MAX_STORIES, STORY_COMPETENCIES, emptyStory, moveItem, recordsDirty, storyLimitError, storyMissingKeyError } from '../../lib/profileRecords';
 import { RowActions, SaveBar, TextField, useFollowSaved, useUnsavedGuard } from './recordFields';
 
 /** Behavioural interview stories (situation / action / result / lesson), tagged by competency. Saved as one list. */
@@ -13,7 +13,7 @@ export default function StoriesEditor({ accountId, saved, onSaved }: {
   const [draft, setDraft] = useState<Story[]>(saved);
   const [saving, setSaving] = useState(false);
   const dirty = useMemo(() => recordsDirty(saved, draft), [saved, draft]);
-  const limitError = storyLimitError(draft);
+  const limitError = storyLimitError(draft) ?? storyMissingKeyError(draft);
   useUnsavedGuard(dirty);
   useFollowSaved(saved, dirty, setDraft);
 

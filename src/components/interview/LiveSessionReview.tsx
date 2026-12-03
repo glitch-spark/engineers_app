@@ -83,11 +83,13 @@ export default function LiveSessionReview({ interviewId, roundId }: { interviewI
   if (sessions.length === 0) return null;
   return (
     <section className="mt-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800" aria-label="Live session review">
-      <button type="button" className="flex w-full items-center gap-2 text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-        <h3 className="text-sm font-semibold text-strong">Live session</h3>
-        <span className="text-xs text-muted">{sessions.length} saved</span>
-      </button>
+      <h3 className="text-sm font-semibold text-strong">
+        <button type="button" className="flex w-full items-center gap-2 text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+          <span>Live session</span>
+          <span className="text-xs font-normal text-muted">{sessions.length} saved</span>
+        </button>
+      </h3>
       {open && <div className="mt-2 space-y-2">{sessions.map((s, i) => <SessionView key={s.id} s={s} index={i} />)}</div>}
     </section>
   );
