@@ -1,6 +1,6 @@
 // Profile page → Profile tab: what a profile has set up (fixed resumes, tailoring units) and whether its prompts
 // have unsaved edits. Type-only imports, so Node's test runner loads this file as is (tests/profileSetup.test.mjs).
-import type { PromptRole, ResumePrompt } from '../api/endpoints';
+import type { Experience, PromptRole, ResumePrompt, Story } from '../api/endpoints';
 
 export const MAX_PROMPT_NAME = 60;
 
@@ -20,6 +20,8 @@ export type ProfileDoc = {
   defaultPromptId?: string | null;
   screeningPrompt?: string | null;
   coverLetterPrompt?: string | null;
+  experiences?: Experience[] | null;
+  stories?: Story[] | null;
 };
 
 /** Everything the prompt editors change, saved together by one Save. */
