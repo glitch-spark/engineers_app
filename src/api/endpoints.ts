@@ -396,6 +396,46 @@ export const listAccountResumeFiles = (accountId: string, interviewId?: string) 
     `/accounts/${accountId}/resume-files${interviewId ? `?interviewId=${encodeURIComponent(interviewId)}` : ''}`,
   );
 
+// ---------- profile records ----------
+
+export interface Project {
+  id: string;
+  name: string;
+  features: string;
+  techStack: string[];
+  challenges: string;
+  myRole: string;
+  impact: string;
+  scale: string;
+}
+
+export interface Experience {
+  id: string;
+  companyName: string;
+  roleTitle: string;
+  period: string;
+  summary: string;
+  projects: Project[];
+}
+
+export interface Story {
+  id: string;
+  title: string;
+  competencies: string[];
+  situation: string;
+  action: string;
+  result: string;
+  lesson: string;
+}
+
+/** Replaces the profile's experiences (owner or admin); the server cleans and returns the saved list. */
+export const saveExperience = (id: string, experiences: Experience[]) =>
+  putJSON<{ experiences: Experience[] }>(`/accounts/${id}/experience`, { experiences });
+
+/** Replaces the profile's behavioural stories (owner or admin). */
+export const saveStories = (id: string, stories: Story[]) =>
+  putJSON<{ stories: Story[] }>(`/accounts/${id}/stories`, { stories });
+
 // ---------- transactions ----------
 
 export interface TransactionUserTotal {
@@ -1057,7 +1097,7 @@ export interface CreateInterviewBody {
 export type UpdateInterviewBody =
   | {
     accountId?: string; companyName?: string; appliedPosition?: string; jobUrl?: string; resumeLink?: ResumeLinkInput;
-    appliedBy?: AppliedByInput;
+    appliedBy?: AppliedByInput; companyUrl?: string | null; companyResearch?: string;
   }
   | { status: string };
 
@@ -1067,11 +1107,19 @@ export const createInterview = (body: CreateInterviewBody) =>
 export const updateInterview = (id: string, body: UpdateInterviewBody) =>
   putJSON<Record<string, unknown>>(`/interviews/${id}`, body);
 
+/** Reads the company's public website, summarizes it and saves the URL and summary on the interview. */
+export const researchCompany = (ivId: string, url: string) =>
+  postJSON<{ companyUrl: string; companyResearch: string }>(`/interviews/${ivId}/company-research`, { url }, { timeoutMs: 120_000 });
+
 export const deleteInterview = (id: string) => del<{ ok: boolean }>(`/interviews/${id}`);
 
 /** One round of an interview; each round owns its own script (transcript) and note. */
 export interface InterviewStageEntry {
   id: string;
+  /** Interviewers on this round with prep notes. Missing on older rounds. */
+  interviewers?: RoundInterviewer[];
+  interviewType?: 'phone' | 'video' | 'onsite' | 'other' | null;
+  meetingUrl?: string;
   stage: string;
   at?: string;
   source?: string;
@@ -1096,6 +1144,16 @@ export interface InterviewStageEntry {
   statusAt?: string | null;
 }
 
+/** One interviewer on a round, with prep notes. */
+export interface RoundInterviewer {
+  id: string;
+  name: string;
+  roleTitle: string;
+  linkedinUrl: string;
+  notes: string;
+  background: string;
+}
+
 /** One logged time change of a round. */
 export interface InterviewReschedule {
   at: string;
@@ -1110,7 +1168,13 @@ export interface InterviewReschedule {
  * `rescheduleReason` (+ `rescheduleNote`): sent with a changed `scheduledAt` to log the move as a reschedule; left
  * out, the new time is saved and nothing is logged.
  */
-export type InterviewStageInput = Partial<RoundInput> & { rescheduleReason?: string; rescheduleNote?: string };
+export type InterviewStageInput = Partial<RoundInput> & {
+  rescheduleReason?: string;
+  rescheduleNote?: string;
+  interviewers?: RoundInterviewer[];
+  interviewType?: 'phone' | 'video' | 'onsite' | 'other' | null;
+  meetingUrl?: string;
+};
 
 /**
  * One round that needs something from its owner. `need`: how a round whose time has passed went (`outcome`), a
@@ -3958,3 +4022,162 @@ export const cancelScrapeRun = (id: string) => postJSON<ScrapeRun>(`/job-scraper
 export const listScrapeRuns = (page: number, limit: number) =>
   apiFetch<{ runs: ScrapeRunRow[]; pagination: Pagination }>(`/job-scraper/runs${qs({ page, limit })}`);
 export const getScrapeRun = (id: string) => apiFetch<ScrapeRun>(`/job-scraper/runs/${encodeURIComponent(id)}`);
+
+// ---------- evaluations ----------
+
+export interface RoundEvaluation {
+  id: string | null;
+  interviewId: string;
+  roundId: string;
+  userId: string;
+  status: 'pending' | 'ready' | 'failed';
+  model: string;
+  summary: string;
+  score: number | null;
+  /** Dimension (0-100). */
+  scores: Record<string, number>;
+  /** Dimension to a one-sentence note. */
+  scoreNotes: Record<string, string>;
+  process: Record<string, unknown>;
+  questionReviews: unknown[];
+  strengths: string[];
+  weaknesses: string[];
+  improvements: unknown[];
+  delivery: Record<string, unknown>;
+  errorMessage: string | null;
+  generatedAt: string | null;
+}
+
+export interface LiveSessionReview {
+  id: string;
+  status: 'live' | 'ended';
+  startedAt: string;
+  endedAt: string | null;
+  transcripts: { id: string; speaker: 'interviewer' | 'candidate'; text: string; startTs: number; endTs: number; isFinal: boolean }[];
+  questions: { id: string; text: string; origin: 'transcript' | 'manual' | 'clipboard' | 'screen' | 'followup'; askedAt: string }[];
+  suggestions: {
+    id: string;
+    questionId: string | null;
+    format: string;
+    bullets: unknown[];
+    fullAnswer: string;
+    warnings: string[];
+    pinned: boolean;
+    promptQuestion: string | null;
+    interviewerIntent: string | null;
+  }[];
+}
+
+export interface EvaluationTrendPoint {
+  interviewId: string;
+  roundId: string;
+  stage: string;
+  companyName: string;
+  scheduledAt: string | null;
+  score: number;
+}
+
+/** The round's evaluation, or null when none exists yet. */
+export const getRoundEvaluation = (ivId: string, sid: string) =>
+  apiFetch<{ evaluation: RoundEvaluation | null }>(`/interviews/${ivId}/stages/${sid}/evaluation`);
+
+/** Starts a fresh evaluation (owner, admin or the round's caller); returns the pending row. */
+export const regenerateEvaluation = (ivId: string, sid: string) =>
+  apiFetch<{ evaluation: RoundEvaluation | null }>(`/interviews/${ivId}/stages/${sid}/evaluation`, { method: 'POST' });
+
+export const getRoundLiveSessions = (ivId: string, sid: string) =>
+  apiFetch<{ sessions: LiveSessionReview[] }>(`/interviews/${ivId}/stages/${sid}/live-sessions`);
+
+/** Ready evaluation scores of the profile's interviews, oldest round first. */
+export const getEvaluationTrend = (accountId: string) =>
+  apiFetch<{ points: EvaluationTrendPoint[] }>(`/accounts/${accountId}/evaluation-trend`);
+
+// ---------- offers ----------
+
+export type OfferStatus = 'received' | 'accepted' | 'declined' | 'expired';
+
+export interface OfferDocument {
+  id: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  s3Key: string;
+  uploadedAt: string;
+}
+
+export interface OfferOwner {
+  _id: string;
+  name?: string;
+  email?: string;
+  image?: string | null;
+}
+
+export interface Offer {
+  _id: string;
+  /** The list populates the owner object; single-offer responses return the id. */
+  createdBy: string | OfferOwner;
+  accountId: string;
+  interviewId: string;
+  roundId: string | null;
+  companyName: string;
+  companyUrl: string | null;
+  roleTitle: string;
+  salaryAmount: number | null;
+  salaryCurrency: string;
+  salaryPeriod: 'hourly' | 'yearly';
+  bonusEquityNotes: string;
+  /** YYYY-MM-DD. */
+  startDate: string | null;
+  status: OfferStatus;
+  notes: string;
+  documents: OfferDocument[];
+  archivedAt: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  accountName: string | null;
+  /** List responses only. */
+  ownerName?: string | null;
+  ownerEmail?: string | null;
+  ownerImage?: string | null;
+}
+
+export type OfferInput = {
+  companyName?: string;
+  companyUrl?: string | null;
+  roleTitle?: string;
+  salaryAmount?: number | null;
+  salaryCurrency?: string;
+  salaryPeriod?: 'hourly' | 'yearly';
+  bonusEquityNotes?: string;
+  startDate?: string | null;
+  status?: OfferStatus;
+  notes?: string;
+};
+
+export type OfferCreateInput = OfferInput & { interviewId: string; roundId?: string | null };
+
+/** Interview managers and admins see everyone's offers, others their own; only an admin may pass `userId`. */
+export const listOffers = (params?: { status?: OfferStatus | ''; accountId?: string; userId?: string }) =>
+  apiFetch<{ items: Offer[] }>(`/offers${qs(params)}`);
+
+export const getOffer = (id: string) => apiFetch<Offer>(`/offers/${id}`);
+
+export const createOffer = (body: OfferCreateInput) => postJSON<Offer>('/offers', body);
+
+export const updateOffer = (id: string, body: OfferInput) => putJSON<Offer>(`/offers/${id}`, body);
+
+export const deleteOffer = (id: string) => del<{ ok: boolean }>(`/offers/${id}`);
+
+/** Adds a document (pdf, doc, docx, png, jpg, webp, txt; up to 20 MB); returns the updated offer. */
+export const uploadOfferDocument = (id: string, file: File) => {
+  const form = new FormData();
+  form.append('file', file);
+  return apiFetch<Offer>(`/offers/${id}/documents`, { method: 'POST', body: form, timeoutMs: 120_000 });
+};
+
+/** Short-lived download link for one document. */
+export const getOfferDocumentUrl = (id: string, docId: string) =>
+  apiFetch<{ url: string }>(`/offers/${id}/documents/${docId}`);
+
+export const deleteOfferDocument = (id: string, docId: string) =>
+  del<Offer>(`/offers/${id}/documents/${docId}`);

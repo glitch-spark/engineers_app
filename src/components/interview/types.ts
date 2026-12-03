@@ -28,6 +28,9 @@ export type Interview = {
   appliedPosition?: string | null;
   jobUrl?: string | null;
   mainTechStack?: string | null;
+  companyUrl?: string | null;
+  /** AI summary of the company's website. */
+  companyResearch?: string;
   /** Legacy interview-level text; per-round text lives on `stageHistory` entries. */
   transcript?: string;
   note?: string;
