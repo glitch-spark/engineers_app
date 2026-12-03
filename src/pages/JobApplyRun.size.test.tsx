@@ -75,7 +75,7 @@ describe('JobApplyRun company size', () => {
     fireEvent.change(screen.getByLabelText('Company size'), { target: { value: '200' } });
     fireEvent.click(await screen.findByRole('button', { name: /Tailor resumes/ }));
     await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', expect.objectContaining({ dryRun: true, maxEmployees: 200 })));
-    expect(api.tailorAllJobApplies.mock.calls.at(-1)[1].rowIds).toBeUndefined();
+    expect(api.tailorAllJobApplies.mock.calls.at(-1)?.[1]?.rowIds).toBeUndefined();
   });
 
   it('tailor with ticked rows sends rowIds and the size filter', async () => {
