@@ -2827,7 +2827,7 @@ export const listJobApplyRows = (
     page?: number;
     limit?: number;
     screen?: JobApplyScreenBucket;
-    /** Only companies with at most this many employees (50, 200, 1000, 5000); unknown sizes are left out. */
+    /** Only companies with at most this many employees (50, 200, 1000, 5000); unknown sizes always pass. */
     maxEmployees?: number;
   } = {},
 ) => apiFetch<{ rows: JobApplyRow[]; pagination: Pagination }>(`/job-applies/runs/${id}/rows${qs(params)}`);

@@ -69,6 +69,14 @@ describe('JobApplyRun company size', () => {
     await waitFor(() => expect(lastRowsParams()).toMatchObject({ maxEmployees: 1000, page: 1 }));
   });
 
+  it('hints that tab counts ignore the size filter', async () => {
+    renderPage();
+    await screen.findByText('51-200 employees');
+    expect(screen.queryByText('Counts on the tabs include all sizes')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Company size'), { target: { value: '1000' } });
+    expect(await screen.findByText('Counts on the tabs include all sizes')).toBeTruthy();
+  });
+
   it('tailor all sends the size filter', async () => {
     renderPage();
     await screen.findByText('51-200 employees');

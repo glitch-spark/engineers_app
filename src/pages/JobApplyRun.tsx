@@ -944,6 +944,7 @@ export default function JobApplyRun() {
               options={SIZE_OPTIONS}
               ariaLabel="Company size"
             />
+            {maxEmployees ? <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Counts on the tabs include all sizes</p> : null}
           </div>
           <div className="min-w-[14rem] flex-1 sm:max-w-xs">
             <label htmlFor="threshold" className="form-label">
