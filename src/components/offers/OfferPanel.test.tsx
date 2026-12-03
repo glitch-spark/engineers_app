@@ -12,6 +12,12 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 const mount = () => render(<OfferPanel offer={null} create={{ interviewId: 'i1', roundId: 'r1' }} onClose={() => {}} onSaved={() => {}} onArchived={() => {}} />);
 
+const existing = {
+  _id: 'o1', createdBy: 'u1', accountId: 'a', interviewId: 'i9', roundId: null, companyName: 'Mine', companyUrl: null,
+  roleTitle: 'Dev', salaryAmount: null, salaryCurrency: 'USD', salaryPeriod: 'yearly', bonusEquityNotes: '', startDate: null,
+  status: 'received', notes: '', documents: [], archivedAt: null, accountName: null,
+} as never;
+
 describe('OfferPanel create from an interview', () => {
   it('shows the server error and blocks saving when the interview is not found', async () => {
     api.getInterview.mockRejectedValue(new Error('Interview not found.'));
@@ -34,5 +40,17 @@ describe('OfferPanel create from an interview', () => {
     mount();
     await waitFor(() => expect((screen.getByLabelText('Company') as HTMLInputElement).value).toBe('Acme'));
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('clears a create error when the panel moves to an existing offer', async () => {
+    api.getInterview.mockRejectedValue(new Error('Interview not found.'));
+    const props = { onClose: () => {}, onSaved: () => {}, onArchived: () => {} };
+    const { rerender } = render(<OfferPanel offer={null} create={{ interviewId: 'x' }} {...props} />);
+    await screen.findByRole('alert');
+    rerender(<OfferPanel offer={null} create={null} {...props} />);
+    rerender(<OfferPanel offer={existing} create={null} {...props} />);
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect((screen.getByLabelText('Company') as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByLabelText('Company') as HTMLInputElement).value).toBe('Mine');
   });
 });

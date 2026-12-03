@@ -69,6 +69,7 @@ export default function OfferPanel({
 
   const key = offer?._id ?? (create ? `new:${create.interviewId}:${create.roundId ?? ''}` : '');
   useEffect(() => {
+    setLoadError('');
     setCur(offer);
     const f = offer ? fromOffer(offer) : EMPTY;
     setForm(f);
