@@ -2691,6 +2691,9 @@ export interface JobApplyRow {
   url: string | null;
   title: string;
   company: string;
+  /** Employee-count text from the company-size lookup (e.g. '51-200 employees'); null when unknown. */
+  companySize?: string | null;
+  companySizeMin?: number | null;
   status: JobApplyRowStatus;
   statusReason?: string | null;
   screen?: JobApplyScreenBucket | null;
@@ -2824,6 +2827,8 @@ export const listJobApplyRows = (
     page?: number;
     limit?: number;
     screen?: JobApplyScreenBucket;
+    /** Only companies with at most this many employees (50, 200, 1000, 5000); unknown sizes are left out. */
+    maxEmployees?: number;
   } = {},
 ) => apiFetch<{ rows: JobApplyRow[]; pagination: Pagination }>(`/job-applies/runs/${id}/rows${qs(params)}`);
 
@@ -2961,6 +2966,8 @@ export const tailorAllJobApplies = (
     resumeModel?: string;
     coverLetterModel?: string;
     dryRun?: boolean;
+    /** Company-size filter; the server applies it only when `rowIds` is absent. */
+    maxEmployees?: number;
   } = {},
 ) =>
   postJSON<{ queued: number; skippedCap: number; skipped: number }>(`/job-applies/runs/${runId}/tailor-all`, body);

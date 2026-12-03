@@ -45,6 +45,13 @@ const APPLIED_FILTERS: { value: JobApplyAppliedFilter; label: string }[] = [
   { value: 'yes', label: 'Applied' },
   { value: 'any', label: 'Any' },
 ];
+const SIZE_OPTIONS = [
+  { value: '', label: 'Any' },
+  { value: '50', label: '≤50' },
+  { value: '200', label: '≤200' },
+  { value: '1000', label: '≤1k' },
+  { value: '5000', label: '≤5k' },
+];
 const PAGE_SIZE_KEY = 'jobApplies.pageSize';
 /** The run table keeps its own sizes (not the shared 10/20/50/100). */
 const PAGE_SIZES = [25, 50, 100, 200];
@@ -141,6 +148,7 @@ export default function JobApplyRun() {
   const [view, setView] = useState<JobApplyView>('suggested');
   const [appliedFilter, setAppliedFilter] = useState<JobApplyAppliedFilter>(APPLIED_UI ? 'no' : 'any');
   const [accountId, setAccountId] = useState('');
+  const [maxEmployees, setMaxEmployees] = useState<number | undefined>();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(readPageSize);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -203,8 +211,8 @@ export default function JobApplyRun() {
   const polling = active || tailoringPending(run);
 
   const { data: rowsData, isLoading: rowsLoading, mutate: mutateRows } = useSWR(
-    run ? ['job-apply-rows', runId, view, appliedFilter, accountId, page, pageSize, run.threshold] : null,
-    () => api.listJobApplyRows(runId, { view, applied: appliedFilter, accountId, page, limit: pageSize }),
+    run ? ['job-apply-rows', runId, view, appliedFilter, accountId, maxEmployees, page, pageSize, run.threshold] : null,
+    () => api.listJobApplyRows(runId, { view, applied: appliedFilter, accountId, maxEmployees, page, limit: pageSize }),
     { refreshInterval: polling ? 3000 : 0, keepPreviousData: true },
   );
   const rows = useMemo(() => rowsData?.rows ?? [], [rowsData]);
@@ -604,13 +612,13 @@ export default function JobApplyRun() {
     let cancelled = false;
     setTailorPreview(null);
     api
-      .tailorAllJobApplies(runId, { accountIds: [...tailorProfiles], ...(tailorRowIds && { rowIds: tailorRowIds }), dryRun: true })
+      .tailorAllJobApplies(runId, { accountIds: [...tailorProfiles], ...(tailorRowIds && { rowIds: tailorRowIds }), maxEmployees, dryRun: true })
       .then((res) => !cancelled && setTailorPreview(res))
       .catch(() => !cancelled && setTailorPreview({ queued: 0, skippedCap: 0 }));
     return () => {
       cancelled = true;
     };
-  }, [confirmTailorAll, tailorProfiles, tailorRowIds, runId]);
+  }, [confirmTailorAll, tailorProfiles, tailorRowIds, maxEmployees, runId]);
 
   const selectedRows = rows.filter((r) => selected.has(r._id));
   // What Download saves for the checked jobs, one per job × profile (only the filtered profile's, when filtering): its
@@ -658,6 +666,7 @@ export default function JobApplyRun() {
       const res = await api.tailorAllJobApplies(runId, {
         accountIds: [...tailorProfiles],
         ...(tailorRowIds && { rowIds: tailorRowIds }),
+        maxEmployees,
         resumeModel: resumeModelId,
         coverLetter: tailorCoverLetter,
         coverLetterModel: tailorCoverLetter ? coverLetterModel.value || undefined : undefined,
@@ -925,6 +934,17 @@ export default function JobApplyRun() {
               ariaLabel="Profile"
             />
           </div>
+          <div className="w-40">
+            <Select
+              value={maxEmployees ? String(maxEmployees) : ''}
+              onChange={(v) => {
+                setMaxEmployees(v ? Number(v) : undefined);
+                resetPaging();
+              }}
+              options={SIZE_OPTIONS}
+              ariaLabel="Company size"
+            />
+          </div>
           <div className="min-w-[14rem] flex-1 sm:max-w-xs">
             <label htmlFor="threshold" className="form-label">
               Minimum score <span className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-50">{threshold}</span>
@@ -1177,6 +1197,7 @@ export default function JobApplyRun() {
                                       </button>
                                       {row.humanEdited && <span className="badge-info ml-1 align-middle">Edited</span>}
                                     </p>
+                                    <p className="text-xs text-zinc-400 dark:text-zinc-500">{row.companySize ?? 'size unknown'}</p>
                                     <JobRoleMarks jobRole={row.jobRole} />
                                     {toTailor.length > 1 && (
                                       <button
