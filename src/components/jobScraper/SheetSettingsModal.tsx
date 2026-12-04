@@ -13,7 +13,7 @@ const isSheetUrl = (u: string) => u.trim().startsWith('https://docs.google.com/'
 export default function SheetSettingsModal({ sheet, serviceAccount, onClose, onSaved }: {
   sheet: api.SheetSettings; serviceAccount: string | null; onClose: () => void; onSaved: () => void;
 }) {
-  const [form, setForm] = useState(sheet);
+  const [form, setForm] = useState({ sheetUrl: sheet.sheetUrl ?? '', manualSheetUrl: sheet.manualSheetUrl ?? '' });
   const [saving, setSaving] = useState(false);
   const [invalid, setInvalid] = useState(false);
 

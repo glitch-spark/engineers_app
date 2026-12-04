@@ -62,4 +62,9 @@ describe('SheetSettingsModal', () => {
     const input = screen.getByLabelText('Master sheet (backup)');
     expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toContain('sa@x.iam');
   });
+
+  it('tolerates a settings response without manualSheetUrl', () => {
+    render(<SheetSettingsModal sheet={{ sheetUrl: sheet.sheetUrl } as never} serviceAccount={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect((screen.getByLabelText('Manual sheet (jobs people add)') as HTMLInputElement).value).toBe('');
+  });
 });
