@@ -19,7 +19,7 @@ const DAY = {
 const job = (id: string, title: string, extra: object = {}) => ({
   id, url: `https://x/${id}`, title, company: 'Akuity', companySize: '11-50', sizeBand: 'le1k', role: 'backend', location: '',
   postedAt: '2026-12-02T06:00:00', firstSeenAt: '2026-12-02T07:00:00', sites: [{ site: 'himalayas', firstSeenAt: '2026-12-02T07:00:00' }],
-  possibleDuplicate: false, manual: false, exportedAt: null, applied: false, details: 'done', detailsError: null,
+  possibleDuplicate: false, manual: false, addedBy: '', exportedAt: null, applied: false, details: 'done', detailsError: null,
   review: 'new', reviewBy: null, reviewAt: null,
   facts: { workMode: 'remote', locations: ['US'], workAuth: 'unknown', clearance: 'none', seniority: 'senior', minYears: 5, source: 'rules' },
   ...extra,
@@ -33,7 +33,7 @@ beforeEach(() => {
   api.getScrapeDay.mockResolvedValue(DAY);
   api.listDayJobs.mockResolvedValue(PAGE);
   api.reviewDayJobs.mockResolvedValue({ updated: 1 });
-  api.getScraperSettings.mockResolvedValue({ sheet: { sheetUrl: 'https://s', scrapedTab: 'E', manualRawTab: 'R', manualTab: 'F' }, serviceAccount: null });
+  api.getScraperSettings.mockResolvedValue({ sheet: { sheetUrl: 'https://s', manualSheetUrl: '' }, serviceAccount: null });
   api.exportScrapedJobs.mockResolvedValue({ count: 3, added: 0, remaining: 0, tab: '2026-12-02', sheetTitle: 'M', sheetUrl: 'https://s', serviceAccount: null });
   api.getScrapeRun.mockResolvedValue({ id: 'r2', trigger: 'manual', requestedBy: null, sites: ['a'], status: 'done', scheduledFor: null, claimedAt: null, startedAt: '2026-12-02T04:00:00', finishedAt: null, lastProgressAt: null, cancelRequested: false, createdAt: '2026-12-02T04:00:00', perSite: [], ageDays: null });
   api.getScraperSummary.mockResolvedValue({ days: 7, since: '', sites: [{ site: 'himalayas' }], totals: {} });

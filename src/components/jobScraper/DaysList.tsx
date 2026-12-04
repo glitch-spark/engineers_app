@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import useSWR from 'swr';
 import { Link, useNavigate } from 'react-router-dom';
 import * as api from '../../api/endpoints';
+import { messageOf } from '../../lib/notify';
 import LoadingSpinner from '../LoadingSpinner';
 import { isActive } from './runStatus';
 
@@ -33,18 +35,53 @@ export function ScrapeCell({ scrape }: { scrape: api.ScrapeDay['scrape'] }) {
   );
 }
 
+/** "Import manual jobs": any signed-in user pulls new rows from the manual sheet; the result stays inline. */
+function ManualImport({ onImported }: { onImported: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<api.ManualImportResult | null>(null);
+  const [error, setError] = useState('');
+  async function run() {
+    setBusy(true);
+    setError('');
+    try {
+      setResult(await api.importManualJobs());
+      onImported();
+    } catch (e) {
+      setResult(null);
+      setError(messageOf(e, 'Import failed'));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const sheetUrl = result?.sheetUrl.startsWith('https://docs.google.com/') ? result.sheetUrl : null;
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+      <button type="button" className="btn" disabled={busy} aria-busy={busy} onClick={run}>{busy ? 'Importing…' : 'Import manual jobs'}</button>
+      {result && (
+        <span role="status">
+          Imported {result.imported} · duplicates {result.duplicate} · skipped {result.skipped}{result.remaining > 0 && ` · ${result.remaining} more next time`}
+        </span>
+      )}
+      {sheetUrl && <a href={sheetUrl} target="_blank" rel="noopener noreferrer" className="link">Open manual sheet</a>}
+      {error && <span role="alert" className="text-red-700 dark:text-red-400">{error}</span>}
+    </div>
+  );
+}
+
 /** Job scraper default view: one row per day, newest first. Polls while a scrape is running. */
 export default function DaysList() {
   const navigate = useNavigate();
-  const { data, error, isLoading } = useSWR('job-scraper-days', () => api.listScrapeDays(30), {
+  const { data, error, isLoading, mutate } = useSWR('job-scraper-days', () => api.listScrapeDays(30), {
     refreshInterval: (rows) => (rows?.some((r) => r.scrape && isActive(r.scrape)) ? 5000 : 0),
   });
-  if (error && !data) {
-    return <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load days: {error instanceof Error ? error.message : String(error)}</p>;
-  }
-  if (isLoading && !data) return <LoadingSpinner className="p-6" text="Loading..." />;
+  const gate = error && !data
+    ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load days: {error instanceof Error ? error.message : String(error)}</p>
+    : isLoading && !data ? <LoadingSpinner className="p-6" text="Loading..." /> : null;
   const today = new Date().toLocaleDateString('en-CA');
   return (
+    <>
+    <ManualImport onImported={() => void mutate()} />
+    {gate ?? (
     <div className="table-wrap">
       <table className="min-w-full text-sm">
         <thead className="table-head">
@@ -81,5 +118,7 @@ export default function DaysList() {
         </tbody>
       </table>
     </div>
+    )}
+    </>
   );
 }

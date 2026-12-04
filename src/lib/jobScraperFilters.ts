@@ -140,6 +140,23 @@ export const JOB_SCRAPER_CLEAR_KEYS: JobScraperKey[] = [
 /** Backend timestamps are naive UTC (no "Z"); parse them as UTC. */
 export const parseUtc = (iso: string) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
 
+export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+/** "Daily" for all 7, else runs of 3+ consecutive days as "Mon–Sat" and the rest as a comma list. */
+export function daysLabel(days: number[] = ALL_DAYS): string {
+  const d = [...new Set(days)].sort((a, b) => a - b);
+  if (d.length === 7) return 'Daily';
+  const parts: string[] = [];
+  for (let i = 0; i < d.length; ) {
+    let j = i;
+    while (d[j + 1] === d[j] + 1) j++;
+    if (j - i >= 2) parts.push(`${WEEKDAYS[d[i]]}–${WEEKDAYS[d[j]]}`);
+    else for (let k = i; k <= j; k++) parts.push(WEEKDAYS[d[k]]);
+    i = j + 1;
+  }
+  return parts.join(', ');
+}
+
 // ---------- Day page (`/job-scraper/days/:day`) ----------
 
 export type DayKey = JobScraperKey | 'review' | 'posted' | 'workMode' | 'location' | 'seniority' | 'clearance' | 'citizens';

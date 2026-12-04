@@ -55,6 +55,7 @@ export function JobsTable<J extends ScrapedJob>({ jobs, loading, error, onRetry,
                 <td className="px-3 py-2 whitespace-nowrap">{fmtDate(j.postedAt)}</td>
                 <td className="px-3 py-2">
                   <a href={safeHref(j.url)} target="_blank" rel="noopener noreferrer" className="link">{j.title || (j.details === 'pending' ? '(details pending)' : '(no title)')}</a>
+                  {j.manual && j.addedBy && <div className="text-xs text-muted">Added by {j.addedBy}</div>}
                 </td>
                 <td className="px-3 py-2">{j.company}</td>
                 <td className="px-3 py-2 whitespace-nowrap">
@@ -66,7 +67,7 @@ export function JobsTable<J extends ScrapedJob>({ jobs, loading, error, onRetry,
                   <div className="flex flex-wrap gap-1">
                     {j.applied && <span className={BADGE}>Applied</span>}
                     {j.possibleDuplicate && <span className={BADGE}>Possible duplicate</span>}
-                    {j.manual && <span className={BADGE}>Manual</span>}
+                    {j.manual && <span className={BADGE}>manual</span>}
                     {(j.details === 'pending' || j.details === 'fetching') && <span className={BADGE}>Fetching details</span>}
                     {j.details === 'failed' && (
                       <>

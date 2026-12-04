@@ -53,7 +53,7 @@ export default function ExportModal({ filters, dayScope, sheet, isAdmin, onClose
     setError('');
     try {
       const next = url.trim();
-      await api.saveSheetSettings({ ...sheet, sheetUrl: next });
+      await api.saveSheetSettings({ sheetUrl: next });
       setSavedUrl(next);
       onSheetSaved?.();
     } catch (e) {

@@ -37,7 +37,7 @@ describe('AllJobsTab', () => {
 
   const settings = (sheetUrl: string) => ({
     schedule: {}, serviceAccount: 'sa@x',
-    sheet: { sheetUrl, scrapedTab: 'Engineer', manualRawTab: 'Raw', manualTab: 'Filtered' },
+    sheet: { sheetUrl, manualSheetUrl: '' },
   });
   const empty = { jobs: [], pagination: { page: 1, limit: 25, total: 0, totalPages: 1 } };
 

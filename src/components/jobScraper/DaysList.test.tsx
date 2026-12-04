@@ -3,9 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SWRConfig } from 'swr';
+import { ApiError } from '../../api/client';
 import DaysList from './DaysList';
 
-const api = vi.hoisted(() => ({ listScrapeDays: vi.fn() }));
+const api = vi.hoisted(() => ({ listScrapeDays: vi.fn(), importManualJobs: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -76,5 +77,44 @@ describe('DaysList', () => {
     api.listScrapeDays.mockRejectedValue(new Error('boom'));
     renderList();
     expect((await screen.findByRole('alert')).textContent).toContain('boom');
+  });
+
+  it('Import manual jobs shows the summary and sheet link, then refreshes the days', async () => {
+    api.listScrapeDays.mockResolvedValue(DAYS);
+    api.importManualJobs.mockResolvedValue({ imported: 4, duplicate: 2, skipped: 1, detailsQueued: 4, remaining: 7, tab: 'Jobs', sheetUrl: 'https://docs.google.com/spreadsheets/d/m' });
+    renderList();
+    await screen.findByText('2026-12-03');
+    expect(api.listScrapeDays).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Import manual jobs' }));
+    expect(await screen.findByText('Imported 4 · duplicates 2 · skipped 1 · 7 more next time')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open manual sheet' }).getAttribute('href')).toBe('https://docs.google.com/spreadsheets/d/m');
+    await waitFor(() => expect(api.listScrapeDays).toHaveBeenCalledTimes(2));
+  });
+
+  it('Import manual jobs shows the error inline', async () => {
+    api.listScrapeDays.mockResolvedValue(DAYS);
+    api.importManualJobs.mockRejectedValue(new ApiError(400, { error: 'Set the manual sheet link in Sheet settings' }, 'Set the manual sheet link in Sheet settings'));
+    renderList();
+    fireEvent.click(await screen.findByRole('button', { name: 'Import manual jobs' }));
+    expect((await screen.findByText(/Set the manual/)).textContent).toContain('Set the manual sheet link in Sheet settings');
+  });
+
+  it('Import manual jobs is available when the list fails, and a success refreshes the list', async () => {
+    api.listScrapeDays.mockRejectedValueOnce(new Error('boom')).mockResolvedValue(DAYS);
+    api.importManualJobs.mockResolvedValue({ imported: 1, duplicate: 0, skipped: 0, detailsQueued: 1, remaining: 0, tab: 'Jobs', sheetUrl: 'https://docs.google.com/spreadsheets/d/m' });
+    renderList();
+    await screen.findByText(/Couldn't load days/);
+    fireEvent.click(screen.getByRole('button', { name: 'Import manual jobs' }));
+    expect((await screen.findByRole('status')).textContent).toBe('Imported 1 · duplicates 0 · skipped 0');
+    await screen.findByText('2026-12-03');
+  });
+
+  it('button shows Importing… and aria-busy while running', async () => {
+    api.listScrapeDays.mockResolvedValue(DAYS);
+    api.importManualJobs.mockReturnValue(new Promise(() => {}));
+    renderList();
+    fireEvent.click(await screen.findByRole('button', { name: 'Import manual jobs' }));
+    const b = await screen.findByRole('button', { name: 'Importing…' });
+    expect(b.getAttribute('aria-busy')).toBe('true');
   });
 });

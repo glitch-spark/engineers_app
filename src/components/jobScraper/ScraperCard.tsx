@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import { notify } from '../../lib/notify';
 import { parseUtc } from '../../lib/jobScraperFilters';
@@ -11,6 +12,12 @@ export default function ScraperCard({ status, sites, onChanged }: { status: api.
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [confirmAll, setConfirmAll] = useState(false);
+  const { data: days, mutate } = useSWR('job-scraper-days', () => api.listScrapeDays(30));
+  const tz = status.schedule.timezone;
+  const today = days?.find((d) => d.day === new Date().toLocaleDateString('en-CA', { timeZone: tz }));
+  const doneAt = today?.scrape?.allSitesDone?.finishedAt;
+  const done = doneAt ? today : null;
   const active = !!status.activeRun;
   const reason = active ? 'A run is in progress' : '';
 
@@ -56,7 +63,7 @@ export default function ScraperCard({ status, sites, onChanged }: { status: api.
       </div>
       <div className="text-sm text-muted">Size fill: {status.sizeFillRunning ? 'running' : 'idle'}</div>
       <div className="flex flex-wrap items-end gap-2">
-        <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => run(null)}>Run now: all sites</button>
+        <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => { void mutate(); setConfirmAll(true); }}>Run now: all sites</button>
       </div>
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-[16rem] flex-1">
@@ -75,6 +82,17 @@ export default function ScraperCard({ status, sites, onChanged }: { status: api.
         </div>
       )}
       {view && status.activeRun && <RunDetail runId={status.activeRun.id} onClose={() => setView(false)} onChanged={onChanged} />}
+      <ConfirmDialog
+        open={confirmAll}
+        title={done ? 'Re-run all sites?' : 'Run all sites?'}
+        tone="default"
+        body={<p>{done
+          ? `Today's scrape already finished at ${parseUtc(doneAt!).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: tz })} (${done.newJobs} new jobs). Re-run all sites? It takes about 3–4 hours and only adds jobs posted since.`
+          : 'Run all sites now? It takes about 3–4 hours.'}</p>}
+        confirmLabel={done ? 'Re-run all sites' : 'Run all sites'}
+        onConfirm={() => { setConfirmAll(false); void run(null); }}
+        onCancel={() => setConfirmAll(false)}
+      />
       <ConfirmDialog
         open={confirming}
         title="Cancel this run?"
