@@ -152,7 +152,7 @@ describe('DayPage', () => {
     await waitFor(() => expect(api.reviewDayJobs.mock.calls.at(-1)![1].status).toBe('skipped'));
   });
 
-  it('shows tags, review status, the duplicate label and no Start Job Applies', async () => {
+  it('shows tags, review status, the duplicate label ', async () => {
     renderAt();
     const r1 = (await screen.findByText('Senior Backend Engineer')).closest('tr') as HTMLElement;
     expect(r1.textContent).toContain('Remote · US');
@@ -160,7 +160,20 @@ describe('DayPage', () => {
     const r2 = screen.getByText('Platform Engineer').closest('tr') as HTMLElement;
     expect(r2.textContent).toContain('skipped');
     expect(r2.textContent).toContain('duplicate of 2026-11-30');
-    expect(screen.queryByText(/Start Job Applies/)).toBeNull();
+  });
+
+  it('Start Job Applies shows the approved count and links with ?day=', async () => {
+    renderAt();
+    const link = await screen.findByRole('link', { name: 'Start Job Applies (412 approved)' });
+    expect(link.getAttribute('href')).toBe('/job-applies?day=2026-12-02');
+  });
+
+  it('Start Job Applies is disabled with a tooltip when nothing is approved', async () => {
+    api.getScrapeDay.mockResolvedValue({ ...DAY, approved: 0 });
+    renderAt();
+    const btn = (await screen.findByRole('button', { name: 'Start Job Applies (0 approved)' })) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn.title).toMatch(/Approve/);
   });
 
   it('bad day shows the error', async () => {

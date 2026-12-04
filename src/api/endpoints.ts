@@ -2704,7 +2704,7 @@ export interface JobApplyRow {
   forceInclude?: boolean;
   /** A person moved it out of Worth applying: it is in Invalid role (even if approved) and is not scored. */
   markedInvalid?: boolean;
-  jdSource?: 'sheet' | 'ats_api' | 'html' | 'browser' | 'manual' | null;
+  jdSource?: 'sheet' | 'ats_api' | 'html' | 'browser' | 'manual' | 'scraper' | null;
   /** false: read from the page's text only (no job-site API or posting data), so it needs a check. */
   jdStructured?: boolean | null;
   postedDate?: string | null;
@@ -2792,7 +2792,15 @@ export interface JobApplyInfoPatch {
 }
 
 /** The job sheet: an uploaded .xlsx/.csv, or a Google Sheets link shared as "Anyone with the link". */
-export type JobApplySource = { file: File } | { sheetUrl: string };
+export type JobApplySource = { file: File } | { sheetUrl: string } | { day: string };
+
+/** What a run started from a scraper day took from it (`alreadyApplied`: left out, newest first, at most 200). */
+export interface JobApplyFromDay {
+  approved: number;
+  withText: number;
+  alreadyApplied: { url: string; company: string; title: string; appliedAt: string | null }[];
+  alreadyAppliedCount: number;
+}
 
 /** Without `selection` the run checks the jobs and waits at 'screened' for profiles per location group. */
 export const createJobApplyRun = (
@@ -2801,11 +2809,12 @@ export const createJobApplyRun = (
 ) => {
   const form = new FormData();
   if ('file' in source) form.append('file', source.file);
+  else if ('day' in source) form.append('day', source.day);
   else form.append('sheetUrl', source.sheetUrl);
   if (opts.selection) form.append('selection', JSON.stringify(opts.selection));
   if (opts.threshold !== undefined) form.append('threshold', String(opts.threshold));
   form.append('maxAgeDays', String(opts.maxAgeDays));
-  return apiFetch<{ runId: string; status: JobApplyRunStatus; total: number }>('/job-applies/runs', {
+  return apiFetch<{ runId: string; status: JobApplyRunStatus; total: number; fromDay?: JobApplyFromDay }>('/job-applies/runs', {
     method: 'POST',
     body: form,
     timeoutMs: 120_000,
@@ -3108,6 +3117,7 @@ export interface JobSheetPreview {
 export const previewJobSheet = (source: JobApplySource) => {
   const form = new FormData();
   if ('file' in source) form.append('file', source.file);
+  else if ('day' in source) form.append('day', source.day);
   else form.append('sheetUrl', source.sheetUrl);
   return apiFetch<JobSheetPreview>('/job-applies/sheet-preview', { method: 'POST', body: form, timeoutMs: 60_000 });
 };

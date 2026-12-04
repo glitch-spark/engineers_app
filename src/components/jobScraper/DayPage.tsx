@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../../auth/useAuth';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
@@ -60,6 +60,11 @@ function DayHeader({ info, onExport, onChanged }: { info: api.ScrapeDay; onExpor
         )}
         <span className="flex-1" />
         <button type="button" className="btn" onClick={onExport}>Export filtered…</button>
+        {info.approved > 0 ? (
+          <Link className="btn btn-primary" to={`/job-applies?day=${encodeURIComponent(info.day)}`}>Start Job Applies ({n(info.approved)} approved)</Link>
+        ) : (
+          <button type="button" className="btn btn-primary" disabled title="Approve some jobs first, then start Job Applies from this day">Start Job Applies (0 approved)</button>
+        )}
         <span className="text-muted">Sheet tab: auto-updated</span>
       </div>
       {panel && s && <RunDetail runId={s.runIds.includes(picked) ? picked : s.runIds[0]} onClose={() => setPanel(false)} onChanged={onChanged} />}

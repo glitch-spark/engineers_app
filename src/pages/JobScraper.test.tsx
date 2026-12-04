@@ -53,7 +53,6 @@ describe('JobScraper', () => {
     renderAt();
     expect(screen.getByRole('tab', { name: 'Days' }).getAttribute('aria-selected')).toBe('true');
     expect(await screen.findByText(/No days yet/)).toBeTruthy();
-    expect(screen.queryByText(/Start Job Applies/)).toBeNull();
     cleanup();
     renderAt('/job-scraper?tab=runs');
     expect(await screen.findByRole('button', { name: 'Run now: all sites' })).toBeTruthy();
