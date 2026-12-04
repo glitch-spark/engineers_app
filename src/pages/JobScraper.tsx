@@ -11,7 +11,7 @@ import DaysList from '../components/jobScraper/DaysList';
 const TABS = [{ key: 'days', label: 'Days' }, { key: 'all', label: 'All jobs' }, { key: 'sites', label: 'Sites' }];
 const DAYS = [7, 14, 30];
 
-// `tab`, `days` and the All jobs search (`q`, `site`, `show`) live in the URL.
+// `tab` and `days` live in the URL next to the All jobs filters; useUrlFilters ignores keys it doesn't own.
 export default function JobScraper() {
   const [params, setParams] = useSearchParams();
   const t = params.get('tab');
@@ -36,14 +36,14 @@ export default function JobScraper() {
         {tab === 'days' ? (
           <DaysList />
         ) : tab === 'all' ? (
-          <AllJobsTab />
+          <AllJobsTab sites={data?.sites.map((s) => s.site) ?? []} />
         ) : (
           <SitesTab
             days={days}
             onDays={(d) => update((p) => (d === 7 ? p.delete('days') : p.set('days', String(d))))}
             summary={data}
             error={error ? (error instanceof Error ? error.message : String(error)) : undefined}
-            onSite={(site) => update((p) => { p.set('tab', 'all'); p.set('site', site); })}
+            onSite={(site) => update((p) => { p.set('tab', 'all'); p.set('site', site); p.delete('page'); })}
           />
         )}
       </Tabs>

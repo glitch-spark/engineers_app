@@ -3837,6 +3837,8 @@ export type ScrapedJob = {
   location: string;
   postedAt: string | null;
   firstSeenAt: string;
+  /** First-seen day in the team time zone (YYYY-MM-DD). */
+  day: string;
   sites: { site: string; firstSeenAt: string }[];
   possibleDuplicate: boolean;
   manual: boolean;
@@ -3970,8 +3972,6 @@ export const retryJobDetails = (id: string) => postJSON<{ id: string; details: s
 /** `null` or an empty list runs every site. */
 export const startScrapeRun = (sites: string[] | null) => postJSON<ScrapeRun>('/job-scraper/runs', { sites: sites ?? [] });
 export const cancelScrapeRun = (id: string) => postJSON<ScrapeRun>(`/job-scraper/runs/${encodeURIComponent(id)}/cancel`, {});
-export const listScrapeRuns = (page: number, limit: number) =>
-  apiFetch<{ runs: ScrapeRunRow[]; pagination: Pagination }>(`/job-scraper/runs${qs({ page, limit })}`);
 export const getScrapeRun = (id: string) => apiFetch<ScrapeRun>(`/job-scraper/runs/${encodeURIComponent(id)}`);
 
 /** One team-local day (`YYYY-MM-DD`) of scraped jobs. `scrape` is null when no run started that day. */

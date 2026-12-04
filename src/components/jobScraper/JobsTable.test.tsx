@@ -16,7 +16,7 @@ const job = (over: Partial<ScrapedJob> = {}): ScrapedJob => ({
   role: 'backend',
   location: 'Remote',
   postedAt: '2026-11-20T00:00:00Z',
-  firstSeenAt: '2026-11-21T00:00:00Z',
+  firstSeenAt: '2026-11-21T00:00:00Z', day: '2026-11-20',
   sites: [{ site: 'linkedin', firstSeenAt: '2026-11-21T00:00:00Z' }],
   possibleDuplicate: false,
   manual: false,

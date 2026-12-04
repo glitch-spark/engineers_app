@@ -2,11 +2,15 @@ import { useState } from 'react';
 import * as api from '../../api/endpoints';
 import { notify } from '../../lib/notify';
 import { parseUtc } from '../../lib/jobScraperFilters';
+import ConfirmDialog from '../ConfirmDialog';
 import MultiSelect from '../MultiSelect';
+import RunDetail from './RunDetail';
 
 export default function ScraperCard({ status, sites, onChanged }: { status: api.ScraperStatus; sites: string[]; onChanged: () => void }) {
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const active = !!status.activeRun;
   const reason = active ? 'A run is in progress' : '';
 
@@ -20,6 +24,20 @@ export default function ScraperCard({ status, sites, onChanged }: { status: api.
       notify.error(e); // 409 carries the API message
     } finally {
       setBusy(false);
+      onChanged();
+    }
+  }
+
+  async function cancel() {
+    setBusy(true);
+    try {
+      await api.cancelScrapeRun(status.activeRun!.id);
+      notify.success('Cancel requested');
+    } catch (e) {
+      notify.error(e);
+    } finally {
+      setBusy(false);
+      setConfirming(false);
       onChanged();
     }
   }
@@ -50,6 +68,22 @@ export default function ScraperCard({ status, sites, onChanged }: { status: api.
         </button>
       </div>
       {reason && <p className="text-xs text-muted">{reason}</p>}
+      {status.activeRun && (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn" onClick={() => setView(true)}>View run</button>
+          <button type="button" className="btn" disabled={busy || status.activeRun.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>
+        </div>
+      )}
+      {view && status.activeRun && <RunDetail runId={status.activeRun.id} onClose={() => setView(false)} onChanged={onChanged} />}
+      <ConfirmDialog
+        open={confirming}
+        title="Cancel this run?"
+        body={<p>The scraper stops after the site it is on. Jobs already found are kept.</p>}
+        confirmLabel="Yes, cancel run"
+        busy={busy}
+        onConfirm={cancel}
+        onCancel={() => setConfirming(false)}
+      />
     </section>
   );
 }

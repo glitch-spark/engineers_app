@@ -6,14 +6,14 @@ import { SWRConfig } from 'swr';
 import { ApiError } from '../../api/client';
 import ScraperControls from './ScraperControls';
 
-const api = vi.hoisted(() => ({ getScraperStatus: vi.fn(), startScrapeRun: vi.fn(), saveScraperSettings: vi.fn() }));
+const api = vi.hoisted(() => ({ getScraperStatus: vi.fn(), startScrapeRun: vi.fn(), saveScraperSettings: vi.fn(), getScraperSettings: vi.fn(), importManualJobs: vi.fn(), cancelScrapeRun: vi.fn(), getScrapeRun: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const auth = vi.hoisted(() => ({ role: 'admin' }));
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock('../../lib/notify', async (orig) => ({ ...(await orig<object>()), notify: toast }));
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); auth.role = 'admin'; });
 
 const schedule = { enabled: true, time: '07:00', timezone: 'America/New_York', sites: ['all'] };
 const status = (over = {}) => ({
@@ -37,6 +37,50 @@ describe('ScraperControls', () => {
     renderTab();
     await screen.findByText(/Daily at/);
     expect(screen.queryByRole('button', { name: 'Edit schedule' })).toBeNull();
+  });
+
+  const sheet = (sheetUrl: string) => ({ sheet: { sheetUrl, scrapedTab: 'E', manualRawTab: 'R', manualTab: 'F' }, serviceAccount: null });
+
+  it('staff does not see Sheet settings or Import; admin does', async () => {
+    api.getScraperStatus.mockResolvedValue(status());
+    api.getScraperSettings.mockResolvedValue(sheet('https://s'));
+    auth.role = 'staff';
+    renderTab();
+    await screen.findByText(/Daily at/);
+    expect(screen.queryByRole('button', { name: 'Sheet settings' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Import from Manual/ })).toBeNull();
+    cleanup();
+    auth.role = 'admin';
+    renderTab();
+    expect(await screen.findByRole('button', { name: 'Sheet settings' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Import from Manual/ })).toBeTruthy();
+  });
+
+  it('import button toasts counts', async () => {
+    api.getScraperStatus.mockResolvedValue(status());
+    api.getScraperSettings.mockResolvedValue(sheet('https://s'));
+    api.importManualJobs.mockResolvedValue({ imported: 3, duplicate: 2, invalid: 1, detailsQueued: 3, tab: 'Raw' });
+    renderTab();
+    const btn = await screen.findByRole('button', { name: /Import from Manual\(Raw\)/ });
+    await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(btn);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Imported 3, 2 already stored, 1 invalid; fetching details for 3'));
+  });
+
+  it('active run: View run opens the detail, Cancel run confirms then cancels', async () => {
+    api.getScraperStatus.mockResolvedValue(status({ activeRun: { id: 'r1', status: 'running', cancelRequested: false } }));
+    api.getScraperSettings.mockResolvedValue(sheet('https://s'));
+    api.getScrapeRun.mockResolvedValue({ id: 'r1', trigger: 'manual', requestedBy: null, sites: ['all'], status: 'running', scheduledFor: null, claimedAt: null, startedAt: '2026-12-02T04:00:00', finishedAt: null, lastProgressAt: null, cancelRequested: false, createdAt: '2026-12-02T04:00:00', perSite: [], stopReason: null, ageDays: null });
+    api.cancelScrapeRun.mockResolvedValue({});
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'View run' }));
+    expect(await screen.findByText('Run detail')).toBeTruthy();
+    cleanup();
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel run' }));
+    expect(api.cancelScrapeRun).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, cancel run' }));
+    await waitFor(() => expect(api.cancelScrapeRun).toHaveBeenCalledWith('r1'));
   });
 
   it('shows online and offline', async () => {

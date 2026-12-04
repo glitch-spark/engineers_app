@@ -55,6 +55,13 @@ describe('RunDetail', () => {
     expect(await screen.findByText(/Waiting for the scraper to pick up this run/)).toBeTruthy();
   });
 
+  it('view jobs link carries the run id', async () => {
+    api.getScrapeRun.mockResolvedValue(run());
+    wrap(<RunDetail runId="r1" onClose={() => {}} onChanged={() => {}} />);
+    const a = await screen.findByRole('link', { name: 'View jobs' });
+    expect(a.getAttribute('href')).toBe('/job-scraper?tab=all&run=r1');
+  });
+
   it('cancel shown only while active', async () => {
     api.getScrapeRun.mockResolvedValue(run({ status: 'running' }));
     api.cancelScrapeRun.mockResolvedValue({});
