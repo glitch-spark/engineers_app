@@ -57,7 +57,7 @@ describe('DayPage', () => {
   it('header: status, sites, duration, folded limits, sheet tab', async () => {
     renderAt();
     expect(await screen.findByText('scrape done')).toBeTruthy();
-    expect(screen.getByText(/24 sites · 4 h 12 m · 1,338 new/)).toBeTruthy();
+    expect(screen.getByText(/24 sites · 4 h 12 m · 1,338 new · 171 reads · \$0\.42/)).toBeTruthy();
     expect(screen.queryByText('dice: page cap')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /2 limits/ }));
     expect(screen.getByText('dice: page cap')).toBeTruthy();

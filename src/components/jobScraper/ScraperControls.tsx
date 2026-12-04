@@ -1,0 +1,25 @@
+import useSWR from 'swr';
+import * as api from '../../api/endpoints';
+import LoadingSpinner from '../LoadingSpinner';
+import ScheduleCard from './ScheduleCard';
+import ScraperCard from './ScraperCard';
+
+/** Run now, schedule and scraper status: shown above the Job scraper tabs. */
+export default function ScraperControls({ sites }: { sites: string[] }) {
+  const { data, error, mutate } = useSWR('job-scraper-status', api.getScraperStatus, {
+    refreshInterval: (d) => (d?.activeRun ? 5000 : 30000),
+  });
+  if (!data) {
+    return error
+      ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load scraper status: {error instanceof Error ? error.message : String(error)}</p>
+      : <LoadingSpinner className="p-6" text="Loading..." />;
+  }
+  // The scraper reports the sites it can run; before its first check-in, fall back to sites that have jobs.
+  const runnable = data.sites?.length ? [...data.sites].sort() : sites;
+  return (
+    <div className="mb-6 grid gap-4 md:grid-cols-2">
+      <ScraperCard status={data} sites={runnable} onChanged={() => void mutate()} />
+      <ScheduleCard status={data} sites={runnable} onSaved={() => void mutate()} />
+    </div>
+  );
+}

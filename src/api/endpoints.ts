@@ -3866,6 +3866,8 @@ export type ScrapedJobsParams = {
   page?: number;
   limit?: number;
   sort?: 'posted' | 'seen';
+  /** Omitted = hide skipped jobs and jobs the team applied to. */
+  show?: 'all';
 };
 
 export type ScraperSiteSummary = { site: string; seen: number; new: number; le1k: number; unknown: number };

@@ -2,13 +2,15 @@ import useSWR from 'swr';
 import { Link, useNavigate } from 'react-router-dom';
 import * as api from '../../api/endpoints';
 import LoadingSpinner from '../LoadingSpinner';
-import { isActive } from './RunsTable';
+import { isActive } from './runStatus';
 
 export const PILL = 'rounded border px-1.5 py-0.5 text-xs whitespace-nowrap';
 export const PILL_PLAIN = `${PILL} border-zinc-200 dark:border-zinc-700`;
 export const PILL_OK = `${PILL} border-emerald-300 text-emerald-700 dark:border-emerald-700 dark:text-emerald-400`;
 export const PILL_WARN = `${PILL} border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-400`;
 const n = (x: number) => x.toLocaleString('en-US');
+/** "171 reads · $0.42"; null when the day had no AI readings. */
+export const aiLine = (ai: api.ScrapeDay['ai']) => (ai.readings ? `${n(ai.readings)} reads · $${ai.costUsd.toFixed(2)}` : null);
 const HEADERS = ['Day', 'Scrape', 'New', 'Review', 'Job Applies', 'AI', ''];
 
 export function ScrapeCell({ scrape }: { scrape: api.ScrapeDay['scrape'] }) {
@@ -69,7 +71,7 @@ export default function DaysList() {
                 {d.applied.people ? `${d.applied.people} ${d.applied.people === 1 ? 'person' : 'people'} · ${n(d.applied.jobs)} applied` : '—'}
               </td>
               <td className="px-3 py-2 whitespace-nowrap text-muted">
-                {d.ai.readings ? `${n(d.ai.readings)} reads · $${d.ai.costUsd.toFixed(2)}` : '0'}
+                {aiLine(d.ai) ?? '—'}
               </td>
               <td className="px-3 py-2 whitespace-nowrap">
                 <Link className="link" to={`/job-scraper/days/${d.day}`} onClick={(e) => e.stopPropagation()}>Open ›</Link>

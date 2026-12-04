@@ -11,12 +11,12 @@ import PageHeader from '../PageHeader';
 import Pagination from '../Pagination';
 import Tabs from '../Tabs';
 import DayFilters from './DayFilters';
-import { PILL_OK, PILL_PLAIN, PILL_WARN } from './DaysList';
+import { PILL_OK, PILL_PLAIN, PILL_WARN, aiLine } from './DaysList';
 import ExportModal from './ExportModal';
 import FactTags from './FactTags';
 import { JobsTable, type ExtraColumn } from './JobsTable';
 import RunDetail from './RunDetail';
-import { isActive } from './RunsTable';
+import { isActive } from './runStatus';
 
 const n = (x: number) => x.toLocaleString('en-US');
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -42,7 +42,7 @@ function DayHeader({ info, onExport, onChanged }: { info: api.ScrapeDay; onExpor
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {s ? <span className={s.status === 'done' ? PILL_OK : running ? PILL_PLAIN : PILL_WARN}>scrape {s.status}</span> : <span className="text-muted">no scrape</span>}
-        <span className="text-muted">{[...parts, `${n(info.newJobs)} new`].filter(Boolean).join(' · ')}</span>
+        <span className="text-muted">{[...parts, `${n(info.newJobs)} new`, aiLine(info.ai)].filter(Boolean).join(' · ')}</span>
         {!!s?.limits.length && (
           <button type="button" className={PILL_WARN} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
             {s.limits.length} {s.limits.length === 1 ? 'limit' : 'limits'} ▾

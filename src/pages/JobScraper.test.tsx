@@ -47,28 +47,28 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('JobScraper', () => {
-  it('Days is the default; Runs and Jobs tabs still work', async () => {
+  it('Days is the default; run controls sit above the tabs; All jobs replaces Runs and Jobs', async () => {
     api.getScraperStatus.mockResolvedValue({ online: true, lastSeenAt: null, version: null, busy: false, sizeFillRunning: false, sizeFillStartedAt: null, activeRun: null, nextScheduledAt: null, schedule: { enabled: false, time: '07:00', timezone: 'UTC', sites: ['all'] } });
     api.listScrapeDays.mockResolvedValue([]);
     renderAt();
     expect(screen.getByRole('tab', { name: 'Days' }).getAttribute('aria-selected')).toBe('true');
     expect(await screen.findByText(/No days yet/)).toBeTruthy();
-    cleanup();
-    renderAt('/job-scraper?tab=runs');
     expect(await screen.findByRole('button', { name: 'Run now: all sites' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Runs' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Jobs' })).toBeNull();
     cleanup();
-    renderAt('/job-scraper?tab=jobs');
-    expect(screen.getByRole('tab', { name: 'Jobs' })).toBeTruthy();
+    renderAt('/job-scraper?tab=all');
+    expect(screen.getByRole('tab', { name: 'All jobs' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('tab', { name: 'Sites' })).toBeTruthy();
     expect(await screen.findByText('No jobs match these filters.')).toBeTruthy();
   });
 
-  it('clicking a site row opens Jobs filtered to that site', async () => {
+  it('clicking a site row opens All jobs filtered to that site', async () => {
     renderAt('/job-scraper?tab=sites');
     fireEvent.click(await screen.findByText('dice'));
-    await waitFor(() => expect(screen.getByTestId('loc').textContent).toContain('tab=jobs'));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toContain('tab=all'));
     expect(screen.getByTestId('loc').textContent).toContain('site=dice');
-    expect(screen.getByRole('tab', { name: 'Jobs' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'All jobs' }).getAttribute('aria-selected')).toBe('true');
   });
 
   it('staff user can open the page (no redirect)', async () => {

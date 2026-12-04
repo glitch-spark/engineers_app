@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import { ApiError } from '../../api/client';
-import RunsTab from './RunsTab';
+import ScraperControls from './ScraperControls';
 
 const api = vi.hoisted(() => ({ getScraperStatus: vi.fn(), startScrapeRun: vi.fn(), saveScraperSettings: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
@@ -24,11 +24,11 @@ const status = (over = {}) => ({
 const renderTab = () =>
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <MemoryRouter><RunsTab sites={['dice', 'indeed']} /></MemoryRouter>
+      <MemoryRouter><ScraperControls sites={['dice', 'indeed']} /></MemoryRouter>
     </SWRConfig>,
   );
 
-describe('RunsTab', () => {
+describe('ScraperControls', () => {
   afterEach(() => { auth.role = 'admin'; });
 
   it('staff does not see Edit schedule', async () => {
