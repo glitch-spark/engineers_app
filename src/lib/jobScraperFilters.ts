@@ -170,7 +170,8 @@ export function dayJobsParams(v: DayUrlValues): Record<string, string> {
   const f = parseJobScraperValues(v);
   const posted = pickOne(v.posted, Object.keys(POSTED_LABEL) as PostedPreset[], '' as PostedPreset);
   const custom = posted === 'custom';
-  const base = jobScraperListParams({ ...f, from: custom ? f.from : '', to: custom ? f.to : '' });
+  // exported / source / run have no control on the day page: never send them.
+  const base = jobScraperListParams({ ...f, from: custom ? f.from : '', to: custom ? f.to : '', exported: '', source: '', run: '' });
   const p: Record<string, string> = Object.fromEntries(Object.entries(base).map(([k, x]) => [k, String(x)]));
   if (v.review !== 'all') p.review = pickOne(v.review, ['new', 'approved', 'skipped'] as const, 'new');
   if (posted) p.posted = posted;

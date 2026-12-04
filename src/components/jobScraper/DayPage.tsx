@@ -62,21 +62,26 @@ export default function DayPage() {
   const { data: info, error: infoError } = useSWR(['job-scraper-day', day] as const, () => api.getScrapeDay(day), {
     refreshInterval: (d) => (d?.scrape && isActive(d.scrape) ? 5000 : 0),
   });
-  const { data, error, isLoading } = useSWR(['job-scraper-day-jobs', day, paramsKey] as const, () => api.listDayJobs(day, params), { keepPreviousData: true });
+  const dataKey = `${day}|${paramsKey}`;
+  // keepPreviousData shows the last list while the next loads; `loaded` says whether `data` is for the current day + filters.
+  const { data, error, isLoading } = useSWR(['job-scraper-day-jobs', day, paramsKey] as const,
+    () => api.listDayJobs(day, params).then((r) => ({ ...r, key: dataKey })), { keepPreviousData: true });
+  const loaded = data?.key === dataKey;
   const { data: summary } = useSWR(['job-scraper-summary', 7] as const, () => api.getScraperSummary(7));
 
-  // Selection belongs to one filter set and page; changing either drops it.
-  const [sel, setSel] = useState<{ key: string; ids: Set<string> }>({ key: paramsKey, ids: new Set() });
-  const selected = sel.key === paramsKey ? sel.ids : new Set<string>();
+  // Selection belongs to one day + filter set + page; any change drops it (also when changed back).
+  const [sel, setSel] = useState<{ key: string; ids: Set<string> }>({ key: dataKey, ids: new Set() });
+  if (sel.key !== dataKey) setSel({ key: dataKey, ids: new Set() });
+  const selected = sel.key === dataKey ? sel.ids : new Set<string>();
   const [busy, setBusy] = useState(false);
   const [confirmAll, setConfirmAll] = useState<api.ReviewStatus | null>(null);
   const jobs = data?.jobs ?? [];
-  const total = data?.pagination.total ?? 0;
+  const total = loaded ? data.pagination.total : 0;
 
   function select(ids: string[], on: boolean) {
     const next = new Set(selected);
     for (const id of ids) if (on) next.add(id); else next.delete(id);
-    setSel({ key: paramsKey, ids: next });
+    setSel({ key: dataKey, ids: next });
   }
 
   async function review(status: api.ReviewStatus, ids: string[] | 'matching') {
@@ -84,7 +89,7 @@ export default function DayPage() {
     try {
       const r = await api.reviewDayJobs(day, ids === 'matching' ? { status, filters: dayReviewFilters(params) } : { status, ids });
       notify.success(`${n(r.updated)} ${r.updated === 1 ? 'job' : 'jobs'} ${DONE_LABEL[status]}`);
-      setSel({ key: paramsKey, ids: new Set() });
+      setSel({ key: dataKey, ids: new Set() });
       void mutate((k) => Array.isArray(k) && (k[0] === 'job-scraper-day-jobs' || k[0] === 'job-scraper-day') && k[1] === day);
       void mutate('job-scraper-days');
     } catch (e) {
@@ -136,8 +141,12 @@ export default function DayPage() {
             <span className="flex flex-wrap gap-2">
               <button type="button" className="btn" disabled={busy || !selected.size} onClick={() => review('skipped', [...selected])}>Skip</button>
               <button type="button" className="btn" disabled={busy || !selected.size} onClick={() => review('approved', [...selected])}>Approve</button>
-              <button type="button" className="btn" disabled={busy || !total} onClick={() => setConfirmAll('skipped')}>Skip all {n(total)} matching</button>
-              <button type="button" className="btn btn-primary" disabled={busy || !total} onClick={() => setConfirmAll('approved')}>Approve all {n(total)} matching</button>
+              {tab !== 'all' && (
+                <>
+                  <button type="button" className="btn" disabled={busy || !total} onClick={() => setConfirmAll('skipped')}>Skip all {loaded ? n(total) : '…'} matching</button>
+                  <button type="button" className="btn btn-primary" disabled={busy || !total} onClick={() => setConfirmAll('approved')}>Approve all {loaded ? n(total) : '…'} matching</button>
+                </>
+              )}
             </span>
           </div>
           <Pagination info={data?.pagination} onPage={(page) => patch({ page: String(page) })} pageSize={Number(params.limit)}
@@ -151,7 +160,8 @@ export default function DayPage() {
         confirmLabel={`${confirmAll === 'approved' ? 'Approve' : 'Skip'} ${n(total)} jobs`}
         tone="default"
         busy={busy}
-        onConfirm={() => confirmAll && review(confirmAll, 'matching')}
+        disabledReason={loaded ? undefined : 'Loading the matching jobs…'}
+        onConfirm={() => confirmAll && loaded && review(confirmAll, 'matching')}
         onCancel={() => setConfirmAll(null)}
       />
     </div>

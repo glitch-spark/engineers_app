@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import DayPage from './DayPage';
 
@@ -36,10 +36,14 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
+function GoDay() {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => navigate('/job-scraper/days/2026-12-01')}>go to 12-01</button>;
+}
 const renderAt = (url = '/job-scraper/days/2026-12-02') => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
     <MemoryRouter initialEntries={[url]}>
-      <Routes><Route path="/job-scraper/days/:day" element={<DayPage />} /></Routes>
+      <Routes><Route path="/job-scraper/days/:day" element={<><DayPage /><GoDay /></>} /></Routes>
     </MemoryRouter>
   </SWRConfig>,
 );
@@ -160,5 +164,53 @@ describe('DayPage', () => {
     api.listDayJobs.mockRejectedValue(new Error('Invalid day'));
     renderAt('/job-scraper/days/2026-13-45');
     expect((await screen.findAllByRole('alert'))[0].textContent).toMatch(/valid|Invalid/);
+  });
+
+  it('all-matching buttons wait for the current filters\' data and then show its count', async () => {
+    renderAt();
+    await screen.findByText('Senior Backend Engineer');
+    let resolve: (v: unknown) => void = () => {};
+    api.listDayJobs.mockImplementationOnce(() => new Promise((r) => { resolve = r; }));
+    fireEvent.click(screen.getByRole('radio', { name: '7 d' }));
+    await waitFor(() => expect(lastParams().posted).toBe('7d'));
+    expect((screen.getByRole('button', { name: /Approve all .* matching/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: /Skip all .* matching/ }) as HTMLButtonElement).disabled).toBe(true);
+    resolve({ ...PAGE, pagination: { ...PAGE.pagination, total: 5 } });
+    const btn = await screen.findByRole('button', { name: 'Approve all 5 matching' }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(false);
+    fireEvent.click(btn);
+    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Approve 5 jobs' })).toBeTruthy();
+  });
+
+  it('selection clears when the day changes', async () => {
+    renderAt();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Senior Backend Engineer' }));
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'go to 12-01' }));
+    await waitFor(() => expect(api.listDayJobs.mock.calls.at(-1)![0]).toBe('2026-12-01'));
+    await waitFor(() => expect(screen.getByText('0 selected')).toBeTruthy());
+  });
+
+  it('selection clears when filters change, even if changed back', async () => {
+    renderAt();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Senior Backend Engineer' }));
+    fireEvent.click(screen.getByRole('radio', { name: '7 d' }));
+    await waitFor(() => expect(lastParams().posted).toBe('7d'));
+    fireEvent.click(screen.getByRole('radio', { name: '7 d' }));
+    await waitFor(() => expect(lastParams().posted).toBeUndefined());
+    await screen.findByText('Senior Backend Engineer');
+    expect(screen.getByText('0 selected')).toBeTruthy();
+    expect((screen.getByRole('checkbox', { name: 'Select Senior Backend Engineer' }) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('ignores Jobs-tab-only params and hides all-matching on the All tab', async () => {
+    renderAt('/job-scraper/days/2026-12-02?exported=yes&source=manual&run=r1&review=all');
+    await screen.findByText('Senior Backend Engineer');
+    const p = lastParams();
+    expect(p.exported).toBeUndefined();
+    expect(p.source).toBeUndefined();
+    expect(p.run).toBeUndefined();
+    expect(screen.queryByRole('button', { name: /all .* matching/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
   });
 });
