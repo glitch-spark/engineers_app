@@ -3906,7 +3906,8 @@ export type SiteProgress = {
   startedAt: string | null;
   finishedAt: string | null;
 };
-export type ScrapeSchedule = { enabled: boolean; time: string; timezone: string; sites: string[] };
+/** `days`: local weekdays that run, Monday=0 … Sunday=6; missing (older backend) means every day. */
+export type ScrapeSchedule = { enabled: boolean; time: string; timezone: string; sites: string[]; days?: number[] };
 /** Timestamps are naive-UTC ISO strings (no "Z"). */
 export type ScrapeRun = {
   id: string;
