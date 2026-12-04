@@ -1240,6 +1240,37 @@ export const testCallerTeam = (id: string) =>
 export type CallerOverview = Record<string, { upcoming: number; thisWeek: number; passRate: number | null; rounds: number }>;
 export const getCallerOverview = () => apiFetch<{ overview: CallerOverview }>('/callers/overview').then((r) => r.overview);
 
+/** One interview a caller is paid for: held in the period, with the feedback saved on the round. */
+export interface CallerPayoutRound {
+  roundDate: string;
+  /** The app-time calendar day the round was held (YYYY-MM-DD): what the period filter used. */
+  day: string;
+  company: string;
+  stage: string;
+  result: 'passed' | 'rejected' | 'awaiting';
+  /** Label of the reject reason; '' when none. */
+  reason: string;
+  feedback: string;
+}
+export interface CallerPayout {
+  callerId: string;
+  name: string;
+  done: number;
+  passed: number;
+  rejected: number;
+  awaiting: number;
+  passRate: number | null;
+  rounds: CallerPayoutRound[];
+}
+export interface CallerPayoutReport {
+  start: string;
+  end: string;
+  callers: CallerPayout[];
+}
+/** Caller payouts (Admin / interview manager only): each caller's done interviews and their feedback for from..to. */
+export const getCallerPayouts = (from: string, to: string) =>
+  apiFetch<CallerPayoutReport>(`/callers/payouts?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+
 
 // ---------- leaderboard ----------
 

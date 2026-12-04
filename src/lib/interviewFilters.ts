@@ -262,6 +262,11 @@ export function listQuery(
 }
 
 /** Caller interviews list: the Date range like the Self interviews list, the Caller filter, newest first by default. Null while the range is invalid. */
+/** The page's date range as YYYY-MM-DD days (inclusive) in `tz`, or null when it has none (an invalid Custom range). */
+export function filterDays(f: Pick<InterviewFilters, 'range' | 'from' | 'to'>, now = new Date(), tz: string = browserZone()): DateRange | null {
+  return rangeDates(f, zoneToday(now, tz));
+}
+
 export function callerRoundsQuery(
   f: InterviewFilters,
   limit: number,

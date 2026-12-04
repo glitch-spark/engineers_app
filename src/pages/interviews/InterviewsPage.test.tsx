@@ -749,3 +749,48 @@ describe('Interviews page: Region filter and the totals strip', () => {
     await waitFor(() => expect(mocks.getInterviewSummary.mock.calls.length).toBeGreaterThan(before));
   });
 });
+
+describe('Export PDF button', () => {
+  const renderPage = (url: string) => render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <MemoryRouter initialEntries={[url]}>
+        <Routes>
+          <Route path="/interviews" element={<InterviewsPage view="list" />} />
+          <Route path="/interviews/callers" element={<InterviewsPage view="list" callers />} />
+          <Route path="/interviews/callers/calendar" element={<InterviewsPage view="calendar" callers />} />
+        </Routes>
+      </MemoryRouter>
+    </SWRConfig>,
+  );
+  const PAY = { name: 'Export PDF' };
+
+  it.each(['/interviews/callers', '/interviews/callers/calendar'])('sits right next to the Date range dropdown for admins and interview managers (%s)', async (url) => {
+    mocks.role = 'interview_manager';
+    mocks.listCallers.mockResolvedValue({ callers: [], canManage: true });
+    renderPage(url);
+    const bar = screen.getByRole('group', { name: 'Filters' });
+    const button = await within(bar).findByRole('button', PAY);
+    expect(screen.getAllByRole('button', PAY)).toHaveLength(1);
+    // Right next to the Date range dropdown (before the ‹ period › stepper), strong gray, reading "Export PDF".
+    expect(button.previousElementSibling?.textContent).toContain('Date range');
+    expect(button.textContent).toBe('Export PDF');
+    expect(button.querySelector('svg')).toBeTruthy();
+    expect(button.className).toContain('bg-zinc-700');
+  });
+
+  it('is not shown to other users', async () => {
+    mocks.listCallers.mockResolvedValue({ callers: [], canManage: false });
+    renderPage('/interviews/callers');
+    await waitFor(() => expect(mocks.listCallers).toHaveBeenCalled());
+    await screen.findByRole('group', { name: 'Filters' });
+    expect(screen.queryByRole('button', PAY)).toBeNull();
+  });
+
+  it('is not on Self interviews', async () => {
+    mocks.role = 'admin';
+    mocks.listCallers.mockResolvedValue({ callers: [], canManage: true });
+    renderPage('/interviews');
+    await waitFor(() => expect(mocks.listCallers).toHaveBeenCalled());
+    expect(screen.queryByRole('button', PAY)).toBeNull();
+  });
+});
