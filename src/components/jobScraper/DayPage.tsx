@@ -93,7 +93,8 @@ export default function DayPage() {
   const [busy, setBusy] = useState(false);
   const isAdmin = useAuth().user?.role === 'admin';
   const { data: settings, mutate: refreshSettings } = useSWR('job-scraper-settings', api.getScraperSettings);
-  const [exporting, setExporting] = useState(false);
+  const [exportDay, setExportDay] = useState(''); // the day the modal was opened for; another day closes it
+  const exporting = exportDay === day;
   const dayScope = useMemo(() => ({ day, filters: dayReviewFilters(params) }), [day, params]);
   const [confirmAll, setConfirmAll] = useState<api.ReviewStatus | null>(null);
   const jobs = data?.jobs ?? [];
@@ -150,7 +151,7 @@ export default function DayPage() {
   return (
     <div className="space-y-4">
       <PageHeader title={day} backTo="/job-scraper" />
-      {info && <DayHeader info={info} onExport={() => setExporting(true)} onChanged={() => void mutate(['job-scraper-day', day])} />}
+      {info && <DayHeader key={day} info={info} onExport={() => setExportDay(day)} onChanged={() => void mutate(['job-scraper-day', day])} />}
       {infoError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load this day: {errText(infoError)}</p>}
       <Tabs tabs={tabs} value={tab} onChange={(review) => patch({ review })} ariaLabel="Review status">
         <div className="space-y-4">
@@ -176,7 +177,7 @@ export default function DayPage() {
       </Tabs>
       {exporting && settings && (
         <ExportModal dayScope={dayScope} sheet={settings.sheet} isAdmin={isAdmin} onSheetSaved={() => refreshSettings()}
-          onClose={() => { setExporting(false); void refreshSettings(); }}
+          onClose={() => { setExportDay(''); void refreshSettings(); }}
           onExported={() => { void refreshSettings(); void mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-day-jobs' && k[1] === day); }} />
       )}
       <ConfirmDialog

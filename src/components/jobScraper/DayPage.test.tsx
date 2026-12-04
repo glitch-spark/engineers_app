@@ -242,3 +242,21 @@ describe('DayPage', () => {
     await waitFor(() => expect(api.getScrapeRun).toHaveBeenCalledWith('r1'));
   });
 });
+
+describe('DayPage day change', () => {
+  it('closes the export modal', async () => {
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: /Export filtered/ }));
+    expect(await screen.findByText('Export to master sheet')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'go to 12-01' }));
+    await waitFor(() => expect(screen.queryByText('Export to master sheet')).toBeNull());
+  });
+
+  it('closes run details', async () => {
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: /Run details/ }));
+    expect(await screen.findByText('Run detail')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'go to 12-01' }));
+    await waitFor(() => expect(screen.queryByText('Run detail')).toBeNull());
+  });
+});
