@@ -117,14 +117,14 @@ export default function AiUsageCard({ embedded = false }: { embedded?: boolean }
     if (!data) return { points: [], keys: [] as string[] };
     const field = SERIES_KEY[stackBy];
     const totals = new Map<string, number>();
-    for (const p of data.series) for (const [k, v] of Object.entries(p[field])) totals.set(k, (totals.get(k) ?? 0) + v);
+    for (const p of data.series) for (const [k, v] of Object.entries(p[field] ?? {})) totals.set(k, (totals.get(k) ?? 0) + v);
     const ranked = [...totals.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k]) => k);
     const top = ranked.slice(0, SERIES_LIGHT.length);
     const folded = ranked.length > top.length;
     const pts = data.series.map((p) => {
       const point: Record<string, number | string> = { label: bucketLabel(p.bucket), bucket: p.bucket };
       let other = 0;
-      for (const [k, v] of Object.entries(p[field])) {
+      for (const [k, v] of Object.entries(p[field] ?? {})) {
         if (top.includes(k)) point[k] = v;
         else other += v;
       }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -64,5 +64,14 @@ describe('AiUsageCard embedded', () => {
     show(false);
     expect(screen.getByText('Users')).toBeTruthy();
     expect(screen.getByLabelText('Filters')).toBeTruthy();
+  });
+
+  it('survives an older API without byProvider', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    const { byProvider: _drop, ...point } = REPORT.series[0];
+    getAiUsage.mockResolvedValue({ ...REPORT, series: [point], options: { users: [], features: [], models: [] } });
+    show(true);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Provider' }));
+    expect(screen.getByRole('radio', { name: 'Provider' }).getAttribute('aria-checked')).toBe('true');
   });
 });
