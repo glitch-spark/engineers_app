@@ -56,9 +56,9 @@ function ManualImport({ onImported }: { onImported: () => void }) {
   const sheetUrl = result?.sheetUrl.startsWith('https://docs.google.com/') ? result.sheetUrl : null;
   return (
     <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
-      <button type="button" className="btn" disabled={busy} onClick={run}>Import manual jobs</button>
+      <button type="button" className="btn" disabled={busy} aria-busy={busy} onClick={run}>{busy ? 'Importing…' : 'Import manual jobs'}</button>
       {result && (
-        <span>
+        <span role="status">
           Imported {result.imported} · duplicates {result.duplicate} · skipped {result.skipped}{result.remaining > 0 && ` · ${result.remaining} more next time`}
         </span>
       )}
@@ -74,14 +74,14 @@ export default function DaysList() {
   const { data, error, isLoading, mutate } = useSWR('job-scraper-days', () => api.listScrapeDays(30), {
     refreshInterval: (rows) => (rows?.some((r) => r.scrape && isActive(r.scrape)) ? 5000 : 0),
   });
-  if (error && !data) {
-    return <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load days: {error instanceof Error ? error.message : String(error)}</p>;
-  }
-  if (isLoading && !data) return <LoadingSpinner className="p-6" text="Loading..." />;
+  const gate = error && !data
+    ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load days: {error instanceof Error ? error.message : String(error)}</p>
+    : isLoading && !data ? <LoadingSpinner className="p-6" text="Loading..." /> : null;
   const today = new Date().toLocaleDateString('en-CA');
   return (
     <>
     <ManualImport onImported={() => void mutate()} />
+    {gate ?? (
     <div className="table-wrap">
       <table className="min-w-full text-sm">
         <thead className="table-head">
@@ -118,6 +118,7 @@ export default function DaysList() {
         </tbody>
       </table>
     </div>
+    )}
     </>
   );
 }
