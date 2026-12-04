@@ -21,14 +21,15 @@ import Select from '../Select';
 /**
  * The Statistics filters, kept in the URL so they follow you from tab to tab (and survive a reload or a shared link):
  * `region` (not on AI usage), `range` / `from` / `to`, `q` (Resume compare's company search) and, on AI usage,
- * `users` / `features` / `models` (comma lists) and `user` (an admin's Viewing choice; never cleared by Clear) and, on Conversion, `scope` (`profile` / `team`;
+ * `users` / `features` / `models` / `providers` (comma lists) and `user` (an admin's Viewing choice; never cleared by Clear) and, on Conversion, `scope` (`profile` / `team`;
  * '' = my profiles) and `profile` (an Account id). Defaults are left out of the URL; Conversion's range default is
  * Since Oct 6, the others' This month.
  */
-type StatsKey = 'region' | 'range' | 'from' | 'to' | 'q' | 'users' | 'features' | 'models' | 'user' | 'scope' | 'profile';
+type StatsKey =
+  | 'region' | 'range' | 'from' | 'to' | 'q' | 'users' | 'features' | 'models' | 'providers' | 'user' | 'scope' | 'profile';
 
 const STATS_DEFAULTS: Record<StatsKey, string> = {
-  region: '', range: 'this_month', from: '', to: '', q: '', users: '', features: '', models: '', user: '', scope: '', profile: '',
+  region: '', range: 'this_month', from: '', to: '', q: '', users: '', features: '', models: '', providers: '', user: '', scope: '', profile: '',
 };
 const CONVERSION_DEFAULTS: Record<StatsKey, string> = { ...STATS_DEFAULTS, range: 'since_oct6' };
 
@@ -109,11 +110,11 @@ export function useStatsFilters(tab: StatsTab = 'stats'): StatsFilterState {
     (tab !== 'ai' && region !== 'all') ||
     (tab === 'resume' && values.q !== '') ||
     (tab === 'conversion' && values.scope !== '') ||
-    (tab === 'ai' && (values.users !== '' || values.features !== '' || values.models !== ''));
+    (tab === 'ai' && (values.users !== '' || values.features !== '' || values.models !== '' || values.providers !== ''));
 
   const clear = () => {
     const keys: StatsKey[] =
-      tab === 'ai' ? ['users', 'features', 'models', 'range', 'from', 'to']
+      tab === 'ai' ? ['users', 'features', 'models', 'providers', 'range', 'from', 'to']
         : tab === 'resume' ? ['region', 'q', 'range', 'from', 'to']
           : tab === 'conversion' ? ['region', 'range', 'from', 'to', 'scope', 'profile']
           : ['region', 'range', 'from', 'to'];

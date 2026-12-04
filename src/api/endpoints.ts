@@ -1664,7 +1664,7 @@ export interface AiUsageReport {
   tz: string;
   bucket: AiUsageBucket;
   totals: AiUsageTotals;
-  /** One point per bucket, labelled in `tz` ("2026-10-14T13:00" or "2026-10-14"); cost split three ways. */
+  /** One point per bucket, labelled in `tz` ("2026-10-14T13:00" or "2026-10-14"); cost split four ways. */
   series: {
     bucket: string;
     costUsd: number;
@@ -1672,6 +1672,8 @@ export interface AiUsageReport {
     byFeature: Record<string, number>;
     byModel: Record<string, number>;
     byUser: Record<string, number>;
+    /** By provider: "anthropic" (Claude) / "openai". */
+    byProvider: Record<string, number>;
   }[];
   /** user x feature x model, most expensive first. userId null = unattributed. */
   rows: {
@@ -1679,6 +1681,7 @@ export interface AiUsageReport {
     userName: string;
     feature: string;
     model: string;
+    provider: string;
     calls: number;
     inputTokens: number;
     outputTokens: number;
@@ -1686,7 +1689,7 @@ export interface AiUsageReport {
     estimated: boolean;
   }[];
   /** Everything present in the period, ignoring the filters. User id "unattributed" = no user. */
-  options: { users: { id: string; name: string }[]; features: string[]; models: string[] };
+  options: { users: { id: string; name: string }[]; features: string[]; models: string[]; providers: string[] };
 }
 
 export interface AiUsageParams {
@@ -1696,12 +1699,13 @@ export interface AiUsageParams {
   userId?: string[];
   feature?: string[];
   model?: string[];
+  provider?: string[];
 }
 
 /** Admins only. List filters repeat the key (?feature=a&feature=b), which `qs` doesn't do. */
 export const getAiUsage = (params: AiUsageParams) => {
   const search = new URLSearchParams({ from: params.from, to: params.to, tz: params.tz });
-  for (const key of ['userId', 'feature', 'model'] as const) {
+  for (const key of ['userId', 'feature', 'model', 'provider'] as const) {
     for (const value of params[key] ?? []) search.append(key, value);
   }
   return apiFetch<AiUsageReport>(`/ai-usage?${search.toString()}`);

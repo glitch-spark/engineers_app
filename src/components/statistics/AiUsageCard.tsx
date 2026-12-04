@@ -28,17 +28,21 @@ const FEATURE_LABELS: Record<string, string> = {
 };
 const featureLabel = (key: string) => FEATURE_LABELS[key] ?? key;
 const modelLabel = (key: string) => key || 'Unknown model';
+const PROVIDER_LABELS: Record<string, string> = { anthropic: 'Claude', openai: 'OpenAI' };
+const providerLabel = (key: string) => PROVIDER_LABELS[key] ?? (key || 'Unknown provider');
 
-type StackBy = 'feature' | 'model' | 'user';
+type StackBy = 'feature' | 'model' | 'user' | 'provider';
 const STACKS: { value: StackBy; label: string }[] = [
   { value: 'feature', label: 'Feature' },
   { value: 'model', label: 'Model' },
   { value: 'user', label: 'User' },
+  { value: 'provider', label: 'Provider' },
 ];
-const SERIES_KEY: Record<StackBy, 'byFeature' | 'byModel' | 'byUser'> = {
+const SERIES_KEY: Record<StackBy, 'byFeature' | 'byModel' | 'byUser' | 'byProvider'> = {
   feature: 'byFeature',
   model: 'byModel',
   user: 'byUser',
+  provider: 'byProvider',
 };
 
 // Categorical slots in fixed order (validated light/dark steps); past seven series the rest fold into "Other".
@@ -80,6 +84,7 @@ export default function AiUsageCard({ embedded = false }: { embedded?: boolean }
   const users = useMemo(() => statsList(f.values.users), [f.values.users]);
   const features = useMemo(() => statsList(f.values.features), [f.values.features]);
   const models = useMemo(() => statsList(f.values.models), [f.values.models]);
+  const providers = useMemo(() => statsList(f.values.providers), [f.values.providers]);
   const [stackBy, setStackBy] = useState<StackBy>('feature');
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'costUsd', dir: 'desc' });
   const [showAll, setShowAll] = useState(false);
@@ -87,31 +92,39 @@ export default function AiUsageCard({ embedded = false }: { embedded?: boolean }
   const tz = viewerTimeZone();
   const customError = f.rangeError;
   const range = f.range ? aiUsageRange(aiUsageDates(f.value.preset, f.range, f.today)) : null;
-  const filtered = users.length + features.length + models.length > 0;
+  const filtered = users.length + features.length + models.length + providers.length > 0;
 
   const { data, error, isLoading, mutate } = useSWR(
-    range ? ['ai-usage', range.from, range.to, tz, users.join(','), features.join(','), models.join(',')] : null,
-    () => api.getAiUsage({ from: range!.from, to: range!.to, tz, userId: users, feature: features, model: models }),
+    range
+      ? ['ai-usage', range.from, range.to, tz, users.join(','), features.join(','), models.join(','), providers.join(',')]
+      : null,
+    () =>
+      api.getAiUsage({
+        from: range!.from, to: range!.to, tz, userId: users, feature: features, model: models, provider: providers,
+      }),
     { keepPreviousData: true },
   );
 
   const userNames = useMemo(() => new Map((data?.options.users ?? []).map((u) => [u.id, u.name])), [data]);
   const seriesName = (key: string) =>
-    stackBy === 'feature' ? featureLabel(key) : stackBy === 'model' ? modelLabel(key) : userNames.get(key) ?? key;
+    stackBy === 'feature' ? featureLabel(key)
+      : stackBy === 'model' ? modelLabel(key)
+        : stackBy === 'provider' ? providerLabel(key)
+          : userNames.get(key) ?? key;
 
   // Top seven stack keys by cost in the period, the rest summed as "Other".
   const { points, keys } = useMemo(() => {
     if (!data) return { points: [], keys: [] as string[] };
     const field = SERIES_KEY[stackBy];
     const totals = new Map<string, number>();
-    for (const p of data.series) for (const [k, v] of Object.entries(p[field])) totals.set(k, (totals.get(k) ?? 0) + v);
+    for (const p of data.series) for (const [k, v] of Object.entries(p[field] ?? {})) totals.set(k, (totals.get(k) ?? 0) + v);
     const ranked = [...totals.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k]) => k);
     const top = ranked.slice(0, SERIES_LIGHT.length);
     const folded = ranked.length > top.length;
     const pts = data.series.map((p) => {
       const point: Record<string, number | string> = { label: bucketLabel(p.bucket), bucket: p.bucket };
       let other = 0;
-      for (const [k, v] of Object.entries(p[field])) {
+      for (const [k, v] of Object.entries(p[field] ?? {})) {
         if (top.includes(k)) point[k] = v;
         else other += v;
       }
@@ -163,6 +176,15 @@ export default function AiUsageCard({ embedded = false }: { embedded?: boolean }
               onChange={(v) => f.patch({ features: v.join(',') })}
               options={(data?.options.features ?? []).map((key) => ({ value: key, label: featureLabel(key) }))}
               placeholder="All features"
+            />
+          </FilterField>
+          <FilterField label="Providers" htmlFor="ai-usage-providers" width="w-44">
+            <MultiSelect
+              id="ai-usage-providers"
+              value={providers}
+              onChange={(v) => f.patch({ providers: v.join(',') })}
+              options={(data?.options.providers ?? []).map((p) => ({ value: p, label: providerLabel(p) }))}
+              placeholder="All providers"
             />
           </FilterField>
           <FilterField label="Models" htmlFor="ai-usage-models" width="w-56">
