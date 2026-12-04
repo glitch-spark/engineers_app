@@ -6,7 +6,7 @@ import { SWRConfig } from 'swr';
 import { ApiError } from '../../api/client';
 import ScraperControls from './ScraperControls';
 
-const api = vi.hoisted(() => ({ getScraperStatus: vi.fn(), startScrapeRun: vi.fn(), saveScraperSettings: vi.fn(), getScraperSettings: vi.fn(), importManualJobs: vi.fn(), cancelScrapeRun: vi.fn(), getScrapeRun: vi.fn() }));
+const api = vi.hoisted(() => ({ getScraperStatus: vi.fn(), startScrapeRun: vi.fn(), saveScraperSettings: vi.fn(), getScraperSettings: vi.fn(), cancelScrapeRun: vi.fn(), getScrapeRun: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const auth = vi.hoisted(() => ({ role: 'admin' }));
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
@@ -39,32 +39,20 @@ describe('ScraperControls', () => {
     expect(screen.queryByRole('button', { name: 'Edit schedule' })).toBeNull();
   });
 
-  const sheet = (sheetUrl: string) => ({ sheet: { sheetUrl, scrapedTab: 'E', manualRawTab: 'R', manualTab: 'F' }, serviceAccount: null });
+  const sheet = (sheetUrl: string) => ({ sheet: { sheetUrl, manualSheetUrl: 'https://m' }, serviceAccount: null });
 
-  it('staff does not see Sheet settings or Import; admin does', async () => {
+  it('staff does not see Sheet settings; admin does; nobody has the old Manual(Raw) import', async () => {
     api.getScraperStatus.mockResolvedValue(status());
     api.getScraperSettings.mockResolvedValue(sheet('https://s'));
     auth.role = 'staff';
     renderTab();
     await screen.findByText(/Daily at/);
     expect(screen.queryByRole('button', { name: 'Sheet settings' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Import from Manual/ })).toBeNull();
     cleanup();
     auth.role = 'admin';
     renderTab();
     expect(await screen.findByRole('button', { name: 'Sheet settings' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Import from Manual/ })).toBeTruthy();
-  });
-
-  it('import button toasts counts', async () => {
-    api.getScraperStatus.mockResolvedValue(status());
-    api.getScraperSettings.mockResolvedValue(sheet('https://s'));
-    api.importManualJobs.mockResolvedValue({ imported: 3, duplicate: 2, invalid: 1, detailsQueued: 3, tab: 'Raw' });
-    renderTab();
-    const btn = await screen.findByRole('button', { name: /Import from Manual\(Raw\)/ });
-    await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(btn);
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Imported 3, 2 already stored, 1 invalid; fetching details for 3'));
+    expect(screen.queryByRole('button', { name: /Import from Manual/ })).toBeNull();
   });
 
   it('active run: View run opens the detail, Cancel run confirms then cancels', async () => {

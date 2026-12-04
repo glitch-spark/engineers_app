@@ -20,6 +20,7 @@ const job = (over: Partial<ScrapedJob> = {}): ScrapedJob => ({
   sites: [{ site: 'linkedin', firstSeenAt: '2026-11-21T00:00:00Z' }],
   possibleDuplicate: false,
   manual: false,
+  addedBy: '',
   exportedAt: null,
   applied: false,
   details: null,
@@ -32,6 +33,12 @@ describe('JobsTable', () => {
     render(<JobsTable loading={false} jobs={[job({ title: '', manual: true, details: 'pending' })]} />);
     expect(screen.getByText('(details pending)').closest('a')).toBeTruthy();
     expect(screen.getByText('Fetching details')).toBeTruthy();
+  });
+
+  it('manual job shows the manual tag and who added it; scraped job shows neither', () => {
+    render(<JobsTable loading={false} jobs={[job({ id: 'm', manual: true, addedBy: 'Dana' }), job({ id: 's', title: 'Scraped Role' })]} />);
+    expect(screen.getAllByText('manual')).toHaveLength(1);
+    expect(screen.getByText('Added by Dana')).toBeTruthy();
   });
 
   it('failed job shows reason and Retry calls retryJobDetails', () => {

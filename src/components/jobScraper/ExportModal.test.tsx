@@ -12,7 +12,7 @@ beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
 
 const filters = parseJobScraperValues({ ...JOB_SCRAPER_URL_DEFAULTS, band: 'le1k' });
-const sheet = { sheetUrl: 'https://s', scrapedTab: 'Engineer', manualRawTab: 'Raw', manualTab: 'Filtered' };
+const sheet = { sheetUrl: 'https://s', manualSheetUrl: 'https://m' };
 const dry = (o = {}) => ({
   count: 12, added: 0, alreadyInSheet: 0, alreadyInTab: 0, remaining: 0, tab: '2026-12-01', tabExists: false,
   tabUrl: 'https://s', sheetTitle: 'Master', sheetUrl: 'https://s', serviceAccount: 'sa@x', ...o,
@@ -70,7 +70,7 @@ describe('ExportModal', () => {
     fireEvent.change(screen.getByLabelText('Master sheet'), { target: { value: ' https://new ' } });
     fireEvent.click(save);
     expect(await screen.findByRole('button', { name: 'Export 7 jobs' })).toBeTruthy();
-    expect(api.saveSheetSettings).toHaveBeenCalledWith({ ...sheet, sheetUrl: 'https://new' });
+    expect(api.saveSheetSettings).toHaveBeenCalledWith({ sheetUrl: 'https://new' });
     expect(onSheetSaved).toHaveBeenCalled();
     expect(api.exportScrapedJobs).toHaveBeenCalledWith(expect.objectContaining({ dryRun: true }));
   });

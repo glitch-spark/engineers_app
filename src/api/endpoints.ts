@@ -3843,6 +3843,8 @@ export type ScrapedJob = {
   sites: { site: string; firstSeenAt: string }[];
   possibleDuplicate: boolean;
   manual: boolean;
+  /** Who added a manual job (empty for scraped ones). */
+  addedBy: string;
   exportedAt: string | null;
   applied: boolean;
   details: 'pending' | 'fetching' | 'done' | 'failed' | 'closed' | null;
@@ -3943,19 +3945,20 @@ export type ScraperStatus = {
 };
 
 export const getScraperStatus = () => apiFetch<ScraperStatus>('/job-scraper/status');
-export type SheetSettings = { sheetUrl: string; scrapedTab: string; manualRawTab: string; manualTab: string };
+export type SheetSettings = { sheetUrl: string; manualSheetUrl: string };
 export type ScraperSettings = { schedule: ScrapeSchedule; sheet: SheetSettings; serviceAccount: string | null };
 export const getScraperSettings = () => apiFetch<ScraperSettings>('/job-scraper/settings');
 export const saveScraperSettings = (schedule: ScrapeSchedule) =>
   putJSON<ScraperSettings>('/job-scraper/settings', { schedule });
-export const saveSheetSettings = (sheet: SheetSettings) => putJSON<ScraperSettings>('/job-scraper/settings', { sheet });
+/** Only the fields sent change; an empty string clears a link. */
+export const saveSheetSettings = (sheet: Partial<SheetSettings>) => putJSON<ScraperSettings>('/job-scraper/settings', { sheet });
 
 /** `POST /job-scraper/export`: the jobs-list filters as JSON (lists are arrays), plus the target tab. */
 export type ExportBody = {
   site?: string; size?: string[]; role?: string[]; postedFrom?: string; postedTo?: string;
   exported?: 'yes' | 'no'; source?: 'scraped' | 'manual'; run?: string; dup?: string; q?: string; sort?: string;
   closed?: 'show'; nonswe?: 'show';
-  target: 'day' | 'scraped' | 'manual';
+  target: 'day' | 'scraped';
   /** `day` only; empty means the default date tab. */
   tab?: string;
   dryRun?: boolean;
@@ -3967,7 +3970,7 @@ export type ExportResult = {
   count: number; added: number; alreadyInSheet?: number; alreadyInTab?: number; remaining: number; tab: string; tabExists?: boolean; tabUrl?: string; sheetTitle: string | null; sheetUrl: string; serviceAccount: string | null;
 };
 export const exportScrapedJobs = (body: ExportBody) => postJSON<ExportResult>('/job-scraper/export', body);
-export type ManualImportResult = { imported: number; duplicate: number; invalid: number; detailsQueued: number; tab: string };
+export type ManualImportResult = { imported: number; duplicate: number; skipped: number; detailsQueued: number; remaining: number; tab: string; sheetUrl: string };
 export const importManualJobs = () => postJSON<ManualImportResult>('/job-scraper/manual-import', {});
 export const retryJobDetails = (id: string) => postJSON<{ id: string; details: string }>(`/job-scraper/jobs/${id}/retry-details`, {});
 /** `null` or an empty list runs every site. */

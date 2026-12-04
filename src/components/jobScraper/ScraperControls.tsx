@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import useSWR, { useSWRConfig } from 'swr';
+import useSWR from 'swr';
 import { useAuth } from '../../auth/useAuth';
-import { notify } from '../../lib/notify';
 import SheetSettingsModal from './SheetSettingsModal';
 import * as api from '../../api/endpoints';
 import LoadingSpinner from '../LoadingSpinner';
@@ -14,24 +13,8 @@ export default function ScraperControls({ sites }: { sites: string[] }) {
     refreshInterval: (d) => (d?.activeRun ? 5000 : 30000),
   });
   const isAdmin = useAuth().user?.role === 'admin';
-  const { mutate: mutateAll } = useSWRConfig();
   const { data: settings, mutate: refreshSettings } = useSWR('job-scraper-settings', api.getScraperSettings);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const noSheet = !settings?.sheet.sheetUrl;
-
-  async function importManual() {
-    setImporting(true);
-    try {
-      const r = await api.importManualJobs();
-      notify.success(`Imported ${r.imported}, ${r.duplicate} already stored, ${r.invalid} invalid; fetching details for ${r.detailsQueued}`);
-      void mutateAll((k) => Array.isArray(k) && k[0] === 'job-scraper-jobs');
-    } catch (e) {
-      notify.error(e);
-    } finally {
-      setImporting(false);
-    }
-  }
 
   if (!data) {
     return error
@@ -48,7 +31,6 @@ export default function ScraperControls({ sites }: { sites: string[] }) {
       </div>
       {isAdmin && (
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn" disabled={noSheet || importing} title={noSheet ? 'Save the sheet link first' : undefined} onClick={importManual}>Import from Manual(Raw)</button>
           <button type="button" className="btn" disabled={!settings} onClick={() => setSheetOpen(true)}>Sheet settings</button>
         </div>
       )}

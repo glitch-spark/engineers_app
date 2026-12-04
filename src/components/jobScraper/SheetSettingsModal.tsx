@@ -4,11 +4,11 @@ import { notify } from '../../lib/notify';
 import Modal from '../Modal';
 
 const FIELDS: { key: keyof api.SheetSettings; label: string }[] = [
-  { key: 'sheetUrl', label: 'Sheet link' },
-  { key: 'scrapedTab', label: 'Scraped tab' },
-  { key: 'manualRawTab', label: 'Manual(Raw) tab' },
-  { key: 'manualTab', label: 'Manual(Filtered) tab' },
+  { key: 'sheetUrl', label: 'Master sheet (backup)' },
+  { key: 'manualSheetUrl', label: 'Manual sheet (jobs people add)' },
 ];
+
+const isSheetUrl = (u: string) => u.trim().startsWith('https://docs.google.com/');
 
 export default function SheetSettingsModal({ sheet, serviceAccount, onClose, onSaved }: {
   sheet: api.SheetSettings; serviceAccount: string | null; onClose: () => void; onSaved: () => void;
@@ -19,7 +19,7 @@ export default function SheetSettingsModal({ sheet, serviceAccount, onClose, onS
   async function save() {
     setSaving(true);
     try {
-      await api.saveSheetSettings(form);
+      await api.saveSheetSettings({ sheetUrl: form.sheetUrl.trim(), manualSheetUrl: form.manualSheetUrl.trim() });
       notify.success('Sheet settings saved');
       onSaved();
     } catch (e) {
@@ -33,12 +33,18 @@ export default function SheetSettingsModal({ sheet, serviceAccount, onClose, onS
     <Modal open onClose={onClose} title="Sheet settings" size="sm">
       <div className="space-y-4">
         {FIELDS.map((f) => (
-          <label key={f.key} className="block text-sm font-medium">
-            {f.label}
-            <input className="input mt-1 w-full" value={form[f.key]} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
-          </label>
+          <div key={f.key} className="space-y-1">
+            <label className="block text-sm font-medium">
+              {f.label}
+              <input className="input mt-1 w-full" value={form[f.key]} placeholder="https://docs.google.com/spreadsheets/d/…" onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
+            </label>
+            <p className="text-xs text-muted">
+              {serviceAccount && <>Share with <code>{serviceAccount}</code> as Editor. </>}
+              {isSheetUrl(form[f.key]) && <a href={form[f.key].trim()} target="_blank" rel="noopener noreferrer" className="link">Open</a>}
+            </p>
+          </div>
         ))}
-        {serviceAccount && <p className="text-sm text-muted">Share the sheet with {serviceAccount} as Editor.</p>}
+        <p className="text-xs text-muted">Manual sheet header: <code>Link | Company | Source | Added by | Status</code></p>
         <div className="flex justify-end gap-2">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button type="button" className="btn btn-primary" disabled={saving} onClick={save}>Save</button>
