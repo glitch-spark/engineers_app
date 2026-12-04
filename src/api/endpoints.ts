@@ -3958,3 +3958,44 @@ export const cancelScrapeRun = (id: string) => postJSON<ScrapeRun>(`/job-scraper
 export const listScrapeRuns = (page: number, limit: number) =>
   apiFetch<{ runs: ScrapeRunRow[]; pagination: Pagination }>(`/job-scraper/runs${qs({ page, limit })}`);
 export const getScrapeRun = (id: string) => apiFetch<ScrapeRun>(`/job-scraper/runs/${encodeURIComponent(id)}`);
+
+/** One team-local day (`YYYY-MM-DD`) of scraped jobs. `scrape` is null when no run started that day. */
+export type ScrapeDay = {
+  day: string;
+  scrape: { status: string; sitesDone: number; sitesTotal: number; limits: string[]; startedAt: string | null; finishedAt: string | null } | null;
+  newJobs: number;
+  approved: number;
+  skipped: number;
+  toReview: number;
+  applied: { people: number; jobs: number };
+  ai: { readings: number; costUsd: number };
+};
+export type ReviewStatus = 'new' | 'approved' | 'skipped';
+/** Facts summary worked out once per job. `locations`: ISO codes ("US") and lowercase regions ("worldwide"). */
+export type JobFacts = {
+  workMode: 'remote' | 'hybrid' | 'onsite' | 'unknown' | null;
+  locations: string[];
+  workAuth: 'citizens_only' | 'no_sponsorship' | 'restricted' | 'unknown';
+  clearance: 'required' | 'preferred' | 'none' | 'unknown';
+  seniority: string | null;
+  minYears: number | null;
+  source: 'rules' | 'ai';
+};
+export type DayJob = ScrapedJob & {
+  review: ReviewStatus | null;
+  /** A name, or "duplicate of YYYY-MM-DD" for a review inherited from an earlier duplicate. */
+  reviewBy: string | null;
+  reviewAt: string | null;
+  facts: JobFacts | null;
+};
+/** `GET /job-scraper/days/{day}/jobs` query: every value a string, so the same object (minus paging) is a review `filters`. */
+export type DayJobsParams = Record<string, string>;
+export type ReviewBody = { status: ReviewStatus; ids: string[] } | { status: ReviewStatus; filters: Record<string, string> };
+
+export const listScrapeDays = (limit = 30) => apiFetch<ScrapeDay[]>(`/job-scraper/days${qs({ limit })}`);
+export const getScrapeDay = (day: string) =>
+  apiFetch<ScrapeDay[]>(`/job-scraper/days${qs({ day, limit: 1 })}`).then((rows) => rows[0] ?? null);
+export const listDayJobs = (day: string, params: DayJobsParams) =>
+  apiFetch<{ jobs: DayJob[]; pagination: Pagination }>(`/job-scraper/days/${encodeURIComponent(day)}/jobs${qs(params)}`);
+export const reviewDayJobs = (day: string, body: ReviewBody) =>
+  postJSON<{ updated: number }>(`/job-scraper/days/${encodeURIComponent(day)}/review`, body);

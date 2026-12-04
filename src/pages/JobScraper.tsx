@@ -6,15 +6,17 @@ import Tabs from '../components/Tabs';
 import RunsTab from '../components/jobScraper/RunsTab';
 import JobsTab from '../components/jobScraper/JobsTab';
 import SitesTab from '../components/jobScraper/SitesTab';
+import DaysList from '../components/jobScraper/DaysList';
 
-const TABS = [{ key: 'runs', label: 'Runs' }, { key: 'jobs', label: 'Jobs' }, { key: 'sites', label: 'Sites' }];
+// Runs and Jobs stay until All jobs replaces them.
+const TABS = [{ key: 'days', label: 'Days' }, { key: 'runs', label: 'Runs' }, { key: 'jobs', label: 'Jobs' }, { key: 'sites', label: 'Sites' }];
 const DAYS = [7, 14, 30];
 
 // `tab` and `days` live in the URL next to the Jobs filters; useUrlFilters ignores keys it doesn't own.
 export default function JobScraper() {
   const [params, setParams] = useSearchParams();
   const t = params.get('tab');
-  const tab = t === 'sites' || t === 'jobs' ? t : 'runs';
+  const tab = t === 'sites' || t === 'jobs' || t === 'runs' ? t : 'days';
   const daysParam = Number(params.get('days'));
   const days = DAYS.includes(daysParam) ? daysParam : 7;
 
@@ -31,7 +33,9 @@ export default function JobScraper() {
       <PageHeader title="Job scraper" />
       <p className="-mt-4 mb-6 text-sm text-muted">Jobs scraped from the job sites, stored in Engineer.</p>
       <Tabs tabs={TABS} value={tab} onChange={(t) => update((p) => p.set('tab', t))} ariaLabel="Job scraper sections">
-        {tab === 'runs' ? (
+        {tab === 'days' ? (
+          <DaysList />
+        ) : tab === 'runs' ? (
           <RunsTab sites={data?.sites.map((s) => s.site) ?? []} />
         ) : tab === 'jobs' ? (
           <JobsTab sites={data?.sites.map((s) => s.site) ?? []} />
