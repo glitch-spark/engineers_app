@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { useAuth } from '../../auth/useAuth';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -11,8 +12,10 @@ import Pagination from '../Pagination';
 import Tabs from '../Tabs';
 import DayFilters from './DayFilters';
 import { PILL_OK, PILL_PLAIN, PILL_WARN } from './DaysList';
+import ExportModal from './ExportModal';
 import FactTags from './FactTags';
 import { JobsTable, type ExtraColumn } from './JobsTable';
+import RunDetail from './RunDetail';
 import { isActive } from './RunsTable';
 
 const n = (x: number) => x.toLocaleString('en-US');
@@ -28,8 +31,10 @@ function duration(from: string | null, to: string | null) {
   return h ? `${h} h ${mins % 60} m` : `${mins} m`;
 }
 
-function DayHeader({ info }: { info: api.ScrapeDay }) {
+function DayHeader({ info, onExport, onChanged }: { info: api.ScrapeDay; onExport: () => void; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
+  const [panel, setPanel] = useState(false);
+  const [picked, setPicked] = useState('');
   const s = info.scrape;
   const running = !!s && isActive(s);
   const parts = s ? [running ? `${s.sitesDone}/${s.sitesTotal} sites` : `${s.sitesTotal} sites`, duration(s.startedAt, s.finishedAt)] : [];
@@ -43,9 +48,21 @@ function DayHeader({ info }: { info: api.ScrapeDay }) {
             {s.limits.length} {s.limits.length === 1 ? 'limit' : 'limits'} ▾
           </button>
         )}
+        {!!s?.runIds.length && (
+          <>
+            {s.runIds.length > 1 && (
+              <select aria-label="Run" className="input" value={s.runIds.includes(picked) ? picked : s.runIds[0]} onChange={(e) => setPicked(e.target.value)}>
+                {s.runIds.map((id, i) => <option key={id} value={id}>{i === 0 ? 'Latest run' : `Run ${s.runIds.length - i}`}</option>)}
+              </select>
+            )}
+            <button type="button" className="btn" onClick={() => setPanel(true)}>Run details ▾</button>
+          </>
+        )}
         <span className="flex-1" />
+        <button type="button" className="btn" onClick={onExport}>Export filtered…</button>
         <span className="text-muted">Sheet tab: auto-updated</span>
       </div>
+      {panel && s && <RunDetail runId={s.runIds.includes(picked) ? picked : s.runIds[0]} onClose={() => setPanel(false)} onChanged={onChanged} />}
       {open && s && <ul className="list-disc pl-5 text-xs text-muted">{s.limits.map((l) => <li key={l}>{l}</li>)}</ul>}
     </div>
   );
@@ -74,6 +91,10 @@ export default function DayPage() {
   if (sel.key !== dataKey) setSel({ key: dataKey, ids: new Set() });
   const selected = sel.key === dataKey ? sel.ids : new Set<string>();
   const [busy, setBusy] = useState(false);
+  const isAdmin = useAuth().user?.role === 'admin';
+  const { data: settings, mutate: refreshSettings } = useSWR('job-scraper-settings', api.getScraperSettings);
+  const [exporting, setExporting] = useState(false);
+  const dayScope = useMemo(() => ({ day, filters: dayReviewFilters(params) }), [day, params]);
   const [confirmAll, setConfirmAll] = useState<api.ReviewStatus | null>(null);
   const jobs = data?.jobs ?? [];
   const total = loaded ? data.pagination.total : 0;
@@ -129,7 +150,7 @@ export default function DayPage() {
   return (
     <div className="space-y-4">
       <PageHeader title={day} backTo="/job-scraper" />
-      {info && <DayHeader info={info} />}
+      {info && <DayHeader info={info} onExport={() => setExporting(true)} onChanged={() => void mutate(['job-scraper-day', day])} />}
       {infoError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load this day: {errText(infoError)}</p>}
       <Tabs tabs={tabs} value={tab} onChange={(review) => patch({ review })} ariaLabel="Review status">
         <div className="space-y-4">
@@ -153,6 +174,11 @@ export default function DayPage() {
             onPageSize={(limit) => patch({ limit: String(limit) })} label="Day jobs pagination" />
         </div>
       </Tabs>
+      {exporting && settings && (
+        <ExportModal dayScope={dayScope} sheet={settings.sheet} isAdmin={isAdmin} onSheetSaved={() => refreshSettings()}
+          onClose={() => { setExporting(false); void refreshSettings(); }}
+          onExported={() => { void refreshSettings(); void mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-day-jobs' && k[1] === day); }} />
+      )}
       <ConfirmDialog
         open={confirmAll !== null}
         title={confirmAll === 'approved' ? 'Approve every matching job?' : 'Skip every matching job?'}

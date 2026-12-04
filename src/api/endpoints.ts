@@ -3944,6 +3944,9 @@ export type ExportBody = {
   /** `day` only; empty means the default date tab. */
   tab?: string;
   dryRun?: boolean;
+  /** Day page: export that day's jobs matching `filters` (the day-jobs query params, all strings). */
+  day?: string;
+  filters?: Record<string, string>;
 };
 export type ExportResult = {
   count: number; added: number; alreadyInSheet?: number; alreadyInTab?: number; remaining: number; tab: string; tabExists?: boolean; tabUrl?: string; sheetTitle: string | null; sheetUrl: string; serviceAccount: string | null;
@@ -3962,7 +3965,7 @@ export const getScrapeRun = (id: string) => apiFetch<ScrapeRun>(`/job-scraper/ru
 /** One team-local day (`YYYY-MM-DD`) of scraped jobs. `scrape` is null when no run started that day. */
 export type ScrapeDay = {
   day: string;
-  scrape: { status: string; sitesDone: number; sitesTotal: number; limits: string[]; startedAt: string | null; finishedAt: string | null } | null;
+  scrape: { status: string; sitesDone: number; sitesTotal: number; limits: string[]; runIds: string[]; startedAt: string | null; finishedAt: string | null } | null;
   newJobs: number;
   approved: number;
   skipped: number;

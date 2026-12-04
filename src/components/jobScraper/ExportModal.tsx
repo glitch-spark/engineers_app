@@ -4,10 +4,13 @@ import { jobScraperExportBody, type JobScraperFilters } from '../../lib/jobScrap
 import { messageOf } from '../../lib/notify';
 import Modal from '../Modal';
 
+/** Day page scope: the day and its current filters (strings, no paging). */
+export type DayScope = { day: string; filters: Record<string, string> };
+
 const TAB_DEBOUNCE_MS = 400;
 
-export default function ExportModal({ filters, sheet, isAdmin, onClose, onExported, onSheetSaved }: {
-  filters: JobScraperFilters; sheet: api.SheetSettings; isAdmin: boolean; onClose: () => void; onExported: () => void;
+export default function ExportModal({ filters, dayScope, sheet, isAdmin, onClose, onExported, onSheetSaved }: {
+  filters?: JobScraperFilters; dayScope?: DayScope; sheet: api.SheetSettings; isAdmin: boolean; onClose: () => void; onExported: () => void;
   onSheetSaved?: () => void;
 }) {
   const [url, setUrl] = useState(sheet.sheetUrl);
@@ -20,6 +23,10 @@ export default function ExportModal({ filters, sheet, isAdmin, onClose, onExport
   const [defaultTab, setDefaultTab] = useState(''); // the server's default tab, kept while a re-check is pending
   const [recheck, setRecheck] = useState(0); // bumped by "Check again" to re-run the dry run
   const inFlight = useRef(false);
+  const scopeKey = JSON.stringify(dayScope ?? null);
+  const body = (dryRun: boolean, t?: string): api.ExportBody => dayScope
+    ? { target: 'day', day: dayScope.day, filters: dayScope.filters, ...(dryRun && { dryRun }), ...(t && { tab: t }) }
+    : jobScraperExportBody(filters!, 'day', dryRun, t);
   // An admin's changed (or first) link is checked via a save + dry run before any export.
   const needsSave = isAdmin && (!savedUrl || url.trim() !== savedUrl);
 
@@ -28,7 +35,7 @@ export default function ExportModal({ filters, sheet, isAdmin, onClose, onExport
     let live = true;
     setPreview(null);
     setError('');
-    const run = () => api.exportScrapedJobs(jobScraperExportBody(filters, 'day', true, tab ?? undefined))
+    const run = () => api.exportScrapedJobs(body(true, tab ?? undefined))
       .then((r) => { if (live) { setPreview(r); if (tab === null || !tab) setDefaultTab(r.tab); } })
       .catch((e) => { if (live) setError(messageOf(e, 'Could not count jobs')); });
     if (tab === null) {
@@ -37,7 +44,7 @@ export default function ExportModal({ filters, sheet, isAdmin, onClose, onExport
     }
     const t = setTimeout(run, TAB_DEBOUNCE_MS);
     return () => { live = false; clearTimeout(t); };
-  }, [filters, tab, savedUrl, recheck]);
+  }, [filters, scopeKey, tab, savedUrl, recheck]);
 
   async function saveLink() {
     if (inFlight.current) return;
@@ -63,7 +70,7 @@ export default function ExportModal({ filters, sheet, isAdmin, onClose, onExport
     setBusy(true);
     setError('');
     try {
-      const r = await api.exportScrapedJobs(jobScraperExportBody(filters, 'day', false, (tab ?? preview?.tab) || undefined));
+      const r = await api.exportScrapedJobs(body(false, (tab ?? preview?.tab) || undefined));
       setDone(r);
       onExported();
     } catch (e) {

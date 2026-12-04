@@ -5,14 +5,15 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import DayPage from './DayPage';
 
-const api = vi.hoisted(() => ({ getScrapeDay: vi.fn(), listDayJobs: vi.fn(), reviewDayJobs: vi.fn(), getScraperSummary: vi.fn() }));
+const api = vi.hoisted(() => ({ getScrapeDay: vi.fn(), listDayJobs: vi.fn(), reviewDayJobs: vi.fn(), getScraperSummary: vi.fn(), getScraperSettings: vi.fn(), exportScrapedJobs: vi.fn(), getScrapeRun: vi.fn() }));
+vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('../../lib/notify', async (orig) => ({ ...(await orig<object>()), notify }));
 
 const DAY = {
   day: '2026-12-02', newJobs: 1338, approved: 412, skipped: 866, toReview: 60,
-  scrape: { status: 'done', sitesDone: 24, sitesTotal: 24, limits: ['dice: page cap', 'indeed: 1000 cap'], startedAt: '2026-12-02T04:00:00', finishedAt: '2026-12-02T08:12:00' },
+  scrape: { status: 'done', sitesDone: 24, sitesTotal: 24, limits: ['dice: page cap', 'indeed: 1000 cap'], runIds: ['r2'], startedAt: '2026-12-02T04:00:00', finishedAt: '2026-12-02T08:12:00' },
   applied: { people: 3, jobs: 188 }, ai: { readings: 171, costUsd: 0.42 },
 };
 const job = (id: string, title: string, extra: object = {}) => ({
@@ -32,6 +33,9 @@ beforeEach(() => {
   api.getScrapeDay.mockResolvedValue(DAY);
   api.listDayJobs.mockResolvedValue(PAGE);
   api.reviewDayJobs.mockResolvedValue({ updated: 1 });
+  api.getScraperSettings.mockResolvedValue({ sheet: { sheetUrl: 'https://s', scrapedTab: 'E', manualRawTab: 'R', manualTab: 'F' }, serviceAccount: null });
+  api.exportScrapedJobs.mockResolvedValue({ count: 3, added: 0, remaining: 0, tab: '2026-12-02', sheetTitle: 'M', sheetUrl: 'https://s', serviceAccount: null });
+  api.getScrapeRun.mockResolvedValue({ id: 'r2', trigger: 'manual', requestedBy: null, sites: ['a'], status: 'done', scheduledFor: null, claimedAt: null, startedAt: '2026-12-02T04:00:00', finishedAt: null, lastProgressAt: null, cancelRequested: false, createdAt: '2026-12-02T04:00:00', perSite: [], ageDays: null });
   api.getScraperSummary.mockResolvedValue({ days: 7, since: '', sites: [{ site: 'himalayas' }], totals: {} });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -212,5 +216,29 @@ describe('DayPage', () => {
     expect(p.run).toBeUndefined();
     expect(screen.queryByRole('button', { name: /all .* matching/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
+  });
+
+  it('Export filtered posts the day and the current filters as strings', async () => {
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: /Export filtered/ }));
+    await waitFor(() => expect(api.exportScrapedJobs).toHaveBeenCalled());
+    const body = api.exportScrapedJobs.mock.calls.at(-1)![0];
+    expect(body).toMatchObject({ target: 'day', day: '2026-12-02', dryRun: true });
+    expect(body.filters).toMatchObject({ review: 'new', hideClearance: 'true' });
+    expect(body.filters.page).toBeUndefined();
+    expect(Object.values(body.filters).every((v) => typeof v === 'string')).toBe(true);
+  });
+
+  it('run details open for the newest run; a picker switches runs', async () => {
+    api.getScrapeDay.mockResolvedValue({ ...DAY, scrape: { ...DAY.scrape, runIds: ['r2', 'r1'] } });
+    renderAt();
+    expect(screen.queryByText('Run detail')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: /Run details/ }));
+    await waitFor(() => expect(api.getScrapeRun).toHaveBeenCalledWith('r2'));
+    expect(await screen.findByText('Run detail')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Close/ }));
+    fireEvent.change(screen.getByLabelText('Run'), { target: { value: 'r1' } });
+    fireEvent.click(screen.getByRole('button', { name: /Run details/ }));
+    await waitFor(() => expect(api.getScrapeRun).toHaveBeenCalledWith('r1'));
   });
 });
