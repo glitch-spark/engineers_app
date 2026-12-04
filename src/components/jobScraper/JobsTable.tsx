@@ -57,7 +57,7 @@ export function JobsTable<J extends ScrapedJob>({ jobs, loading, error, onRetry,
                   <a href={safeHref(j.url)} target="_blank" rel="noopener noreferrer" className="link">{j.title || (j.details === 'pending' ? '(details pending)' : '(no title)')}</a>
                 </td>
                 <td className="px-3 py-2">{j.company}</td>
-                <td className="px-3 py-2">
+                <td className="px-3 py-2 whitespace-nowrap">
                   <span className={BADGE} title={j.companySize ?? undefined}>{SIZE_BAND_LABEL[j.sizeBand]}</span>
                 </td>
                 <td className="px-3 py-2">{ROLE_LABEL[j.role]}</td>

@@ -101,7 +101,7 @@ describe('DayPage', () => {
     await screen.findByText('Senior Backend Engineer');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Hide clearance required' }));
     await waitFor(() => expect(lastParams().hideClearance).toBe('false'));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Hide citizens / GC only' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Hide US-citizens-only' }));
     await waitFor(() => expect(lastParams().hideCitizensOnly).toBe('true'));
   });
 

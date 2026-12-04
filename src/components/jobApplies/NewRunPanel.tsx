@@ -125,7 +125,7 @@ export default function NewRunPanel() {
 
   // Check the sheet as soon as there is one: a pasted link (debounced) or a picked file.
   const trimmedUrl = sheetUrl.trim();
-  const source: api.JobApplySource | null =
+  const source: api.JobSheetSource | null =
     sourceKind === 'gsheet' ? (GSHEET_RE.test(trimmedUrl) ? { sheetUrl: trimmedUrl } : null) : file ? { file } : null;
   const sourceKey = sourceKind === 'gsheet' ? trimmedUrl : file ? `${file.name}:${file.size}:${file.lastModified}` : '';
   const sourceRef = useRef(source);

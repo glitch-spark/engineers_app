@@ -51,6 +51,7 @@ describe('JobsTable', () => {
   it('renders size band and badges', () => {
     render(<JobsTable loading={false} jobs={[job({ applied: true, possibleDuplicate: true })]} />);
     expect(screen.getByText('≤1k')).toBeTruthy();
+    expect(screen.getByText('≤1k').closest('td')?.className).toContain('whitespace-nowrap'); // "≤1k" never wraps
     expect(screen.getByText('Applied')).toBeTruthy();
     expect(screen.getByText('Possible duplicate')).toBeTruthy();
   });

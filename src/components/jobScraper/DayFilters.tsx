@@ -61,7 +61,7 @@ export default function DayFilters({ values, patch, sites }: {
       </label>
       <label className="flex items-center gap-2 self-end pb-2 text-sm">
         <input type="checkbox" checked={values.citizens === 'hide'} onChange={(e) => patch({ citizens: e.target.checked ? 'hide' : 'show' })} />
-        Hide citizens / GC only
+        Hide US-citizens-only
       </label>
       <label className="flex items-center gap-2 self-end pb-2 text-sm" title="Non-engineering jobs are hidden unless the Role filter picks them">
         <input type="checkbox" checked={values.nonswe === 'show'} disabled={!!values.role} onChange={(e) => patch({ nonswe: e.target.checked ? 'show' : 'hide' })} />

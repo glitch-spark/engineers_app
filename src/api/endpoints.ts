@@ -2792,7 +2792,9 @@ export interface JobApplyInfoPatch {
 }
 
 /** The job sheet: an uploaded .xlsx/.csv, or a Google Sheets link shared as "Anyone with the link". */
-export type JobApplySource = { file: File } | { sheetUrl: string } | { day: string };
+/** A sheet to read (preview or run); /sheet-preview takes only these. */
+export type JobSheetSource = { file: File } | { sheetUrl: string };
+export type JobApplySource = JobSheetSource | { day: string };
 
 /** What a run started from a scraper day took from it (`alreadyApplied`: left out, newest first, at most 200). */
 export interface JobApplyFromDay {
@@ -3114,10 +3116,9 @@ export interface JobSheetPreview {
 }
 
 /** Read a job sheet (link or file) without starting a run: job counts, or a 400 explaining the problem. */
-export const previewJobSheet = (source: JobApplySource) => {
+export const previewJobSheet = (source: JobSheetSource) => {
   const form = new FormData();
   if ('file' in source) form.append('file', source.file);
-  else if ('day' in source) form.append('day', source.day);
   else form.append('sheetUrl', source.sheetUrl);
   return apiFetch<JobSheetPreview>('/job-applies/sheet-preview', { method: 'POST', body: form, timeoutMs: 60_000 });
 };
