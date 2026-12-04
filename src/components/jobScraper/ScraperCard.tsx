@@ -6,7 +6,6 @@ import { parseUtc } from '../../lib/jobScraperFilters';
 import ConfirmDialog from '../ConfirmDialog';
 import MultiSelect from '../MultiSelect';
 import RunDetail from './RunDetail';
-import { isActive } from './runStatus';
 
 export default function ScraperCard({ status, sites, onChanged }: { status: api.ScraperStatus; sites: string[]; onChanged: () => void }) {
   const [picked, setPicked] = useState<string[]>([]);
@@ -14,10 +13,11 @@ export default function ScraperCard({ status, sites, onChanged }: { status: api.
   const [view, setView] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [confirmAll, setConfirmAll] = useState(false);
-  const { data: days } = useSWR('job-scraper-days', () => api.listScrapeDays(30));
+  const { data: days, mutate } = useSWR('job-scraper-days', () => api.listScrapeDays(30));
   const tz = status.schedule.timezone;
   const today = days?.find((d) => d.day === new Date().toLocaleDateString('en-CA', { timeZone: tz }));
-  const done = today?.scrape?.finishedAt && !isActive(today.scrape) ? today : null;
+  const doneAt = today?.scrape?.allSitesDone?.finishedAt;
+  const done = doneAt ? today : null;
   const active = !!status.activeRun;
   const reason = active ? 'A run is in progress' : '';
 
@@ -63,7 +63,7 @@ export default function ScraperCard({ status, sites, onChanged }: { status: api.
       </div>
       <div className="text-sm text-muted">Size fill: {status.sizeFillRunning ? 'running' : 'idle'}</div>
       <div className="flex flex-wrap items-end gap-2">
-        <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => setConfirmAll(true)}>Run now: all sites</button>
+        <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => { void mutate(); setConfirmAll(true); }}>Run now: all sites</button>
       </div>
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-[16rem] flex-1">
@@ -87,7 +87,7 @@ export default function ScraperCard({ status, sites, onChanged }: { status: api.
         title={done ? 'Re-run all sites?' : 'Run all sites?'}
         tone="default"
         body={<p>{done
-          ? `Today's scrape already finished at ${parseUtc(done.scrape!.finishedAt!).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: tz })} (${done.newJobs} new jobs). Re-run all sites? It takes about 3–4 hours and only adds jobs posted since.`
+          ? `Today's scrape already finished at ${parseUtc(doneAt!).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: tz })} (${done.newJobs} new jobs). Re-run all sites? It takes about 3–4 hours and only adds jobs posted since.`
           : 'Run all sites now? It takes about 3–4 hours.'}</p>}
         confirmLabel={done ? 'Re-run all sites' : 'Run all sites'}
         onConfirm={() => { setConfirmAll(false); void run(null); }}

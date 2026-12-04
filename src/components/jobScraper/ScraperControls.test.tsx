@@ -177,9 +177,30 @@ describe('ScraperControls', () => {
     await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(null));
   });
 
+  it.each([
+    ['failed day', { status: 'failed', finishedAt: '2026-12-02T14:30:00', runIds: [], allSitesDone: null }],
+    ['picked-site run only', { status: 'done', finishedAt: '2026-12-02T14:30:00', runIds: [], allSitesDone: null }],
+  ])('run all: plain text for a %s', async (_n, scrape) => {
+    api.getScraperStatus.mockResolvedValue(status());
+    api.listScrapeDays.mockResolvedValue(todayRow(scrape, 5));
+    renderTab();
+    await waitFor(() => expect(api.listScrapeDays).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    fireEvent.click(await screen.findByRole('button', { name: 'Run now: all sites' }));
+    expect(await screen.findByText('Run all sites now? It takes about 3–4 hours.')).toBeTruthy();
+  });
+
+  it('run all: opening the dialog refreshes the days', async () => {
+    api.getScraperStatus.mockResolvedValue(status());
+    renderTab();
+    await waitFor(() => expect(api.listScrapeDays).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Run now: all sites' }));
+    await waitFor(() => expect(api.listScrapeDays).toHaveBeenCalledTimes(2));
+  });
+
   it('run all: re-run text when today already finished', async () => {
     api.getScraperStatus.mockResolvedValue(status());
-    api.listScrapeDays.mockResolvedValue(todayRow({ status: 'done', finishedAt: '2026-12-02T14:30:00', runIds: [] }, 12));
+    api.listScrapeDays.mockResolvedValue(todayRow({ status: 'done', finishedAt: '2026-12-02T14:30:00', runIds: [], allSitesDone: { finishedAt: '2026-12-02T14:30:00', newJobs: 12 } }, 12));
     api.startScrapeRun.mockResolvedValue({});
     renderTab();
     await waitFor(() => expect(api.listScrapeDays).toHaveBeenCalled());

@@ -3982,7 +3982,9 @@ export const getScrapeRun = (id: string) => apiFetch<ScrapeRun>(`/job-scraper/ru
 /** One team-local day (`YYYY-MM-DD`) of scraped jobs. `scrape` is null when no run started that day. */
 export type ScrapeDay = {
   day: string;
-  scrape: { status: string; sitesDone: number; sitesTotal: number; limits: string[]; runIds: string[]; startedAt: string | null; finishedAt: string | null } | null;
+  scrape: { status: string; sitesDone: number; sitesTotal: number; limits: string[]; runIds: string[]; startedAt: string | null; finishedAt: string | null;
+    /** Latest all-sites run of the day that finished "done"; null when none. */
+    allSitesDone?: { finishedAt: string | null; newJobs?: number } | null } | null;
   newJobs: number;
   approved: number;
   skipped: number;
