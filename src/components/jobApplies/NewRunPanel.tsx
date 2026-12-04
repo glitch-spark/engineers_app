@@ -94,7 +94,7 @@ function Step({ n, title, hint, children }: { n: number; title: string; hint?: s
  */
 export default function NewRunPanel() {
   const navigate = useNavigate();
-  const ids = { sheet: useId(), file: useId(), day: useId(), age: useId(), score: useId() };
+  const ids = { sheet: useId(), file: useId(), day: useId(), age: useId(), score: useId(), applied: useId() };
   const [params] = useSearchParams();
   const dayParam = params.get('day');
 
@@ -107,6 +107,7 @@ export default function NewRunPanel() {
   const [started, setStarted] = useState<{ runId: string; total: number; fromDay: api.JobApplyFromDay } | null>(null);
   const [showApplied, setShowApplied] = useState(false);
 
+  const clearResult = () => { setStarted(null); setError(''); setShowApplied(false); };
   const { data: days } = useSWR('job-scraper-days', () => api.listScrapeDays(30));
   const { data: accounts } = useSWR('job-applies-profiles', () => api.listAccounts({ limit: 200 }));
   const profiles = (accounts?.accounts ?? []).map((a) => toProfile(a)).filter(usable);
@@ -130,6 +131,7 @@ export default function NewRunPanel() {
   const sourceRef = useRef(source);
   sourceRef.current = source;
   useEffect(() => {
+    if (from !== 'sheet') return;
     const current = sourceRef.current;
     if (!current) {
       setPreview(
@@ -157,27 +159,36 @@ export default function NewRunPanel() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [sourceKey, sourceKind, trimmedUrl]);
+  }, [from, sourceKey, sourceKind, trimmedUrl]);
 
   const sheetBlocker =
     preview.state === 'checking' ? 'Reading the sheet…' : preview.state !== 'ok' ? 'Add a job sheet to start' : null;
-  const dayBlocker = !day || approved === null ? 'Pick a day to start' : approved === 0 ? 'That day has no approved jobs' : !chosen.length ? 'Pick at least one profile' : null;
+  const dayBlocker = !day || approved === null ? 'Pick a day to start' : approved === 0 ? 'That day has no approved jobs' : null;
   const blocker = from === 'day' ? dayBlocker : sheetBlocker;
 
   const startFromDay = async () => {
-    const res = await api.createJobApplyRun({ day }, { maxAgeDays: maxAge, threshold, selection: selectionFor(chosen, NO_UNCHECKED) });
+    // No profiles: the run waits at 'screened' for them per location group, like a sheet run.
+    const res = await api.createJobApplyRun(
+      { day },
+      { maxAgeDays: maxAge, threshold, ...(chosen.length ? { selection: selectionFor(chosen, NO_UNCHECKED) } : {}) },
+    );
     savePrefs({ profiles: chosen.map((p) => p._id), threshold, maxAgeDays: maxAge });
-    notify.success(`Started from ${day}: ${res.total} jobs`);
-    if (res.fromDay) setStarted({ runId: res.runId, total: res.total, fromDay: res.fromDay });
-    else navigate(`/job-applies/${res.runId}`);
+    const f = res.fromDay;
+    if (f && f.alreadyAppliedCount > 0) {
+      setStarted({ runId: res.runId, total: res.total, fromDay: f });
+      return;
+    }
+    notify.success(f ? `Started ${day} · ${f.withText} with descriptions — no page fetch` : `Started from ${day}: ${res.total} jobs`);
+    navigate(`/job-applies/${res.runId}`);
   };
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const current = sourceRef.current;
-    if (blocker || (from === 'sheet' && !current)) return;
+    if (blocker || submitting || started || (from === 'sheet' && !current)) return;
     setSubmitting(true);
     setError('');
+    setStarted(null);
     try {
       if (from === 'day') {
         await startFromDay();
@@ -204,7 +215,7 @@ export default function NewRunPanel() {
           <Segmented
             label="Jobs from"
             value={from}
-            onChange={setFrom}
+            onChange={(v) => { setFrom(v); clearResult(); }}
             options={[
               { value: 'day', label: 'A scraper day' },
               { value: 'sheet', label: 'A Google Sheet' },
@@ -216,7 +227,7 @@ export default function NewRunPanel() {
           <Step n={2} title="Day and profiles" hint="Approved jobs on the day; already-read jobs need no fetch or AI.">
             <div className="flex flex-wrap items-center gap-3">
               <label htmlFor={ids.day} className="sr-only">Scraper day</label>
-              <select id={ids.day} className="input w-auto" value={day} onChange={(e) => setPickedDay(e.target.value)}>
+              <select id={ids.day} className="input w-auto" value={day} onChange={(e) => { setPickedDay(e.target.value); clearResult(); }}>
                 {!day && <option value="">No days with approved jobs</option>}
                 {day && !dayOptions.includes(day) && <option value={day}>{day}</option>}
                 {dayOptions.map((d) => <option key={d} value={d}>{d}</option>)}
@@ -362,11 +373,11 @@ export default function NewRunPanel() {
             </p>
             {started.fromDay.alreadyAppliedCount > 0 && (
               <div>
-                <button type="button" className="font-medium underline" aria-expanded={showApplied} onClick={() => setShowApplied((v) => !v)}>
-                  {started.fromDay.alreadyAppliedCount} already applied — left out ▾
+                <button type="button" className="font-medium underline" aria-expanded={showApplied} aria-controls={ids.applied} onClick={() => setShowApplied((v) => !v)}>
+                  {started.fromDay.alreadyAppliedCount} already applied — left out <span aria-hidden>▾</span>
                 </button>
                 {showApplied && (
-                  <ul className="mt-1 list-disc pl-5">
+                  <ul id={ids.applied} className="mt-1 list-disc pl-5">
                     {started.fromDay.alreadyApplied.map((a) => (
                       <li key={a.url}>{a.company} · {a.title} · {dateOf(a.appliedAt)}</li>
                     ))}
@@ -382,9 +393,9 @@ export default function NewRunPanel() {
         <p className="text-sm text-zinc-600 dark:text-zinc-400" aria-live="polite">
           {blocker ?? (from === 'day' ? 'Next: the approved jobs are scored against your profiles.' : 'Next: we open every link, drop closed, old and on-site jobs, and group the rest by location.')}
         </p>
-        <button type="submit" className="btn" disabled={!!blocker || submitting}>
+        <button type="submit" className="btn" disabled={!!blocker || submitting || !!started}>
           {submitting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <ScanSearch className="h-4 w-4" aria-hidden />}
-          {from === 'day' ? 'Start run' : 'Check jobs'}
+          {from === 'day' && chosen.length ? 'Start run' : 'Check jobs'}
         </button>
       </div>
     </form>

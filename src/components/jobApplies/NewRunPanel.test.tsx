@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 
 const api = vi.hoisted(() => ({
@@ -35,11 +35,11 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 const renderAt = (url = '/job-applies') => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-    <MemoryRouter initialEntries={[url]}><NewRunPanel /></MemoryRouter>
+    <MemoryRouter initialEntries={[url]}><Routes><Route path="/job-applies" element={<NewRunPanel />} /><Route path="/job-applies/:id" element={<p>run page</p>} /></Routes></MemoryRouter>
   </SWRConfig>,
 );
 const dayInput = () => screen.getByLabelText('Scraper day') as HTMLSelectElement;
-const start = () => screen.getByRole('button', { name: /Start run/ }) as HTMLButtonElement;
+const start = () => screen.getByRole('button', { name: /Start run|Check jobs/ }) as HTMLButtonElement;
 
 describe('NewRunPanel from a scraper day', () => {
   it('defaults to the latest day with approved jobs and shows its count', async () => {
@@ -91,6 +91,47 @@ describe('NewRunPanel from a scraper day', () => {
     fireEvent.click(screen.getByRole('button', { name: /12 already applied/ }));
     expect(screen.getByText(/Acme · Backend Dev/)).toBeTruthy();
     expect(screen.getByRole('link', { name: /Open the run/ }).getAttribute('href')).toBe('/job-applies/run1');
+  });
+
+  it('works without profiles: no selection, screen-first label', async () => {
+    renderAt();
+    await screen.findByText('412 approved');
+    expect(start().textContent).toMatch(/Check jobs/);
+    expect(start().disabled).toBe(false);
+    fireEvent.click(start());
+    await waitFor(() => expect(api.createJobApplyRun).toHaveBeenCalled());
+    expect(api.createJobApplyRun.mock.calls[0][1]).toEqual({ maxAgeDays: 30, threshold: 75 });
+  });
+
+  it('does not read the sheet while the day source is active', async () => {
+    window.localStorage.setItem('jobApplies.lastSheetUrl', 'https://docs.google.com/spreadsheets/d/abcdefghij12345/edit');
+    renderAt();
+    await screen.findByText('412 approved');
+    await new Promise((r) => setTimeout(r, 800));
+    expect(api.previewJobSheet).not.toHaveBeenCalled();
+  });
+
+  it('goes straight to the run with a toast when nothing was left out', async () => {
+    api.createJobApplyRun.mockResolvedValue({ runId: 'run1', status: 'queued', total: 412, fromDay: { approved: 412, withText: 403, alreadyAppliedCount: 0, alreadyApplied: [] } });
+    renderAt();
+    await screen.findByText('412 approved');
+    fireEvent.click(start());
+    expect(await screen.findByText('run page')).toBeTruthy();
+    expect(notify.success).toHaveBeenCalledWith('Started 2026-12-02 · 403 with descriptions — no page fetch');
+  });
+
+  it('locks Start while a result is shown and clears it when the day changes', async () => {
+    api.createJobApplyRun.mockResolvedValue({ runId: 'run1', status: 'queued', total: 400, fromDay: { approved: 412, withText: 403, alreadyAppliedCount: 1, alreadyApplied: [{ url: 'u', company: 'Acme', title: 'Dev', appliedAt: null }] } });
+    renderAt();
+    await screen.findByText('412 approved');
+    fireEvent.click(start());
+    await screen.findByText(/403 with descriptions/);
+    expect(start().disabled).toBe(true);
+    const toggle = screen.getByRole('button', { name: /1 already applied/ });
+    expect(toggle.getAttribute('aria-controls')).toBeTruthy();
+    fireEvent.change(dayInput(), { target: { value: '2026-12-01' } });
+    await waitFor(() => expect(screen.queryByText(/403 with descriptions/)).toBeNull());
+    expect(start().disabled).toBe(false);
   });
 
   it('shows the backend error text', async () => {

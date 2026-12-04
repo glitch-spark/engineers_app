@@ -130,10 +130,9 @@ export async function apiFetch<T = unknown>(path: string, init: ApiFetchOptions 
   const text = await res.text();
   const body = text ? safeParseJSON(text) : null;
   if (!res.ok) {
-    const msg =
-      (body as { error?: string; detail?: string } | null)?.error ??
-      (body as { error?: string; detail?: string } | null)?.detail ??
-      `HTTP ${res.status}`;
+    const b = body as { error?: unknown; detail?: unknown } | null;
+    // FastAPI validation errors put a list/object in `detail`: only a string reads as a message.
+    const msg = [b?.error, b?.detail].find((v): v is string => typeof v === 'string') ?? `HTTP ${res.status}`;
     throw new ApiError(res.status, body, msg);
   }
   return body as T;
