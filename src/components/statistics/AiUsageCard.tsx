@@ -1,13 +1,11 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import useSWR from 'swr';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 import * as api from '../../api/endpoints';
-import { useChartTheme } from '../../theme/useChartTheme';
-import { useTheme } from '../../theme/ThemeProvider';
 import { formatUsd } from '../../lib/modelCost';
 import MultiSelect from '../MultiSelect';
 import Segmented from '../Segmented';
-import { aiUsageDates, aiUsageRange, bucketLabel, viewerTimeZone } from '../../lib/aiUsagePeriod';
+import { aiUsageDates, aiUsageRange, viewerTimeZone } from '../../lib/aiUsagePeriod';
+import { DETAIL_OF, groupRows, type GroupBy, type UsageGroup } from '../../lib/aiUsageBreakdown';
 import { FilterField } from '../filters/FilterBar';
 import { StatsFilterBar, statsList, useStatsFilters } from './statsFilters';
 
@@ -31,63 +29,38 @@ const modelLabel = (key: string) => key || 'Unknown model';
 const PROVIDER_LABELS: Record<string, string> = { anthropic: 'Claude', openai: 'OpenAI' };
 const providerLabel = (key: string) => PROVIDER_LABELS[key] ?? (key || 'Unknown provider');
 
-type StackBy = 'feature' | 'model' | 'user' | 'provider';
-const STACKS: { value: StackBy; label: string }[] = [
-  { value: 'feature', label: 'Feature' },
-  { value: 'model', label: 'Model' },
+const GROUPS: { value: GroupBy; label: string }[] = [
   { value: 'user', label: 'User' },
   { value: 'provider', label: 'Provider' },
+  { value: 'feature', label: 'Feature' },
+  { value: 'model', label: 'Model' },
 ];
-const SERIES_KEY: Record<StackBy, 'byFeature' | 'byModel' | 'byUser' | 'byProvider'> = {
-  feature: 'byFeature',
-  model: 'byModel',
-  user: 'byUser',
-  provider: 'byProvider',
-};
+const groupName = (by: GroupBy, g: UsageGroup) =>
+  by === 'user' ? g.name : by === 'provider' ? providerLabel(g.key) : by === 'feature' ? featureLabel(g.key) : modelLabel(g.key);
 
-// Categorical slots in fixed order (validated light/dark steps); past seven series the rest fold into "Other".
-const SERIES_LIGHT = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6'];
-const SERIES_DARK = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9'];
-const OTHER_LIGHT = '#a1a1aa';
-const OTHER_DARK = '#71717a';
-const OTHER_KEY = '__other';
+// Provider colours: orange / blue differ in lightness too, so they read apart without hue.
+const PROVIDERS = [
+  { key: 'anthropic', bar: 'bg-orange-500', text: 'text-orange-700 dark:text-orange-400', pill: 'bg-orange-50 text-orange-800 dark:bg-orange-950/50 dark:text-orange-300' },
+  { key: 'openai', bar: 'bg-blue-600', text: 'text-blue-700 dark:text-blue-400', pill: 'bg-blue-50 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300' },
+] as const;
+const pillOf = (providers: string[]) =>
+  providers.length === 1 ? PROVIDERS.find((p) => p.key === providers[0])?.pill ?? 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
+    : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300';
 
 const count = new Intl.NumberFormat('en-US');
-const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
-const ROW_LIMIT = 15; // table rows before "Show all"; the Total row always covers everything
 const usd = (v: number) => (v === 0 ? '$0.00' : formatUsd(v));
+const pct = (part: number, whole: number) => (whole ? `${((part / whole) * 100).toFixed(1)}%` : '—');
+const NUM = 'px-3 py-2 text-right tabular-nums';
 
-type Row = api.AiUsageReport['rows'][number];
-type SortKey = 'userName' | 'feature' | 'model' | 'calls' | 'inputTokens' | 'outputTokens' | 'costUsd';
-const COLUMNS: { key: SortKey; label: string; numeric: boolean }[] = [
-  { key: 'userName', label: 'User', numeric: false },
-  { key: 'feature', label: 'Feature', numeric: false },
-  { key: 'model', label: 'Model', numeric: false },
-  { key: 'calls', label: 'Calls', numeric: true },
-  { key: 'inputTokens', label: 'Input tokens', numeric: true },
-  { key: 'outputTokens', label: 'Output tokens', numeric: true },
-  { key: 'costUsd', label: 'Cost', numeric: true },
-];
-
-function sortValue(row: Row, key: SortKey): number | string {
-  if (key === 'feature') return featureLabel(row.feature).toLowerCase();
-  if (key === 'userName' || key === 'model') return row[key].toLowerCase();
-  return row[key];
-}
-
-/** AI spend, for every user: who, which feature, which model, over a period in the viewer's time zone. */
-export default function AiUsageCard({ embedded = false }: { embedded?: boolean }) {
-  const chart = useChartTheme();
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
+/** AI spend for every user, grouped by user / provider / feature / model, with the Claude vs OpenAI split. */
+export default function AiUsageCard() {
   const f = useStatsFilters('ai');
   const users = useMemo(() => statsList(f.values.users), [f.values.users]);
   const features = useMemo(() => statsList(f.values.features), [f.values.features]);
   const models = useMemo(() => statsList(f.values.models), [f.values.models]);
   const providers = useMemo(() => statsList(f.values.providers), [f.values.providers]);
-  const [stackBy, setStackBy] = useState<StackBy>('feature');
-  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'costUsd', dir: 'desc' });
-  const [showAll, setShowAll] = useState(false);
+  const [groupBy, setGroupBy] = useState<GroupBy>('user');
+  const [open, setOpen] = useState<string | null>(null);
 
   const tz = viewerTimeZone();
   const customError = f.rangeError;
@@ -105,110 +78,71 @@ export default function AiUsageCard({ embedded = false }: { embedded?: boolean }
     { keepPreviousData: true },
   );
 
-  const userNames = useMemo(() => new Map((data?.options.users ?? []).map((u) => [u.id, u.name])), [data]);
-  const seriesName = (key: string) =>
-    stackBy === 'feature' ? featureLabel(key)
-      : stackBy === 'model' ? modelLabel(key)
-        : stackBy === 'provider' ? providerLabel(key)
-          : userNames.get(key) ?? key;
+  const rows = useMemo(() => data?.rows ?? [], [data]);
+  const groups = useMemo(() => groupRows(rows, groupBy), [rows, groupBy]);
+  const byProvider = useMemo(() => new Map(groupRows(rows, 'provider').map((g) => [g.key, g])), [rows]);
+  const topSpender = useMemo(() => groupRows(rows, 'user').find((g) => g.key !== 'unattributed'), [rows]);
 
-  // Top seven stack keys by cost in the period, the rest summed as "Other".
-  const { points, keys } = useMemo(() => {
-    if (!data) return { points: [], keys: [] as string[] };
-    const field = SERIES_KEY[stackBy];
-    const totals = new Map<string, number>();
-    for (const p of data.series) for (const [k, v] of Object.entries(p[field] ?? {})) totals.set(k, (totals.get(k) ?? 0) + v);
-    const ranked = [...totals.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k]) => k);
-    const top = ranked.slice(0, SERIES_LIGHT.length);
-    const folded = ranked.length > top.length;
-    const pts = data.series.map((p) => {
-      const point: Record<string, number | string> = { label: bucketLabel(p.bucket), bucket: p.bucket };
-      let other = 0;
-      for (const [k, v] of Object.entries(p[field] ?? {})) {
-        if (top.includes(k)) point[k] = v;
-        else other += v;
-      }
-      if (folded && other > 0) point[OTHER_KEY] = other;
-      return point;
-    });
-    return { points: pts, keys: folded ? [...top, OTHER_KEY] : top };
-  }, [data, stackBy]);
-
-  const rows = useMemo(() => {
-    const out = [...(data?.rows ?? [])];
-    const sign = sort.dir === 'asc' ? 1 : -1;
-    out.sort((a, b) => {
-      const va = sortValue(a, sort.key);
-      const vb = sortValue(b, sort.key);
-      if (va < vb) return -sign;
-      if (va > vb) return sign;
-      return b.costUsd - a.costUsd;
-    });
-    return out;
-  }, [data, sort]);
-
-  const toggle = (key: SortKey) =>
-    setSort((s) =>
-      s.key === key
-        ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' }
-        : { key, dir: COLUMNS.find((c) => c.key === key)?.numeric ? 'desc' : 'asc' },
-    );
-
-  const palette = isDark ? SERIES_DARK : SERIES_LIGHT;
-  const colorOf = (key: string, i: number) => (key === OTHER_KEY ? (isDark ? OTHER_DARK : OTHER_LIGHT) : palette[i]);
+  const onlyProvider = providers.length === 1 ? providers[0] : null;
+  const showPivot = groupBy !== 'provider' && !onlyProvider;
+  const changeGroup = (by: GroupBy) => {
+    setGroupBy(by);
+    setOpen(null);
+  };
   const totals = data?.totals;
+  const largest = groups[0]?.costUsd ?? 0;
+  const claudeTotal = byProvider.get('anthropic')?.costUsd ?? 0;
+  const openaiTotal = byProvider.get('openai')?.costUsd ?? 0;
+  const cols = showPivot ? 7 : 5;
 
   const selects = (
-        <>
-          <FilterField label="Users" htmlFor="ai-usage-users" width="w-56">
-            <MultiSelect
-              id="ai-usage-users"
-              value={users}
-              onChange={(v) => f.patch({ users: v.join(',') })}
-              options={(data?.options.users ?? []).map((u) => ({ value: u.id, label: u.name }))}
-              placeholder="All users"
-            />
-          </FilterField>
-          <FilterField label="Features" htmlFor="ai-usage-features" width="w-56">
-            <MultiSelect
-              id="ai-usage-features"
-              value={features}
-              onChange={(v) => f.patch({ features: v.join(',') })}
-              options={(data?.options.features ?? []).map((key) => ({ value: key, label: featureLabel(key) }))}
-              placeholder="All features"
-            />
-          </FilterField>
-          <FilterField label="Providers" htmlFor="ai-usage-providers" width="w-44">
-            <MultiSelect
-              id="ai-usage-providers"
-              value={providers}
-              onChange={(v) => f.patch({ providers: v.join(',') })}
-              options={(data?.options.providers ?? []).map((p) => ({ value: p, label: providerLabel(p) }))}
-              placeholder="All providers"
-            />
-          </FilterField>
-          <FilterField label="Models" htmlFor="ai-usage-models" width="w-56">
-            <MultiSelect
-              id="ai-usage-models"
-              value={models}
-              onChange={(v) => f.patch({ models: v.join(',') })}
-              options={(data?.options.models ?? []).map((m) => ({ value: m, label: modelLabel(m) }))}
-              placeholder="All models"
-            />
-          </FilterField>
-        </>
+    <>
+      <FilterField label="Users" htmlFor="ai-usage-users" width="w-56">
+        <MultiSelect
+          id="ai-usage-users"
+          value={users}
+          onChange={(v) => f.patch({ users: v.join(',') })}
+          options={(data?.options.users ?? []).map((u) => ({ value: u.id, label: u.name }))}
+          placeholder="All users"
+        />
+      </FilterField>
+      <FilterField label="Features" htmlFor="ai-usage-features" width="w-56">
+        <MultiSelect
+          id="ai-usage-features"
+          value={features}
+          onChange={(v) => f.patch({ features: v.join(',') })}
+          options={(data?.options.features ?? []).map((key) => ({ value: key, label: featureLabel(key) }))}
+          placeholder="All features"
+        />
+      </FilterField>
+      <FilterField label="Providers" htmlFor="ai-usage-providers" width="w-44">
+        <MultiSelect
+          id="ai-usage-providers"
+          value={providers}
+          onChange={(v) => f.patch({ providers: v.join(',') })}
+          options={(data?.options.providers ?? []).map((p) => ({ value: p, label: providerLabel(p) }))}
+          placeholder="All providers"
+        />
+      </FilterField>
+      <FilterField label="Models" htmlFor="ai-usage-models" width="w-56">
+        <MultiSelect
+          id="ai-usage-models"
+          value={models}
+          onChange={(v) => f.patch({ models: v.join(',') })}
+          options={(data?.options.models ?? []).map((m) => ({ value: m, label: modelLabel(m) }))}
+          placeholder="All models"
+        />
+      </FilterField>
+    </>
   );
 
   return (
     <div className="space-y-4">
-      {!embedded && <StatsFilterBar f={f} before={selects} />}
+      <StatsFilterBar f={f} before={selects} />
       <section className="panel p-4 space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="card-title">AI usage</h2>
-            <p className="text-xs text-muted">Times in {tz}</p>
-          </div>
-          {embedded && <div className="flex flex-wrap gap-3">{selects}</div>}
+        <div>
+          <h2 className="card-title">AI usage</h2>
+          <p className="text-xs text-muted">Times in {tz}</p>
         </div>
 
         {customError ? (
@@ -228,13 +162,41 @@ export default function AiUsageCard({ embedded = false }: { embedded?: boolean }
           </div>
         ) : (
           <>
-            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-              <Tile label="Total cost" value={usd(totals.costUsd)} />
-              <Tile label="Calls" value={count.format(totals.calls)} />
-              <Tile label="Input tokens" value={compact.format(totals.inputTokens)} hint={count.format(totals.inputTokens)} />
-              <Tile label="Output tokens" value={compact.format(totals.outputTokens)} hint={count.format(totals.outputTokens)} />
-              <Tile label="Avg per call" value={totals.calls ? usd(totals.costUsd / totals.calls) : '—'} />
-            </dl>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <Tile label="Total cost" value={usd(totals.costUsd)}
+                hint={`${count.format(totals.calls)} calls · ${totals.calls ? usd(totals.costUsd / totals.calls) : '—'} avg`} />
+              {PROVIDERS.map((p) => {
+                const g = byProvider.get(p.key);
+                const dimmed = onlyProvider !== null && onlyProvider !== p.key;
+                const share = totals.costUsd && g ? (g.costUsd / totals.costUsd) * 100 : 0;
+                return (
+                  <button
+                    key={p.key}
+                    type="button"
+                    aria-pressed={onlyProvider === p.key}
+                    onClick={() => f.patch({ providers: onlyProvider === p.key ? '' : p.key })}
+                    className={`rounded-xl border px-3 py-2 text-left transition hover:border-zinc-400 dark:hover:border-zinc-600 ${
+                      onlyProvider === p.key ? 'border-zinc-900 dark:border-zinc-100' : 'border-zinc-200 dark:border-zinc-800'
+                    } ${dimmed ? 'opacity-50' : ''}`}
+                  >
+                    <span className="flex items-center gap-1.5 text-xs text-muted">
+                      <span aria-hidden className={`h-2.5 w-2.5 rounded-sm ${p.bar}`} />
+                      {providerLabel(p.key)}
+                      {onlyProvider === p.key && ' · filtered'}
+                    </span>
+                    <span className="block text-lg font-semibold tabular-nums text-strong">{dimmed || !g ? '—' : usd(g.costUsd)}</span>
+                    <span className="block text-xs text-muted">
+                      {dimmed ? 'Filtered out' : !g ? 'No calls' : `${pct(g.costUsd, totals.costUsd)} of spend · ${count.format(g.calls)} calls`}
+                    </span>
+                    <span aria-hidden className="mt-1.5 block h-1.5 overflow-hidden rounded bg-zinc-100 dark:bg-zinc-800">
+                      <span className={`block h-full ${p.bar}`} style={{ width: `${dimmed ? 0 : share}%` }} />
+                    </span>
+                  </button>
+                );
+              })}
+              <Tile label="Top spender" value={topSpender?.name ?? '—'}
+                hint={topSpender ? `${usd(topSpender.costUsd)} · ${pct(topSpender.costUsd, totals.costUsd)} of spend` : undefined} />
+            </div>
             {(totals.estimatedCostUsd > 0 || totals.unpricedCalls > 0) && (
               <p className="text-xs text-muted">
                 {totals.estimatedCostUsd > 0 &&
@@ -244,125 +206,111 @@ export default function AiUsageCard({ embedded = false }: { embedded?: boolean }
               </p>
             )}
 
-            {totals.calls === 0 ? (
+            {rows.length === 0 ? (
               <p className="text-sm text-muted">
                 {filtered ? 'No AI calls match these filters in this period.' : 'No AI calls in this period.'}
               </p>
             ) : (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 className="text-sm font-medium text-strong">
-                    Cost per {data.bucket === 'hour' ? 'hour' : 'day'}
-                  </h3>
-                  <Segmented label="Split by" value={stackBy} options={STACKS} onChange={setStackBy} />
+                  <h3 className="text-sm font-medium text-strong">Spend by {groupBy}</h3>
+                  <Segmented label="Group by" value={groupBy} options={GROUPS} onChange={changeGroup} />
                 </div>
-                <div role="img" aria-label={`Stacked bar chart of AI cost per ${data.bucket}, split by ${stackBy}`}>
-                  <ResponsiveContainer width="100%" height={280}>
-                    <BarChart data={points} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} vertical={false} />
-                      <XAxis dataKey="label" stroke={chart.axis} fontSize={12} tick={{ fill: chart.axis }} minTickGap={8} />
-                      <YAxis
-                        stroke={chart.axis}
-                        fontSize={12}
-                        tick={{ fill: chart.axis }}
-                        tickFormatter={(v: number) => `$${v < 10 ? v.toFixed(2) : Math.round(v)}`}
-                        width={56}
-                      />
-                      <Tooltip
-                        cursor={{ fill: chart.grid, opacity: 0.6 }}
-                        formatter={(value) => usd(Number(value))}
-                        itemStyle={{ color: chart.tooltipText }}
-                        contentStyle={{
-                          backgroundColor: chart.tooltipBg,
-                          borderColor: chart.tooltipBorder,
-                          color: chart.tooltipText,
-                        }}
-                      />
-                      <Legend
-                        wrapperStyle={{ fontSize: 12 }}
-                        formatter={(value) => <span style={{ color: chart.axis }}>{value}</span>}
-                      />
-                      {keys.map((k, i) => (
-                        <Bar
-                          key={k}
-                          dataKey={k}
-                          name={k === OTHER_KEY ? 'Other' : seriesName(k)}
-                          stackId="cost"
-                          fill={colorOf(k, i)}
-                          stroke={chart.tooltipBg}
-                          strokeWidth={1}
-                          maxBarSize={36}
-                        />
-                      ))}
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-
                 <div className="table-wrap overflow-x-auto">
                   <table className="min-w-full text-sm">
                     <thead className="table-head">
                       <tr>
-                        {COLUMNS.map((c) => {
-                          const active = sort.key === c.key;
-                          return (
-                            <th
-                              key={c.key}
-                              scope="col"
-                              aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-                              className={`px-3 py-2 font-medium text-strong whitespace-nowrap ${c.numeric ? 'text-right' : 'text-left'}`}
-                            >
-                              <button type="button" className="inline-flex items-center gap-1 hover:underline" onClick={() => toggle(c.key)}>
-                                {c.label}
-                                <span aria-hidden className="text-xs text-muted">
-                                  {active ? (sort.dir === 'asc' ? '▲' : '▼') : ''}
-                                </span>
-                              </button>
-                            </th>
-                          );
-                        })}
-                        <th scope="col" className="px-3 py-2 font-medium text-strong text-right whitespace-nowrap normal-case">
-                          Share
+                        <th scope="col" className="px-3 py-2 text-left font-medium text-strong">
+                          {GROUPS.find((g) => g.value === groupBy)!.label}
                         </th>
+                        {showPivot && (
+                          <>
+                            <th scope="col" className={`${NUM} font-medium text-strong`}>Claude</th>
+                            <th scope="col" className={`${NUM} font-medium text-strong`}>OpenAI</th>
+                          </>
+                        )}
+                        <th scope="col" className={`${NUM} font-medium text-strong`}>Total</th>
+                        <th scope="col" className="px-3 py-2 text-left font-medium text-strong normal-case">Share of spend</th>
+                        <th scope="col" className={`${NUM} font-medium text-strong`}>Calls</th>
+                        <th scope="col" className={`${NUM} font-medium text-strong`}>Avg / call</th>
                       </tr>
                     </thead>
                     <tbody className="row-divider">
-                      {(showAll ? rows : rows.slice(0, ROW_LIMIT)).map((r) => (
-                        <tr key={`${r.userId ?? '-'}|${r.feature}|${r.model}`}>
-                          <td className={`px-3 py-2 ${r.userId ? '' : 'text-muted'}`}>{r.userName}</td>
-                          <td className="px-3 py-2 whitespace-nowrap">{featureLabel(r.feature)}</td>
-                          <td className="px-3 py-2 whitespace-nowrap font-mono text-xs">{modelLabel(r.model)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">{count.format(r.calls)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">{count.format(r.inputTokens)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">{count.format(r.outputTokens)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums" title={r.estimated ? 'Includes an estimated split' : undefined}>
-                            {usd(r.costUsd)}
-                            {r.estimated && <span className="text-muted">*</span>}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-muted">
-                            {totals.costUsd ? `${((r.costUsd / totals.costUsd) * 100).toFixed(1)}%` : '—'}
-                          </td>
-                        </tr>
-                      ))}
+                      {groups.map((g) => {
+                        const isOpen = open === g.key;
+                        return (
+                          <Fragment key={g.key}>
+                            <tr className={isOpen ? 'bg-zinc-50 dark:bg-zinc-900/40' : undefined}>
+                              <td className="px-3 py-1">
+                                <button
+                                  type="button"
+                                  aria-expanded={isOpen}
+                                  onClick={() => setOpen(isOpen ? null : g.key)}
+                                  className="flex min-h-[40px] items-center gap-2 text-left font-medium hover:underline"
+                                >
+                                  <span aria-hidden className={`inline-block w-3 text-muted transition-transform ${isOpen ? 'rotate-90' : ''}`}>›</span>
+                                  <span className={g.key === 'unattributed' ? 'italic text-muted' : ''}>{groupName(groupBy, g)}</span>
+                                </button>
+                              </td>
+                              {showPivot && (
+                                <>
+                                  <td className={`${NUM} ${PROVIDERS[0].text}`}>{usd(g.claude)}</td>
+                                  <td className={`${NUM} ${PROVIDERS[1].text}`}>{usd(g.openai)}</td>
+                                </>
+                              )}
+                              <td className={`${NUM} font-semibold`} title={g.estimated ? 'Includes an estimated split' : undefined}>
+                                {usd(g.costUsd)}
+                                {g.estimated && <span className="text-muted">*</span>}
+                              </td>
+                              <td className="px-3 py-2">
+                                <div className="flex items-center gap-2">
+                                  <div aria-hidden className="flex h-2 min-w-[96px] flex-1 overflow-hidden rounded bg-zinc-100 dark:bg-zinc-800">
+                                    <div className={PROVIDERS[0].bar} style={{ width: `${largest ? (g.claude / largest) * 100 : 0}%` }} />
+                                    <div className={PROVIDERS[1].bar} style={{ width: `${largest ? (g.openai / largest) * 100 : 0}%` }} />
+                                  </div>
+                                  <span className="w-12 text-right text-xs tabular-nums text-muted">{pct(g.costUsd, totals.costUsd)}</span>
+                                </div>
+                              </td>
+                              <td className={NUM}>{count.format(g.calls)}</td>
+                              <td className={`${NUM} text-muted`}>{g.calls ? usd(g.costUsd / g.calls) : '—'}</td>
+                            </tr>
+                            {isOpen && (
+                              <tr>
+                                <td colSpan={cols} className="bg-zinc-50 px-3 pb-3 pl-9 dark:bg-zinc-900/40">
+                                  <Detail group={g} by={DETAIL_OF[groupBy]} />
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
                     </tbody>
                     <tfoot className="border-t border-zinc-200 dark:border-zinc-800">
                       <tr className="font-semibold text-strong">
-                        <th scope="row" colSpan={3} className="px-3 py-2 text-left">
-                          Total
-                        </th>
-                        <td className="px-3 py-2 text-right tabular-nums">{count.format(totals.calls)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{count.format(totals.inputTokens)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{count.format(totals.outputTokens)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{usd(totals.costUsd)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">100%</td>
+                        <th scope="row" className="px-3 py-2 pl-8 text-left">Total</th>
+                        {showPivot && (
+                          <>
+                            <td className={`${NUM} ${PROVIDERS[0].text}`}>{usd(claudeTotal)}</td>
+                            <td className={`${NUM} ${PROVIDERS[1].text}`}>{usd(openaiTotal)}</td>
+                          </>
+                        )}
+                        <td className={NUM}>{usd(totals.costUsd)}</td>
+                        <td className="px-3 py-2 text-xs font-medium text-muted">100%</td>
+                        <td className={NUM}>{count.format(totals.calls)}</td>
+                        <td className={`${NUM} text-muted`}>{totals.calls ? usd(totals.costUsd / totals.calls) : '—'}</td>
                       </tr>
                     </tfoot>
                   </table>
                 </div>
-                {rows.length > ROW_LIMIT && (
-                  <button type="button" className="btn-outline" onClick={() => setShowAll((v) => !v)}>
-                    {showAll ? `Show top ${ROW_LIMIT}` : `Show all ${count.format(rows.length)} rows`}
-                  </button>
-                )}
+                <p className="flex flex-wrap gap-4 text-xs text-muted">
+                  {PROVIDERS.map((p) => (
+                    <span key={p.key} className="flex items-center gap-1.5">
+                      <span aria-hidden className={`h-2.5 w-2.5 rounded-sm ${p.bar}`} />
+                      {providerLabel(p.key)}
+                    </span>
+                  ))}
+                  <span>Click a row to see what it is made of · click a provider card to filter to it.</span>
+                </p>
                 {rows.some((r) => r.estimated) && (
                   <p className="text-xs text-muted">* Includes an estimated screening / cover-letter split.</p>
                 )}
@@ -375,11 +323,49 @@ export default function AiUsageCard({ embedded = false }: { embedded?: boolean }
   );
 }
 
+/** One group's rows regrouped by the next dimension (a user's features; a provider's, feature's or model's users). */
+function Detail({ group, by }: { group: UsageGroup; by: GroupBy }) {
+  const parts = groupRows(group.rows, by);
+  const label = GROUPS.find((g) => g.value === by)!.label;
+  return (
+    <table className="w-full text-xs">
+      <caption className="py-2 text-left font-medium text-muted">By {label.toLowerCase()}</caption>
+      <thead>
+        <tr className="text-muted">
+          <th scope="col" className="py-1 pr-3 text-left font-medium">{label}</th>
+          <th scope="col" className="py-1 pr-3 text-left font-medium">Provider</th>
+          <th scope="col" className="py-1 pr-3 text-left font-medium">Models</th>
+          <th scope="col" className="py-1 pr-3 text-right font-medium">Calls</th>
+          <th scope="col" className="py-1 pr-3 text-right font-medium">Cost</th>
+          <th scope="col" className="py-1 text-right font-medium">% of row</th>
+        </tr>
+      </thead>
+      <tbody className="row-divider">
+        {parts.map((d) => (
+          <tr key={d.key}>
+            <td className={`py-1.5 pr-3 text-sm ${d.key === 'unattributed' ? 'italic text-muted' : ''}`}>{groupName(by, d)}</td>
+            <td className="py-1.5 pr-3">
+              <span className={`rounded-full px-2 py-0.5 font-semibold ${pillOf(d.providers)}`}>
+                {d.providers.length > 1 ? 'Both' : providerLabel(d.providers[0])}
+              </span>
+            </td>
+            <td className="py-1.5 pr-3 font-mono">{d.models.map(modelLabel).join(', ')}</td>
+            <td className="py-1.5 pr-3 text-right tabular-nums">{count.format(d.calls)}</td>
+            <td className="py-1.5 pr-3 text-right font-semibold tabular-nums">{usd(d.costUsd)}</td>
+            <td className="py-1.5 text-right tabular-nums text-muted">{pct(d.costUsd, group.costUsd)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function Tile({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-800" title={hint}>
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className="text-lg font-semibold tabular-nums text-strong">{value}</dd>
+    <div className="rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-800">
+      <p className="text-xs text-muted">{label}</p>
+      <p className="text-lg font-semibold tabular-nums text-strong">{value}</p>
+      {hint && <p className="text-xs text-muted">{hint}</p>}
     </div>
   );
 }

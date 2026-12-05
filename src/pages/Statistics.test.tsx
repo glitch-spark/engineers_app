@@ -7,8 +7,7 @@ import Statistics from './Statistics';
 vi.mock('../components/stats/ConversionTab', () => ({ default: () => <p>conversion tab</p> }));
 vi.mock('../components/stats/InterviewStatsTab', () => ({ default: () => <p>interview stats tab</p> }));
 vi.mock('../components/statistics/ResumeCompareTab', () => ({ default: () => <p>resume tab</p> }));
-vi.mock('../components/stats/FramedTab', () => ({ default: () => <p>ai tab</p> }));
-vi.mock('../components/statistics/AiUsageCard', () => ({ default: () => null }));
+vi.mock('../components/statistics/AiUsageCard', () => ({ default: () => <p>ai tab</p> }));
 afterEach(cleanup);
 
 const show = (url: string) => render(<MemoryRouter initialEntries={[url]}><Statistics /></MemoryRouter>);
@@ -31,5 +30,11 @@ describe('Statistics', () => {
     expect(screen.getByRole('tab', { name: 'Interviews' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('interview stats tab')).toBeTruthy();
     expect(screen.queryByText('conversion tab')).toBeNull();
+  });
+
+  it('?tab=ai-usage opens AI usage', () => {
+    show('/statistics?tab=ai-usage');
+    expect(screen.getByRole('tab', { name: 'AI usage' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('ai tab')).toBeTruthy();
   });
 });
