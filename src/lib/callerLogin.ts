@@ -1,20 +1,27 @@
 import type { CallerLogin } from '../api/endpoints';
 
-export function loginChip(login: CallerLogin): { label: string; tone: 'neutral' | 'success' | 'warning'; title: string } {
+export function loginChip(login: CallerLogin, archived = false): { label: string; tone: 'neutral' | 'success' | 'warning'; title: string } {
+  const date = login.lastLoginAt ? new Date(login.lastLoginAt).toLocaleDateString() : '';
+  let chip: { label: string; tone: 'neutral' | 'success' | 'warning'; title: string };
   switch (login.state) {
     case 'none':
-      return { label: 'No login', tone: 'neutral', title: 'Cannot sign in to the desktop app' };
+      chip = { label: 'No login', tone: 'neutral', title: 'Cannot sign in to the desktop app.' };
+      break;
     case 'temporary':
-      return { label: 'Temporary password', tone: 'warning', title: 'Has not changed the password a manager set' };
-    case 'active':
-      return {
-        label: 'Active',
-        tone: 'success',
-        title: login.lastLoginAt ? `Last sign-in ${new Date(login.lastLoginAt).toLocaleDateString()}` : 'Has not signed in yet',
+      chip = {
+        label: 'Temporary password',
+        tone: 'warning',
+        title: `Still on the password a manager set. Ask them to change it in Settings.${date ? ` Last sign-in ${date}.` : ''}`,
       };
+      break;
+    case 'active':
+      chip = { label: 'Active', tone: 'success', title: date ? `Last sign-in ${date}.` : 'Has not signed in yet.' };
+      break;
     case 'closed':
-      return { label: 'Closed', tone: 'neutral', title: 'Sign-in is closed' };
+      chip = { label: 'Closed', tone: 'neutral', title: 'Sign-in is closed.' };
+      break;
   }
+  return archived ? { ...chip, tone: 'neutral', title: `${chip.title} Archived: cannot sign in.` } : chip;
 }
 
 export function loginActions(login: CallerLogin): Array<'create' | 'reset' | 'close' | 'reopen'> {

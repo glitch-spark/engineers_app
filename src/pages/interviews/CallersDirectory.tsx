@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
-import type { Caller } from '../../api/endpoints';
+import type { Caller, CallerLogin } from '../../api/endpoints';
 import ActionMenu, { type ActionItem } from '../../components/ActionMenu';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import CallerEditPanel from '../../components/interview/CallerEditPanel';
@@ -16,6 +16,31 @@ import { useCallers } from '../../lib/useCallers';
 
 const OVERVIEW_KEY = ['caller-overview'];
 const ZERO = { upcoming: 0, thisWeek: 0, passRate: null, rounds: 0 };
+
+/** The App login chip: a button that opens the create / reset dialog, except for a closed login (plain badge). */
+function LoginChip({ caller, login, className, onOpen }: {
+  caller: Caller;
+  login: CallerLogin;
+  className: string;
+  onOpen: (mode: 'create' | 'reset') => void;
+}) {
+  const lc = loginChip(login, caller.archived);
+  if (login.state === 'closed') {
+    return <span className={`badge badge-${lc.tone}`} title={lc.title}>{lc.label}</span>;
+  }
+  const mode = login.state === 'none' ? 'create' : 'reset';
+  return (
+    <button
+      type="button"
+      className={`${className} badge-${lc.tone}`}
+      title={lc.title}
+      aria-label={`${lc.label}. ${mode === 'create' ? 'Create login for' : 'Reset password for'} ${caller.name}`}
+      onClick={(e) => { e.stopPropagation(); onOpen(mode); }}
+    >
+      {lc.label}
+    </button>
+  );
+}
 
 /** Manage callers tab: external callers with their load, pass rate, Slack ID and team; managers also get the teams admin. */
 export default function CallersDirectory() {
@@ -56,14 +81,14 @@ export default function CallersDirectory() {
     }
   };
 
-  const setLoginOpen = async (c: Caller, action: 'close' | 'reopen') => {
+  const changeLoginOpen = async (c: Caller, action: 'close' | 'reopen') => {
     try {
       await api.setCallerLogin(c._id, { action });
-      notify.success(action === 'close' ? `${c.name} can no longer sign in` : `${c.name} can sign in again`);
-      changed();
+      notify.success(action === 'close' ? `${c.name} is signed out and can no longer sign in` : `${c.name} can sign in again`);
     } catch (err) {
       notify.error(err, action === 'close' ? 'Failed to close the login' : 'Failed to reopen the login');
     }
+    changed();
   };
 
   const remove = async () => {
@@ -93,7 +118,10 @@ export default function CallersDirectory() {
       for (const a of loginActions(c.login)) {
         items.push({
           label: labels[a],
-          onSelect: () => (a === 'close' || a === 'reopen' ? void setLoginOpen(c, a) : setLoginDialog({ caller: c, mode: a })),
+          onSelect: () => {
+            if (a === 'close' || a === 'reopen') void changeLoginOpen(c, a);
+            else setLoginDialog({ caller: c, mode: a });
+          },
         });
       }
     }
@@ -139,19 +167,14 @@ export default function CallersDirectory() {
         )}
         {hasLogin && (
           <td className="px-3 py-2.5 text-left">
-            {c.login ? (() => {
-              const lc = loginChip(c.login);
-              return (
-                <button
-                  type="button"
-                  className={`${chip} badge-${lc.tone}`}
-                  title={lc.title}
-                  onClick={(e) => { e.stopPropagation(); setLoginDialog({ caller: c, mode: c.login?.state === 'none' ? 'create' : 'reset' }); }}
-                >
-                  {lc.label}
-                </button>
-              );
-            })() : <span className="text-faint">—</span>}
+            {c.login ? (
+              <LoginChip
+                caller={c}
+                login={c.login}
+                className={chip}
+                onOpen={(mode) => setLoginDialog({ caller: c, mode })}
+              />
+            ) : <span className="text-faint">—</span>}
           </td>
         )}
         <td className="px-3 py-2.5 text-right">{overview ? o.upcoming : '—'}</td>
@@ -201,7 +224,7 @@ export default function CallersDirectory() {
         <div className="panel overflow-hidden">
           <div className="table-wrap rounded-none border-0">
             <table className="min-w-full text-sm tabular-nums">
-              <caption className="sr-only">External callers with their team, Slack link, upcoming rounds, rounds this week and pass rate</caption>
+              <caption className="sr-only">External callers with their team, Slack link, {hasLogin ? 'app login, ' : ''}upcoming rounds, rounds this week and pass rate</caption>
               <thead className="table-head">
                 <tr>
                   <th scope="col" className="px-3 py-2.5 text-left">Name</th>
@@ -248,7 +271,7 @@ export default function CallersDirectory() {
       )}
       {loginDialog && (
         <CallerLoginDialog
-          caller={loginDialog.caller}
+          caller={byId.get(loginDialog.caller._id) ?? loginDialog.caller}
           mode={loginDialog.mode}
           onClose={() => setLoginDialog(null)}
           onSaved={changed}

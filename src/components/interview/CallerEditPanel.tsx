@@ -49,9 +49,12 @@ export default function CallerEditPanel({
   const [slackUserId, setSlackUserId] = useState(caller?.slackUserId ?? '');
   const [teamId, setTeamId] = useState(caller?.teamId ?? '');
   const [busy, setBusy] = useState(false);
-  const [withLogin, setWithLogin] = useState(true);
+  const [withLogin, setWithLogin] = useState(false);
   const [password, setPassword] = useState(api.DEFAULT_CALLER_PASSWORD);
   const passwordId = useId();
+  const hintId = `${passwordId}-hint`;
+  const errorId = `${passwordId}-error`;
+  const pw = password.trim();
   const slackRef = useRef<HTMLInputElement>(null);
   const teamRef = useRef<HTMLSelectElement>(null);
   // After the dialog's own focus-on-open (its effect runs first, as a child).
@@ -64,7 +67,7 @@ export default function CallerEditPanel({
     ? (!isUser && trimmed !== caller.name) || color !== caller.color
       || (isExternalEdit && (slack !== (caller.slackUserId ?? '') || teamId !== (caller.teamId ?? '')))
     : !!trimmed;
-  const valid = isUser || (!!trimmed && (!!caller || !withLogin || password.length >= MIN_PASSWORD));
+  const valid = isUser || (!!trimmed && (!!caller || !withLogin || pw.length >= MIN_PASSWORD));
 
   const save = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -72,8 +75,10 @@ export default function CallerEditPanel({
     setBusy(true);
     try {
       if (!caller) {
-        await api.createCaller(withLogin ? { name: trimmed, color, login: true, password } : { name: trimmed, color });
-        notify.success('Caller added');
+        const created = await api.createCaller(withLogin ? { name: trimmed, color, login: true, password: pw } : { name: trimmed, color });
+        if (!withLogin) notify.success('Caller added');
+        else if (created && 'login' in created) notify.success('Caller added with a desktop app login');
+        else notify.info('Caller added. This server cannot create app logins yet.');
       } else {
         await api.updateCaller(caller._id, isUser ? { color } : {
           name: trimmed, color,
@@ -139,10 +144,11 @@ export default function CallerEditPanel({
                   className="input w-full text-sm"
                   value={password}
                   autoComplete="off"
+                  aria-describedby={pw.length < MIN_PASSWORD ? `${hintId} ${errorId}` : hintId}
                   onChange={(e) => setPassword(e.target.value)}
                 />
-                <p className="mt-1 text-xs text-muted">They sign in with their name and this password, and can change it in Settings.</p>
-                {password.length < MIN_PASSWORD && <p className="mt-1 text-xs text-red-700 dark:text-red-400">6 characters or more.</p>}
+                <p id={hintId} className="mt-1 text-xs text-muted">They sign in with their name and this password, and can change it in Settings.</p>
+                {pw.length < MIN_PASSWORD && <p id={errorId} className="mt-1 text-xs text-red-700 dark:text-red-400">6 characters or more.</p>}
               </div>
             )}
           </div>
