@@ -14,7 +14,6 @@ import Report from './pages/Report';
 import Statistics from './pages/Statistics';
 import Users from './pages/Users';
 import Profile from './pages/Profile';
-import OffersPage from './pages/Offers';
 import InterviewsPage from './pages/interviews/InterviewsPage';
 import InterviewFocus from './pages/InterviewFocus';
 import Resume from './pages/Resume';
@@ -98,7 +97,6 @@ export default function App() {
       <Route path="/interviews/callers" element={<Protected><InterviewsPage view="list" callers /></Protected>} />
       <Route path="/interviews/callers/list" element={<Protected><InterviewsPage view="list" directory /></Protected>} />
       <Route path="/interviews/callers/calendar" element={<Protected><InterviewsPage view="calendar" callers /></Protected>} />
-      <Route path="/offers" element={<Protected><OffersPage /></Protected>} />
       <Route path="/interviews/live" element={<Navigate to="/interviews/calendar" replace />} />
       <Route path="/interviews/:id" element={<LegacyInterviewRedirect />} />
       <Route path="/interview/:id" element={<Standalone><InterviewFocus /></Standalone>} />

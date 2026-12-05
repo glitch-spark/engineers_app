@@ -152,8 +152,6 @@ type SummaryProps = {
   onEditDetails: () => void;
   /** Opens the change-time dialog for a round (managers, who cannot open the full round form). */
   onReschedule?: (roundId: string) => void;
-  /** Starts an offer from this round (the owner and Admin; absent = no action). */
-  onAddOffer?: (roundId: string) => void;
   /** The round to scroll to and highlight (a caller round opened from the Caller interviews tab). */
   focusRoundId?: string;
   /** A caller was assigned from the pane: the saved interview. */
@@ -183,7 +181,6 @@ function FullSummary({
   onDeleteRound,
   onEditDetails,
   onReschedule,
-  onAddOffer,
   focusRoundId,
   onCallerSaved,
 }: SummaryProps) {
@@ -383,7 +380,6 @@ function FullSummary({
                         ...(canSetStatus && !canEdit && onReschedule ? [
                           { label: 'Change time', onSelect: () => onReschedule(e.id) },
                         ] : []),
-                        ...(canEdit && onAddOffer ? [{ label: 'Add offer', onSelect: () => onAddOffer(e.id) }] : []),
                         ...(canEdit ? [
                           { label: 'Edit round', onSelect: () => onEditRound(e.id) },
                           { label: 'Delete round', danger: true, onSelect: () => onDeleteRound(e.id) },
