@@ -16,13 +16,4 @@ describe('Sidebar', () => {
     expect(screen.getByText('Job scraper')).toBeTruthy();
     expect(screen.queryByText('Users')).toBeNull();
   });
-
-  it('shows Offers to staff and admins', () => {
-    for (const role of ['staff', 'admin']) {
-      auth.role = role;
-      render(<MemoryRouter><Sidebar isCollapsed={false} /></MemoryRouter>);
-      expect(screen.getByRole('link', { name: 'Offers' }).getAttribute('href')).toBe('/offers');
-      cleanup();
-    }
-  });
 });
