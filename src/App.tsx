@@ -26,6 +26,7 @@ import JobApplyRun from './pages/JobApplyRun';
 import AccountEdit from './pages/AccountEdit';
 import Preferences from './pages/Preferences';
 import JobScraper from './pages/JobScraper';
+import DayPage from './components/jobScraper/DayPage';
 
 function Protected({ children }: { children: React.ReactNode }) {
   return (
@@ -113,6 +114,7 @@ export default function App() {
       <Route path="/interview-prep" element={<Navigate to="/dashboard" replace />} />
       <Route path="/preferences" element={<Protected><Preferences /></Protected>} />
       <Route path="/job-scraper" element={<Protected><JobScraper /></Protected>} />
+      <Route path="/job-scraper/days/:day" element={<Protected><DayPage /></Protected>} />
       <Route path="/users" element={<Protected><Users /></Protected>} />
       <Route path="/account" element={<Protected><Profile /></Protected>} />
       <Route path="/profile" element={<RedirectKeepQuery to="/account" />} />

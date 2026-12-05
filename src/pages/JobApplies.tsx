@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
+import { useSearchParams } from 'react-router-dom';
 import { Loader2, Plus, X } from 'lucide-react';
 import * as api from '../api/endpoints';
 import type { JobApplyRun } from '../api/endpoints';
@@ -16,7 +17,8 @@ export default function JobApplies() {
     refreshInterval: (latest) => (latest?.runs.some((r) => isActive(r.status)) ? 3000 : 0),
   });
   const runs = data?.runs ?? [];
-  const [showNew, setShowNew] = useState(false);
+  const [params] = useSearchParams();
+  const [showNew, setShowNew] = useState(() => params.has('day')); // a day page's "Start Job Applies" opens the form
   const [pendingDelete, setPendingDelete] = useState<JobApplyRun | null>(null);
   const [deleting, setDeleting] = useState(false);
 

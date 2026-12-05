@@ -1,5 +1,5 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useState } from 'react';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import { notify } from '../../lib/notify';
@@ -7,7 +7,7 @@ import { parseUtc } from '../../lib/jobScraperFilters';
 import ConfirmDialog from '../ConfirmDialog';
 import LoadingSpinner from '../LoadingSpinner';
 import SidePanel from '../SidePanel';
-import { StatusBadge, fmtDays, isActive, triggerLabel } from './RunsTable';
+import { StatusBadge, fmtDays, isActive, triggerLabel } from './runStatus';
 
 export default function RunDetail({ runId, onClose, onChanged }: { runId: string; onClose: () => void; onChanged: () => void }) {
   const { data: run, error, mutate } = useSWR(['job-scraper-run', runId] as const, () => api.getScrapeRun(runId), {
@@ -41,7 +41,7 @@ export default function RunDetail({ runId, onClose, onChanged }: { runId: string
       onClose={onClose}
       footer={run && (
         <div className="flex items-center justify-between gap-2">
-          <Link className="btn" to={`/job-scraper?tab=jobs&run=${encodeURIComponent(run.id)}`}>View jobs</Link>
+          <Link className="btn" to={`/job-scraper?tab=all&run=${encodeURIComponent(run.id)}`}>View jobs</Link>
           {active && <button type="button" className="btn" disabled={run.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>}
         </div>
       )}

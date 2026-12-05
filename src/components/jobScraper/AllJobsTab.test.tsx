@@ -4,9 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SWRConfig } from 'swr';
-import JobsTab from './JobsTab';
+import AllJobsTab from './AllJobsTab';
 
-const api = vi.hoisted(() => ({ listScrapedJobs: vi.fn(), getScraperSettings: vi.fn(), importManualJobs: vi.fn(), retryJobDetails: vi.fn() }));
+const api = vi.hoisted(() => ({ listScrapedJobs: vi.fn(), getScraperSettings: vi.fn(), retryJobDetails: vi.fn() }));
 const auth = vi.hoisted(() => ({ role: 'admin' }));
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -18,11 +18,11 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); auth.role = 'admin'; });
 const renderTab = (sites: string[], url = '/') =>
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <MemoryRouter initialEntries={[url]}><JobsTab sites={sites} /></MemoryRouter>
+      <MemoryRouter initialEntries={[url]}><AllJobsTab sites={sites} /></MemoryRouter>
     </SWRConfig>,
   );
 
-describe('JobsTab', () => {
+describe('AllJobsTab', () => {
   it('shows an alert when the list request fails', async () => {
     api.listScrapedJobs.mockRejectedValue(new Error('boom'));
     renderTab(['dice']);
@@ -37,35 +37,9 @@ describe('JobsTab', () => {
 
   const settings = (sheetUrl: string) => ({
     schedule: {}, serviceAccount: 'sa@x',
-    sheet: { sheetUrl, scrapedTab: 'Engineer', manualRawTab: 'Raw', manualTab: 'Filtered' },
+    sheet: { sheetUrl, manualSheetUrl: '' },
   });
   const empty = { jobs: [], pagination: { page: 1, limit: 25, total: 0, totalPages: 1 } };
-
-  it('staff does not see Sheet settings or Import; admin does', async () => {
-    api.listScrapedJobs.mockResolvedValue(empty);
-    api.getScraperSettings.mockResolvedValue(settings('https://s'));
-    auth.role = 'staff';
-    renderTab(['dice']);
-    await screen.findByRole('button', { name: /Export to master sheet/ });
-    expect(screen.queryByRole('button', { name: 'Sheet settings' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Import from Manual/ })).toBeNull();
-    cleanup();
-    auth.role = 'admin';
-    renderTab(['dice']);
-    expect(await screen.findByRole('button', { name: 'Sheet settings' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Import from Manual/ })).toBeTruthy();
-  });
-
-  it('import button toasts counts', async () => {
-    api.listScrapedJobs.mockResolvedValue(empty);
-    api.getScraperSettings.mockResolvedValue(settings('https://s'));
-    api.importManualJobs.mockResolvedValue({ imported: 3, duplicate: 2, invalid: 1, detailsQueued: 3, tab: 'Raw' });
-    renderTab(['dice']);
-    const btn = await screen.findByRole('button', { name: /Import from Manual\(Raw\)/ });
-    await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(btn);
-    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Imported 3, 2 already stored, 1 invalid; fetching details for 3'));
-  });
 
   it('export without sheet link: disabled for staff, open for admin', async () => {
     api.listScrapedJobs.mockResolvedValue(empty);
@@ -107,9 +81,35 @@ describe('JobsTab', () => {
     await waitFor(() => expect(api.listScrapedJobs).toHaveBeenLastCalledWith(expect.objectContaining({ nonswe: 'show' })));
   });
 
+  it('search sends q', async () => {
+    api.listScrapedJobs.mockResolvedValue(empty);
+    renderTab(['dice']);
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'backend' } });
+    await waitFor(() => expect(api.listScrapedJobs).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'backend' })), { timeout: 3000 });
+  });
+
+  it('Show skipped and applied: hidden by default, sends show=all when checked', async () => {
+    api.listScrapedJobs.mockResolvedValue(empty);
+    renderTab(['dice']);
+    const box = (await screen.findByLabelText('Show skipped and applied')) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(api.listScrapedJobs).toHaveBeenLastCalledWith(expect.not.objectContaining({ show: 'all' }));
+    fireEvent.click(box);
+    await waitFor(() => expect(api.listScrapedJobs).toHaveBeenLastCalledWith(expect.objectContaining({ show: 'all' })));
+  });
+
+  it('each row links to its day page', async () => {
+    const job = { id: 'j1', url: 'https://x', title: 'Old job', company: 'Acme', companySize: null, sizeBand: 'unknown', role: 'other_swe',
+      location: '', postedAt: null, firstSeenAt: '2026-10-02T03:00:00Z', day: '2026-10-01', sites: [], possibleDuplicate: false, manual: false,
+      exportedAt: null, applied: false, details: 'done', detailsError: null };
+    api.listScrapedJobs.mockResolvedValue({ ...empty, jobs: [job] });
+    renderTab(['dice']);
+    expect((await screen.findByRole('link', { name: /2026-10-01/ })).getAttribute('href')).toBe('/job-scraper/days/2026-10-01');
+  });
+
   it('Retry calls the api and refetches the list', async () => {
     const job = { id: 'j1', url: 'https://x', title: '', company: '', companySize: null, sizeBand: 'unknown', role: 'other_swe',
-      location: '', postedAt: null, firstSeenAt: '2026-11-21T00:00:00Z', sites: [], possibleDuplicate: false, manual: true,
+      location: '', postedAt: null, firstSeenAt: '2026-11-21T00:00:00Z', day: '2026-11-20', sites: [], possibleDuplicate: false, manual: true,
       exportedAt: null, applied: false, details: 'failed', detailsError: 'x' };
     api.listScrapedJobs.mockResolvedValue({ ...empty, jobs: [job], detailsPending: 0 });
     api.retryJobDetails.mockResolvedValue({ id: 'j1', details: 'pending' });
@@ -120,7 +120,7 @@ describe('JobsTab', () => {
   });
 
   const failedJob = { id: 'j1', url: 'https://x', title: '', company: '', companySize: null, sizeBand: 'unknown', role: 'other_swe',
-    location: '', postedAt: null, firstSeenAt: '2026-11-21T00:00:00Z', sites: [], possibleDuplicate: false, manual: true,
+    location: '', postedAt: null, firstSeenAt: '2026-11-21T00:00:00Z', day: '2026-11-20', sites: [], possibleDuplicate: false, manual: true,
     exportedAt: null, applied: false, details: 'failed', detailsError: 'x' };
 
   it('double click on Retry sends one POST', async () => {

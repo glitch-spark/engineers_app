@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ScraperStatus } from '../../api/endpoints';
 import { useAuth } from '../../auth/useAuth';
-import { parseUtc } from '../../lib/jobScraperFilters';
+import { daysLabel, parseUtc } from '../../lib/jobScraperFilters';
 import ScheduleModal from './ScheduleModal';
 
 export default function ScheduleCard({ status, sites, onSaved }: { status: ScraperStatus; sites: string[]; onSaved: () => void }) {
@@ -11,7 +11,7 @@ export default function ScheduleCard({ status, sites, onSaved }: { status: Scrap
   return (
     <section className="card p-4 space-y-3" aria-label="Schedule">
       <p className="text-sm">
-        Daily at {s.time} ({s.timezone}) · {s.enabled ? 'On' : 'Off'} · Sites: {s.sites[0] === 'all' ? 'All' : s.sites.join(', ')}
+        {daysLabel(s.days)} at {s.time} ({s.timezone}) · {s.enabled ? 'On' : 'Off'} · Sites: {s.sites[0] === 'all' ? 'All' : s.sites.join(', ')}
         {s.enabled && status.nextScheduledAt && <> · next run {parseUtc(status.nextScheduledAt).toLocaleString()} ({s.timezone})</>}
       </p>
       {user?.role === 'admin' && <button type="button" className="btn" onClick={() => setOpen(true)}>Edit schedule</button>}

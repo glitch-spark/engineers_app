@@ -1728,7 +1728,7 @@ export interface AiUsageReport {
   tz: string;
   bucket: AiUsageBucket;
   totals: AiUsageTotals;
-  /** One point per bucket, labelled in `tz` ("2026-10-14T13:00" or "2026-10-14"); cost split three ways. */
+  /** One point per bucket, labelled in `tz` ("2026-10-14T13:00" or "2026-10-14"); cost split four ways. */
   series: {
     bucket: string;
     costUsd: number;
@@ -1736,6 +1736,8 @@ export interface AiUsageReport {
     byFeature: Record<string, number>;
     byModel: Record<string, number>;
     byUser: Record<string, number>;
+    /** By provider: "anthropic" (Claude) / "openai". */
+    byProvider: Record<string, number>;
   }[];
   /** user x feature x model, most expensive first. userId null = unattributed. */
   rows: {
@@ -1743,6 +1745,7 @@ export interface AiUsageReport {
     userName: string;
     feature: string;
     model: string;
+    provider: string;
     calls: number;
     inputTokens: number;
     outputTokens: number;
@@ -1750,7 +1753,7 @@ export interface AiUsageReport {
     estimated: boolean;
   }[];
   /** Everything present in the period, ignoring the filters. User id "unattributed" = no user. */
-  options: { users: { id: string; name: string }[]; features: string[]; models: string[] };
+  options: { users: { id: string; name: string }[]; features: string[]; models: string[]; providers: string[] };
 }
 
 export interface AiUsageParams {
@@ -1760,12 +1763,13 @@ export interface AiUsageParams {
   userId?: string[];
   feature?: string[];
   model?: string[];
+  provider?: string[];
 }
 
 /** Admins only. List filters repeat the key (?feature=a&feature=b), which `qs` doesn't do. */
 export const getAiUsage = (params: AiUsageParams) => {
   const search = new URLSearchParams({ from: params.from, to: params.to, tz: params.tz });
-  for (const key of ['userId', 'feature', 'model'] as const) {
+  for (const key of ['userId', 'feature', 'model', 'provider'] as const) {
     for (const value of params[key] ?? []) search.append(key, value);
   }
   return apiFetch<AiUsageReport>(`/ai-usage?${search.toString()}`);
@@ -2768,7 +2772,7 @@ export interface JobApplyRow {
   forceInclude?: boolean;
   /** A person moved it out of Worth applying: it is in Invalid role (even if approved) and is not scored. */
   markedInvalid?: boolean;
-  jdSource?: 'sheet' | 'ats_api' | 'html' | 'browser' | 'manual' | null;
+  jdSource?: 'sheet' | 'ats_api' | 'html' | 'browser' | 'manual' | 'scraper' | null;
   /** false: read from the page's text only (no job-site API or posting data), so it needs a check. */
   jdStructured?: boolean | null;
   postedDate?: string | null;
@@ -2856,7 +2860,17 @@ export interface JobApplyInfoPatch {
 }
 
 /** The job sheet: an uploaded .xlsx/.csv, or a Google Sheets link shared as "Anyone with the link". */
-export type JobApplySource = { file: File } | { sheetUrl: string };
+/** A sheet to read (preview or run); /sheet-preview takes only these. */
+export type JobSheetSource = { file: File } | { sheetUrl: string };
+export type JobApplySource = JobSheetSource | { day: string };
+
+/** What a run started from a scraper day took from it (`alreadyApplied`: left out, newest first, at most 200). */
+export interface JobApplyFromDay {
+  approved: number;
+  withText: number;
+  alreadyApplied: { url: string; company: string; title: string; appliedAt: string | null }[];
+  alreadyAppliedCount: number;
+}
 
 /** Without `selection` the run checks the jobs and waits at 'screened' for profiles per location group. */
 export const createJobApplyRun = (
@@ -2865,11 +2879,12 @@ export const createJobApplyRun = (
 ) => {
   const form = new FormData();
   if ('file' in source) form.append('file', source.file);
+  else if ('day' in source) form.append('day', source.day);
   else form.append('sheetUrl', source.sheetUrl);
   if (opts.selection) form.append('selection', JSON.stringify(opts.selection));
   if (opts.threshold !== undefined) form.append('threshold', String(opts.threshold));
   form.append('maxAgeDays', String(opts.maxAgeDays));
-  return apiFetch<{ runId: string; status: JobApplyRunStatus; total: number }>('/job-applies/runs', {
+  return apiFetch<{ runId: string; status: JobApplyRunStatus; total: number; fromDay?: JobApplyFromDay }>('/job-applies/runs', {
     method: 'POST',
     body: form,
     timeoutMs: 120_000,
@@ -3169,7 +3184,7 @@ export interface JobSheetPreview {
 }
 
 /** Read a job sheet (link or file) without starting a run: job counts, or a 400 explaining the problem. */
-export const previewJobSheet = (source: JobApplySource) => {
+export const previewJobSheet = (source: JobSheetSource) => {
   const form = new FormData();
   if ('file' in source) form.append('file', source.file);
   else form.append('sheetUrl', source.sheetUrl);
@@ -3891,9 +3906,13 @@ export type ScrapedJob = {
   location: string;
   postedAt: string | null;
   firstSeenAt: string;
+  /** First-seen day in the team time zone (YYYY-MM-DD). */
+  day: string;
   sites: { site: string; firstSeenAt: string }[];
   possibleDuplicate: boolean;
   manual: boolean;
+  /** Who added a manual job (empty for scraped ones). */
+  addedBy: string;
   exportedAt: string | null;
   applied: boolean;
   details: 'pending' | 'fetching' | 'done' | 'failed' | 'closed' | null;
@@ -3920,6 +3939,8 @@ export type ScrapedJobsParams = {
   page?: number;
   limit?: number;
   sort?: 'posted' | 'seen';
+  /** Omitted = hide skipped jobs and jobs the team applied to. */
+  show?: 'all';
 };
 
 export type ScraperSiteSummary = { site: string; seen: number; new: number; le1k: number; unknown: number };
@@ -3953,7 +3974,8 @@ export type SiteProgress = {
   startedAt: string | null;
   finishedAt: string | null;
 };
-export type ScrapeSchedule = { enabled: boolean; time: string; timezone: string; sites: string[] };
+/** `days`: local weekdays that run, Monday=0 … Sunday=6; missing (older backend) means every day. */
+export type ScrapeSchedule = { enabled: boolean; time: string; timezone: string; sites: string[]; days?: number[] };
 /** Timestamps are naive-UTC ISO strings (no "Z"). */
 export type ScrapeRun = {
   id: string;
@@ -3992,36 +4014,81 @@ export type ScraperStatus = {
 };
 
 export const getScraperStatus = () => apiFetch<ScraperStatus>('/job-scraper/status');
-export type SheetSettings = { sheetUrl: string; scrapedTab: string; manualRawTab: string; manualTab: string };
+export type SheetSettings = { sheetUrl: string; manualSheetUrl: string };
 export type ScraperSettings = { schedule: ScrapeSchedule; sheet: SheetSettings; serviceAccount: string | null };
 export const getScraperSettings = () => apiFetch<ScraperSettings>('/job-scraper/settings');
 export const saveScraperSettings = (schedule: ScrapeSchedule) =>
   putJSON<ScraperSettings>('/job-scraper/settings', { schedule });
-export const saveSheetSettings = (sheet: SheetSettings) => putJSON<ScraperSettings>('/job-scraper/settings', { sheet });
+/** Only the fields sent change; an empty string clears a link. */
+export const saveSheetSettings = (sheet: Partial<SheetSettings>) => putJSON<ScraperSettings>('/job-scraper/settings', { sheet });
 
 /** `POST /job-scraper/export`: the jobs-list filters as JSON (lists are arrays), plus the target tab. */
 export type ExportBody = {
   site?: string; size?: string[]; role?: string[]; postedFrom?: string; postedTo?: string;
   exported?: 'yes' | 'no'; source?: 'scraped' | 'manual'; run?: string; dup?: string; q?: string; sort?: string;
   closed?: 'show'; nonswe?: 'show';
-  target: 'day' | 'scraped' | 'manual';
+  target: 'day' | 'scraped';
   /** `day` only; empty means the default date tab. */
   tab?: string;
   dryRun?: boolean;
+  /** Day page: export that day's jobs matching `filters` (the day-jobs query params, all strings). */
+  day?: string;
+  filters?: Record<string, string>;
 };
 export type ExportResult = {
   count: number; added: number; alreadyInSheet?: number; alreadyInTab?: number; remaining: number; tab: string; tabExists?: boolean; tabUrl?: string; sheetTitle: string | null; sheetUrl: string; serviceAccount: string | null;
 };
 export const exportScrapedJobs = (body: ExportBody) => postJSON<ExportResult>('/job-scraper/export', body);
-export type ManualImportResult = { imported: number; duplicate: number; invalid: number; detailsQueued: number; tab: string };
+export type ManualImportResult = { imported: number; duplicate: number; skipped: number; detailsQueued: number; remaining: number; tab: string; sheetUrl: string };
 export const importManualJobs = () => postJSON<ManualImportResult>('/job-scraper/manual-import', {});
 export const retryJobDetails = (id: string) => postJSON<{ id: string; details: string }>(`/job-scraper/jobs/${id}/retry-details`, {});
 /** `null` or an empty list runs every site. */
 export const startScrapeRun = (sites: string[] | null) => postJSON<ScrapeRun>('/job-scraper/runs', { sites: sites ?? [] });
 export const cancelScrapeRun = (id: string) => postJSON<ScrapeRun>(`/job-scraper/runs/${encodeURIComponent(id)}/cancel`, {});
-export const listScrapeRuns = (page: number, limit: number) =>
-  apiFetch<{ runs: ScrapeRunRow[]; pagination: Pagination }>(`/job-scraper/runs${qs({ page, limit })}`);
 export const getScrapeRun = (id: string) => apiFetch<ScrapeRun>(`/job-scraper/runs/${encodeURIComponent(id)}`);
+
+/** One team-local day (`YYYY-MM-DD`) of scraped jobs. `scrape` is null when no run started that day. */
+export type ScrapeDay = {
+  day: string;
+  scrape: { status: string; sitesDone: number; sitesTotal: number; limits: string[]; runIds: string[]; startedAt: string | null; finishedAt: string | null;
+    /** Latest all-sites run of the day that finished "done"; null when none. */
+    allSitesDone?: { finishedAt: string | null; newJobs?: number } | null } | null;
+  newJobs: number;
+  approved: number;
+  skipped: number;
+  toReview: number;
+  applied: { people: number; jobs: number };
+  ai: { readings: number; costUsd: number };
+};
+export type ReviewStatus = 'new' | 'approved' | 'skipped';
+/** Facts summary worked out once per job. `locations`: ISO codes ("US") and lowercase regions ("worldwide"). */
+export type JobFacts = {
+  workMode: 'remote' | 'hybrid' | 'onsite' | 'unknown' | null;
+  locations: string[];
+  workAuth: 'citizens_only' | 'no_sponsorship' | 'restricted' | 'unknown';
+  clearance: 'required' | 'preferred' | 'none' | 'unknown';
+  seniority: string | null;
+  minYears: number | null;
+  source: 'rules' | 'ai';
+};
+export type DayJob = ScrapedJob & {
+  review: ReviewStatus | null;
+  /** A name, or "duplicate of YYYY-MM-DD" for a review inherited from an earlier duplicate. */
+  reviewBy: string | null;
+  reviewAt: string | null;
+  facts: JobFacts | null;
+};
+/** `GET /job-scraper/days/{day}/jobs` query: every value a string, so the same object (minus paging) is a review `filters`. */
+export type DayJobsParams = Record<string, string>;
+export type ReviewBody = { status: ReviewStatus; ids: string[] } | { status: ReviewStatus; filters: Record<string, string> };
+
+export const listScrapeDays = (limit = 30) => apiFetch<ScrapeDay[]>(`/job-scraper/days${qs({ limit })}`);
+export const getScrapeDay = (day: string) =>
+  apiFetch<ScrapeDay[]>(`/job-scraper/days${qs({ day, limit: 1 })}`).then((rows) => rows[0] ?? null);
+export const listDayJobs = (day: string, params: DayJobsParams) =>
+  apiFetch<{ jobs: DayJob[]; pagination: Pagination }>(`/job-scraper/days/${encodeURIComponent(day)}/jobs${qs(params)}`);
+export const reviewDayJobs = (day: string, body: ReviewBody) =>
+  postJSON<{ updated: number }>(`/job-scraper/days/${encodeURIComponent(day)}/review`, body);
 
 // ---------- evaluations ----------
 

@@ -5,7 +5,7 @@ import * as api from '../../api/endpoints';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import {
   JOB_SCRAPER_CLEAR_KEYS, JOB_SCRAPER_URL_DEFAULTS, ROLE_LABEL, SIZE_BAND_LABEL,
-  jobScraperCanClear, jobScraperListParams, parseJobScraperValues, parseUtc, type JobScraperKey,
+  jobScraperCanClear, jobScraperListParams, parseJobScraperValues, parseUtc,
 } from '../../lib/jobScraperFilters';
 import { presetOptions, rangeFor } from '../../lib/dateRange';
 import FilterBar, { FilterField } from '../filters/FilterBar';
@@ -15,22 +15,29 @@ import MultiSelect from '../MultiSelect';
 import Select from '../Select';
 import Pagination from '../Pagination';
 import { notify } from '../../lib/notify';
-import { JobsTable } from './JobsTable';
+import { Link } from 'react-router-dom';
+import { JobsTable, type ExtraColumn } from './JobsTable';
 import ExportModal from './ExportModal';
-import SheetSettingsModal from './SheetSettingsModal';
 
 const labelOptions = (labels: Record<string, string>) =>
   Object.entries(labels).map(([value, label]) => ({ value, label }));
 const BAND_OPTIONS = labelOptions(SIZE_BAND_LABEL);
 const ROLE_OPTIONS = labelOptions(ROLE_LABEL);
+const URL_DEFAULTS = { ...JOB_SCRAPER_URL_DEFAULTS, show: '' };
+const dayColumn: ExtraColumn<api.ScrapedJob> = {
+  header: 'Day',
+  cell: (j) => <Link className="link whitespace-nowrap" to={`/job-scraper/days/${j.day}`}>{j.day} ›</Link>,
+};
 const PRESETS = [{ value: 'all_time' as const, label: 'All time' }, ...presetOptions()];
 
-export default function JobsTab({ sites }: { sites: string[] }) {
+/** Every stored job: the old Jobs tab's filters/export/retry, plus a skipped-and-applied toggle and a link to each job's day. */
+export default function AllJobsTab({ sites }: { sites: string[] }) {
   const id = useId();
   const isAdmin = useAuth().user?.role === 'admin';
-  const [urlValues, patchUrl] = useUrlFilters(JOB_SCRAPER_URL_DEFAULTS);
+  const [urlValues, patchUrl] = useUrlFilters(URL_DEFAULTS);
   const filters = useMemo(() => parseJobScraperValues(urlValues), [urlValues]);
-  const params = useMemo(() => jobScraperListParams(filters), [filters]);
+  const showAll = urlValues.show === 'all';
+  const params = useMemo(() => ({ ...jobScraperListParams(filters), ...(showAll ? { show: 'all' as const } : {}) }), [filters, showAll]);
 
   const { data, error, isLoading } = useSWR(['job-scraper-jobs', params] as const, () => api.listScrapedJobs(params), {
     keepPreviousData: true,
@@ -40,12 +47,10 @@ export default function JobsTab({ sites }: { sites: string[] }) {
   const { data: runInfo } = useSWR(filters.run ? ['job-scraper-run', filters.run] as const : null, () => api.getScrapeRun(filters.run));
   const { mutate } = useSWRConfig();
   const { data: settings, mutate: refreshSettings } = useSWR('job-scraper-settings', api.getScraperSettings);
-  const [modal, setModal] = useState<'export' | 'sheet' | null>(null);
+  const [modal, setModal] = useState<'export' | null>(null);
   const [retrying, setRetrying] = useState<ReadonlySet<string>>(new Set());
   const retryingRef = useRef(new Set<string>());
-  const [importing, setImporting] = useState(false);
   const noSheet = !settings?.sheet.sheetUrl;
-  const noSheetTitle = noSheet ? 'Save the sheet link first' : undefined;
   // Admins can enter the link inside the export dialog.
   const exportBlocked = noSheet && !isAdmin;
 
@@ -64,19 +69,6 @@ export default function JobsTab({ sites }: { sites: string[] }) {
     }
   }
 
-  async function importManual() {
-    setImporting(true);
-    try {
-      const r = await api.importManualJobs();
-      notify.success(`Imported ${r.imported}, ${r.duplicate} already stored, ${r.invalid} invalid; fetching details for ${r.detailsQueued}`);
-      mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-jobs');
-    } catch (e) {
-      notify.error(e);
-    } finally {
-      setImporting(false);
-    }
-  }
-
   const runStarted = runInfo ? runInfo.startedAt ?? runInfo.createdAt : null;
 
   const siteOptions = [{ value: '', label: 'All sites' }, ...(filters.site && !sites.includes(filters.site) ? [...sites, filters.site] : sites).map((s) => ({ value: s, label: s }))];
@@ -87,8 +79,8 @@ export default function JobsTab({ sites }: { sites: string[] }) {
   return (
     <div className="space-y-4">
       <FilterBar
-        canClear={jobScraperCanClear(urlValues)}
-        onClear={() => patchUrl(Object.fromEntries(JOB_SCRAPER_CLEAR_KEYS.map((k) => [k, undefined])) as Partial<Record<JobScraperKey, string>>)}
+        canClear={jobScraperCanClear(urlValues) || showAll}
+        onClear={() => patchUrl(Object.fromEntries([...JOB_SCRAPER_CLEAR_KEYS, 'show'].map((k) => [k, undefined])))}
       >
         <SearchFilter label="Search" value={filters.q} onChange={(q) => patchUrl({ q })} placeholder="Title or company…" maxLength={100} />
         <FilterField label="Site" htmlFor={`${id}-site`}>
@@ -139,22 +131,20 @@ export default function JobsTab({ sites }: { sites: string[] }) {
           <input type="checkbox" checked={filters.nonswe === 'show'} disabled={filters.role.length > 0} onChange={(e) => patchUrl({ nonswe: e.target.checked ? 'show' : 'hide' })} />
           Show Not SWE
         </label>
+        <label className="flex items-center gap-2 self-end pb-2 text-sm" title="Skipped jobs and jobs the team applied to are hidden by default">
+          <input type="checkbox" checked={showAll} onChange={(e) => patchUrl({ show: e.target.checked ? 'all' : '' })} />
+          Show skipped and applied
+        </label>
       </FilterBar>
 
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn" disabled={exportBlocked} title={exportBlocked ? 'Ask an admin to set the sheet link' : undefined} onClick={() => setModal('export')}>Export to master sheet</button>
-        {isAdmin && <button type="button" className="btn" disabled={noSheet || importing} title={noSheetTitle} onClick={importManual}>Import from Manual(Raw)</button>}
-        {isAdmin && <button type="button" className="btn" disabled={!settings} onClick={() => setModal('sheet')}>Sheet settings</button>}
       </div>
 
       {modal === 'export' && settings && (
         <ExportModal filters={filters} sheet={settings.sheet} isAdmin={isAdmin} onSheetSaved={() => refreshSettings()}
           onClose={() => { setModal(null); refreshSettings(); }}
           onExported={() => { refreshSettings(); mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-jobs'); }} />
-      )}
-      {modal === 'sheet' && settings && (
-        <SheetSettingsModal sheet={settings.sheet} serviceAccount={settings.serviceAccount} onClose={() => setModal(null)}
-          onSaved={() => { setModal(null); refreshSettings(); }} />
       )}
 
       {filters.run && (
@@ -168,7 +158,7 @@ export default function JobsTab({ sites }: { sites: string[] }) {
 
       {!!data?.detailsPending && <p className="text-sm text-muted">{data.detailsPending} details pending</p>}
 
-      <JobsTable onRetry={retry} retrying={retrying} jobs={data?.jobs ?? []} loading={isLoading} error={error ? (error instanceof Error ? error.message : 'Unknown error') : undefined} />
+      <JobsTable onRetry={retry} retrying={retrying} extraColumns={[dayColumn]} jobs={data?.jobs ?? []} loading={isLoading} error={error ? (error instanceof Error ? error.message : 'Unknown error') : undefined} />
 
       <Pagination
         info={data?.pagination}
