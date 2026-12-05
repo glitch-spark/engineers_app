@@ -39,7 +39,7 @@ export default function Statistics() {
         {tab === 'conversion' ? <ConversionTab />
           : tab === 'interviews' ? <InterviewStatsTab />
           : tab === 'resume-compare' ? <ResumeCompareTab />
-            : <><FramedTab /><AiUsageCard embedded /></>}
+            : <><FramedTab /><AiUsageCard /></>}
       </Tabs>
     </div>
   );
