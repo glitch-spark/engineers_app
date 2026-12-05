@@ -38,6 +38,7 @@ import type { Interview } from '../components/interview/types';
 import { safeHref } from '../lib/safeHref';
 import { useBriefDownload } from '../components/interview/useBriefDownload';
 import { SummaryOnlyView } from '../components/interview/InterviewSummary';
+import RoundEvaluationSection from '../components/interview/RoundEvaluationSection';
 import NameWithAvatar from '../components/NameWithAvatar';
 
 type StepTone = 'done' | 'failed' | 'muted' | 'pending';
@@ -279,6 +280,7 @@ export default function InterviewFocusPage() {
             entry={selected}
             index={history.findIndex((e) => e.id === selected.id)}
             canEdit={canEdit}
+            ownerId={createdById ?? ''}
             briefing={briefing}
             onBrief={() => void startBrief(iv, selected.id)}
             onEditDetails={() => setPanel({ mode: 'editRound', roundId: selected.id })}
@@ -461,6 +463,7 @@ function StageWorkspace({
   entry,
   index,
   canEdit,
+  ownerId,
   briefing,
   onBrief,
   onEditDetails,
@@ -470,6 +473,7 @@ function StageWorkspace({
   entry: InterviewStageEntry;
   index: number;
   canEdit: boolean;
+  ownerId: string;
   briefing: boolean;
   onBrief: () => void;
   onEditDetails: () => void;
@@ -572,6 +576,7 @@ function StageWorkspace({
           onBlur={() => { void flush(); }}
           placeholder={canEdit ? 'What went well, what to prepare for next time…' : 'No notes for this round.'}
         />
+        <RoundEvaluationSection interviewId={interviewId} ownerId={ownerId} round={entry} />
       </div>
     </section>
   );

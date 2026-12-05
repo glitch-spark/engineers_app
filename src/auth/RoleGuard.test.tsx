@@ -29,4 +29,9 @@ describe('RoleGuard', () => {
     at('/users');
     expect(screen.getByText('dash')).toBeTruthy();
   });
+  it('staff can open /offers', () => {
+    auth.role = 'staff';
+    at('/offers');
+    expect(screen.getByText('page')).toBeTruthy();
+  });
 });

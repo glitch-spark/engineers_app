@@ -16,6 +16,7 @@ import {
 import * as api from '../../api/endpoints';
 import { useChartTheme } from '../../theme/useChartTheme';
 import { useTheme } from '../../theme/ThemeProvider';
+import ScoreTrendChart from './ScoreTrendChart';
 import Segmented from '../Segmented';
 import DateRangeFilter, { type DateRangeValue } from '../filters/DateRangeFilter';
 import { isoDay } from '../../lib/dateRange';
@@ -201,6 +202,8 @@ export default function ProfileMetricsPanel({ accountId }: { accountId: string }
                 fmt={scoreText} />
             </Card>
           </div>
+
+          <ScoreTrendChart accountId={accountId} />
 
           {m.rounds && <RoundsTable rounds={m.rounds} range={range} color={c.self} />}
           {compare && <CompareTable compare={compare} bench={bench} range={range} />}

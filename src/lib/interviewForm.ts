@@ -1,7 +1,9 @@
 /** Pure state helpers for the Application + Round interview form. */
 import type {
   AppliedByInput, AppliedByOption, CallerInput, InterviewStageEntry, NoMatchReason, ResumeLinkInput, RoundInput,
+  InterviewStageInput, RoundInterviewer,
 } from '../api/endpoints';
+import { blankInterviewer, interviewersFromForm } from './roundDetails';
 import {
   INTERVIEW_STAGE_ORDER, JUST_FIXING_TIME, normalizeInterviewStatus, statusNotePrompt, statusReasonPrompt, type InterviewStatusValue,
 } from './stageBadge';
@@ -14,6 +16,10 @@ export type ApplicationFormState = {
   companyName: string;
   appliedPosition: string;
   jobUrl: string;
+  /** The company's website ('' = none); edited on an existing interview only. */
+  companyUrl: string;
+  /** AI summary of the company's website (editable text). */
+  companyResearch: string;
   link: LinkChoice;
   /** Who applied: '' = not set, SELF, or a bidder id. */
   appliedBy: string;
@@ -81,6 +87,11 @@ export type RoundFormState = {
   durationMin: number;
   status: InterviewStatusValue;
   interviewerName: string;
+  /** Owner / admin only, existing rounds only: the round's interviewers (replace the saved list). */
+  interviewers: RoundInterviewer[];
+  /** '' = not set. */
+  interviewType: string;
+  meetingUrl: string;
   note: string;
   /** The recruiter's reason (Canceled) or feedback (Passed / Rejected); sent only with those statuses. */
   statusNote: string;
@@ -108,7 +119,7 @@ export const DURATION_OPTIONS = [15, 30, 45, 60, 90, 120];
 
 export function blankApplication(): ApplicationFormState {
   return {
-    accountId: '', companyName: '', appliedPosition: '', jobUrl: '', link: { mode: 'search' }, appliedBy: '',
+    accountId: '', companyName: '', appliedPosition: '', jobUrl: '', companyUrl: '', companyResearch: '', link: { mode: 'search' }, appliedBy: '',
     appliedByTouched: false,
   };
 }
@@ -125,6 +136,9 @@ export function blankRound(
     durationMin: DEFAULT_DURATION_MIN,
     status: 'scheduled',
     interviewerName: '',
+    interviewers: [],
+    interviewType: '',
+    meetingUrl: '',
     note: '',
     statusNote: '',
     statusReason: '',
@@ -154,6 +168,12 @@ export function roundFromEntry(e: InterviewStageEntry, tz: string = browserZone(
     durationMin: minutes > 0 ? minutes : DEFAULT_DURATION_MIN,
     status: normalizeInterviewStatus(e.status) || 'scheduled',
     interviewerName: e.interviewerName || '',
+    // A round with only the old single name starts the list with it.
+    interviewers: e.interviewers?.length
+      ? e.interviewers.map((i) => ({ ...i }))
+      : e.interviewerName ? [{ ...blankInterviewer(), name: e.interviewerName }] : [],
+    interviewType: e.interviewType || '',
+    meetingUrl: e.meetingUrl || '',
     note: e.note || '',
     statusNote: e.statusNote || '',
     statusReason: e.statusReason || '',
@@ -219,6 +239,15 @@ export function roundPayload(r: RoundFormState, tz: string = browserZone()): Rou
     // Left out for a status that takes no reason: the server clears the saved one when the status changes.
     ...(statusReasonOf(r) ? { statusReason: statusReasonOf(r) } : {}),
     ...(caller ? { caller } : {}),
+  };
+}
+
+/** The owner/admin-only round details for the round PATCH ('' clears the type and the link). */
+export function roundDetailsPayload(r: RoundFormState): Pick<InterviewStageInput, 'interviewers' | 'interviewType' | 'meetingUrl'> {
+  return {
+    interviewers: interviewersFromForm(r.interviewers),
+    interviewType: r.interviewType as InterviewStageInput['interviewType'],
+    meetingUrl: r.meetingUrl.trim(),
   };
 }
 

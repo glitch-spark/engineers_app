@@ -14,6 +14,7 @@ import {
   nextStage,
   reschedulePayload,
   roundFromEntry,
+  roundDetailsPayload,
   roundPayload,
   type ApplicationFormState,
   type InterviewFormMode,
@@ -38,6 +39,8 @@ function applicationFromInterview(iv: Interview): ApplicationFormState {
     companyName: iv.companyName || '',
     appliedPosition: iv.appliedPosition || '',
     jobUrl: iv.jobUrl || '',
+    companyUrl: iv.companyUrl || '',
+    companyResearch: iv.companyResearch || '',
     link: iv.resumeLink ? { mode: 'keep' } : { mode: 'search' },
     appliedBy: iv.appliedBy ? (iv.appliedBy.kind === 'self' ? SELF : iv.appliedBy.bidderId || '') : '',
     // Saved already: a profile change doesn't replace it.
@@ -67,6 +70,7 @@ export default function InterviewForm({
   prefill,
   onSaved,
   onCancel,
+  onResearched,
 }: {
   mode: InterviewFormMode;
   interview?: Interview | null;
@@ -74,6 +78,8 @@ export default function InterviewForm({
   prefill?: RoundPrefill;
   onSaved: (saved: Interview) => void;
   onCancel: () => void;
+  /** Company research was saved on the interview (outside the form's own Save). */
+  onResearched?: (res: { companyUrl: string; companyResearch: string }) => void;
 }) {
   const idPrefix = useId();
   const { tz } = useInterviewTimezone();
@@ -83,6 +89,8 @@ export default function InterviewForm({
     ? (typeof interview.createdBy === 'object' ? interview.createdBy?._id : interview.createdBy)
     : user?.id;
   // The owner, Admin and interview managers assign the caller.
+  // Interviewers, type and meeting link: the owner and Admin only (the server refuses an interview manager).
+  const detailsEditable = mode === 'editRound' && (user?.role === 'admin' || ownerId === user?.id);
   const callerEditable = mode !== 'editRound' || user?.role === 'admin' || user?.role === 'interview_manager' || ownerId === user?.id;
   const history = interview?.stageHistory ?? [];
   const entry = mode === 'editRound' ? history.find((e) => e.id === roundId) : undefined;
@@ -140,10 +148,12 @@ export default function InterviewForm({
         // Sent when new or changed, so an edit never re-checks a bidder saved earlier.
         appliedBy: mode === 'new' || app.appliedBy !== savedApp.appliedBy ? appliedByPayload(app.appliedBy) : undefined,
       };
+      // Company website and summary exist on a saved interview only ("" clears the website).
+      const savedBody = { ...appBody, companyUrl: app.companyUrl.trim(), companyResearch: app.companyResearch };
       if (mode === 'new') {
         saved = await api.createInterview({ ...appBody, round: roundPayload(round, tz) });
       } else if (mode === 'editDetails' && interview) {
-        saved = await api.updateInterview(interview._id, appBody);
+        saved = await api.updateInterview(interview._id, savedBody);
       } else if (mode === 'addRound' && interview) {
         saved = await api.addInterviewStage(interview._id, {
           ...roundPayload(round, tz),
@@ -152,10 +162,11 @@ export default function InterviewForm({
             ? { previousStatusNote: previousFeedback.trim() } : {}),
         });
       } else if (mode === 'editRound' && interview && roundId) {
-        if (JSON.stringify(app) !== JSON.stringify(savedApp)) await api.updateInterview(interview._id, appBody);
+        if (JSON.stringify(app) !== JSON.stringify(savedApp)) await api.updateInterview(interview._id, savedBody);
         const body: api.InterviewStageInput = {
           ...roundPayload(round, tz),
           ...(reschedule ? reschedulePayload(round.rescheduleReason, round.rescheduleNote) : {}),
+          ...(detailsEditable ? roundDetailsPayload(round) : {}),
         };
         if (!round.callerEnabled && entry?.caller?.enabled) body.caller = { enabled: false };
         saved = await api.updateInterviewStage(interview._id, roundId, body);
@@ -187,6 +198,7 @@ export default function InterviewForm({
             idPrefix={idPrefix}
             savedLink={interview?.resumeLink}
             interviewId={interview?._id}
+            onResearched={onResearched}
             savedAppliedBy={interview?.appliedBy}
             autoAppliedBy={mode === 'new'}
           />
@@ -215,6 +227,7 @@ export default function InterviewForm({
             callerEditable={callerEditable}
             ownerId={ownerId}
             reschedule={reschedule}
+            details={detailsEditable}
           />
         )}
         {previousOpen && previous && (

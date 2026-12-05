@@ -13,6 +13,8 @@ import CountrySelect from '../components/CountrySelect';
 import Select from '../components/Select';
 import PageHeader from '../components/PageHeader';
 import ProfileMetricsPanel from '../components/profiles/ProfileMetricsPanel';
+import ExperienceEditor from '../components/profiles/ExperienceEditor';
+import StoriesEditor from '../components/profiles/StoriesEditor';
 import Tabs from '../components/Tabs';
 import { PROFILE_REGION_OPTIONS } from '../lib/countries';
 import {
@@ -23,7 +25,11 @@ import {
 const PROFILE_TABS = [
   { key: 'profile', label: 'Profile' },
   { key: 'metrics', label: 'Metrics' },
+  { key: 'experience', label: 'Experience' },
+  { key: 'stories', label: 'Stories' },
 ];
+const TAB_KEYS = PROFILE_TABS.map((t) => t.key);
+const EMPTY_LIST: never[] = [];
 
 type AccShape = ProfileDoc;
 
@@ -135,11 +141,12 @@ function EditProfile({ id }: { id: string }) {
   const navigate = useNavigate();
   // The open tab lives in the URL (?tab=metrics), so a link or a reload lands on it.
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'metrics' ? 'metrics' : 'profile';
+  const rawTab = params.get('tab') ?? '';
+  const tab = TAB_KEYS.includes(rawTab) ? rawTab : 'profile';
   const setTab = (key: string) =>
     setParams((prev) => {
       const next = new URLSearchParams(prev);
-      if (key === 'metrics') next.set('tab', key);
+      if (key !== 'profile') next.set('tab', key);
       else next.delete('tab');
       return next;
     }, { replace: true });
@@ -174,7 +181,14 @@ function EditProfile({ id }: { id: string }) {
       <Tabs tabs={PROFILE_TABS} value={tab} onChange={setTab} ariaLabel="Profile sections">
         {tab === 'metrics' && <ProfileMetricsPanel accountId={id} />}
         {/* Kept mounted (hidden) on the Metrics tab, so unsaved prompt edits survive switching tabs. */}
-        <div className="space-y-6" hidden={tab === 'metrics'}>
+        {/* The record editors stay mounted too, so unsaved drafts survive switching tabs. */}
+        <div hidden={tab !== 'experience'}>
+          <ExperienceEditor accountId={id} saved={account.experiences ?? EMPTY_LIST} onSaved={(experiences) => savedInto(['experiences'])({ experiences })} />
+        </div>
+        <div hidden={tab !== 'stories'}>
+          <StoriesEditor accountId={id} saved={account.stories ?? EMPTY_LIST} onSaved={(stories) => savedInto(['stories'])({ stories })} />
+        </div>
+        <div className="space-y-6" hidden={tab !== 'profile'}>
           <Details id={id} account={account} onSaved={savedInto(DETAIL_FIELDS)} />
 
           <ResumesSection accountId={id} initial={account.resumes} onSaved={savedInto(RESUME_FIELDS)} />

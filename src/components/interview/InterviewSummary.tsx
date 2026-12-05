@@ -22,6 +22,8 @@ import { TailoredScore } from '../jobApplies/Suggestions';
 import { KIND_LABEL } from './CompanyMatchField';
 import { LinkedResumeDownload, reasonLabel } from './LinkedResumeCard';
 import { safeHref } from '../../lib/safeHref';
+import RoundEvaluationSection from './RoundEvaluationSection';
+import RoundDetailsView, { CompanyResearchView } from './RoundDetailsView';
 
 function when(iso: string | null | undefined, end: string | null | undefined, tz: string): string {
   if (!iso) return 'No date';
@@ -150,6 +152,8 @@ type SummaryProps = {
   onEditDetails: () => void;
   /** Opens the change-time dialog for a round (managers, who cannot open the full round form). */
   onReschedule?: (roundId: string) => void;
+  /** Starts an offer from this round (the owner and Admin; absent = no action). */
+  onAddOffer?: (roundId: string) => void;
   /** The round to scroll to and highlight (a caller round opened from the Caller interviews tab). */
   focusRoundId?: string;
   /** A caller was assigned from the pane: the saved interview. */
@@ -179,6 +183,7 @@ function FullSummary({
   onDeleteRound,
   onEditDetails,
   onReschedule,
+  onAddOffer,
   focusRoundId,
   onCallerSaved,
 }: SummaryProps) {
@@ -248,10 +253,13 @@ function FullSummary({
           </div>
           {spot.kind === 'last' && <StatusNote status={spotRound.status} reason={spotRound.statusReason} note={spotRound.statusNote} className="mt-2" />}
           <div className="mt-1.5 text-sm">
-            {spotRound.interviewerName
-              ? <span className="text-body">with {spotRound.interviewerName}</span>
-              : canEdit && spot.kind === 'next' && <QuickAdd label="Add interviewer" onClick={() => onEditRound(spotRound.id)} />}
+            {spotRound.interviewers?.length
+              ? null
+              : spotRound.interviewerName
+                ? <span className="text-body">with {spotRound.interviewerName}</span>
+                : canEdit && spot.kind === 'next' && <QuickAdd label="Add interviewer" onClick={() => onEditRound(spotRound.id)} />}
           </div>
+          <RoundDetailsView round={spotRound} />
           {spotRound.caller?.enabled && (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
               <PhoneCall size={14} className="text-sky-600" aria-hidden />
@@ -294,6 +302,7 @@ function FullSummary({
               <span className="block truncate">{iv.jobUrl}</span>
             ) : canEdit ? <QuickAdd label="Add job link" onClick={onEditDetails} /> : '—'}
           </dd>
+          <CompanyResearchView url={iv.companyUrl} research={iv.companyResearch} />
           <dt className="text-muted">Resume</dt>
           <dd className="min-w-0">
             {iv.resumeLink?.kind === 'none' ? (
@@ -374,6 +383,7 @@ function FullSummary({
                         ...(canSetStatus && !canEdit && onReschedule ? [
                           { label: 'Change time', onSelect: () => onReschedule(e.id) },
                         ] : []),
+                        ...(canEdit && onAddOffer ? [{ label: 'Add offer', onSelect: () => onAddOffer(e.id) }] : []),
                         ...(canEdit ? [
                           { label: 'Edit round', onSelect: () => onEditRound(e.id) },
                           { label: 'Delete round', danger: true, onSelect: () => onDeleteRound(e.id) },
@@ -383,7 +393,7 @@ function FullSummary({
                   </span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                  {e.interviewerName && <span>with {e.interviewerName}</span>}
+                  {!e.interviewers?.length && e.interviewerName && <span>with {e.interviewerName}</span>}
                   {e.caller?.enabled && (
                     <span className="inline-flex flex-wrap items-center gap-1.5">
                       <PhoneCall size={12} aria-hidden />
@@ -391,7 +401,9 @@ function FullSummary({
                     </span>
                   )}
                 </div>
+                {e.id !== spotRound?.id && <RoundDetailsView round={e} />}
                 <StatusNote status={e.status} reason={e.statusReason} note={e.statusNote} className="mt-1.5" />
+                <RoundEvaluationSection interviewId={iv._id} ownerId={typeof iv.createdBy === 'object' ? iv.createdBy._id : iv.createdBy} round={e} />
                 {preview && (
                   <div className="mt-1.5 rounded-lg bg-zinc-50 px-2.5 py-1.5 text-xs text-body dark:bg-zinc-900/60">
                     <p className={open ? 'whitespace-pre-wrap' : 'line-clamp-2'}>

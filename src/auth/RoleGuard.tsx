@@ -16,6 +16,7 @@ const STAFF_ALLOWED = [
   '/statistics',
   '/interviews',
   '/interview',
+  '/offers',
   '/resume',
   '/job-applies',
   '/bidders',

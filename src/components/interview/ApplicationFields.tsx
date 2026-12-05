@@ -8,6 +8,7 @@ import { NO_MATCH_REASONS, SELF, defaultAppliedBy, type ApplicationFormState } f
 import type { InterviewAppliedBy, InterviewResumeLink, NoMatchReason } from '../../api/endpoints';
 import CompanyMatchField from './CompanyMatchField';
 import LinkedResumeCard from './LinkedResumeCard';
+import CompanyResearchField from './CompanyResearchField';
 
 const POSITION_SUGGESTIONS = ['Backend', 'Frontend', 'Fullstack', 'AI / ML', 'Mobile', 'DevOps', 'Data', 'QA', 'Other'];
 
@@ -24,6 +25,7 @@ export default function ApplicationFields({
   idPrefix,
   savedLink,
   interviewId,
+  onResearched,
   savedAppliedBy,
   autoAppliedBy,
 }: {
@@ -34,6 +36,7 @@ export default function ApplicationFields({
   /** Editing: the interview's current link, shown while `app.link` is `keep`. */
   savedLink?: InterviewResumeLink | null;
   interviewId?: string;
+  onResearched?: (res: { companyUrl: string; companyResearch: string }) => void;
   /** Editing: who applied as saved (its bidder stays listed after being archived or moved). */
   savedAppliedBy?: InterviewAppliedBy | null;
   /** New interview: fill "Applied by" with the profile's default until the user picks. */
@@ -242,6 +245,9 @@ export default function ApplicationFields({
           />
         </div>
       </div>
+      {interviewId && (
+        <CompanyResearchField app={app} onChange={onChange} disabled={disabled} idPrefix={idPrefix} interviewId={interviewId} onResearched={onResearched} />
+      )}
     </fieldset>
   );
 }

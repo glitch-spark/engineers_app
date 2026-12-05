@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Plus, X } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import { useAuth } from '../../auth/useAuth';
@@ -62,6 +63,7 @@ export default function InterviewPanel({
   onChanged?: (iv: Interview | null) => void;
 }) {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { tz } = useInterviewTimezone();
   const titleId = useId();
   const panelRef = useRef<HTMLElement>(null);
@@ -206,6 +208,7 @@ export default function InterviewPanel({
               onDeleteRound={(id) => setConfirm({ kind: 'round', id })}
               onEditDetails={() => openForm('editDetails')}
               onReschedule={setRescheduleId}
+              onAddOffer={canEdit ? (rid) => navigate(`/offers?new=1&interviewId=${encodeURIComponent(iv._id)}&roundId=${encodeURIComponent(rid)}`) : undefined}
               focusRoundId={focusRoundId}
               onCallerSaved={applySaved}
             />
@@ -243,6 +246,7 @@ export default function InterviewPanel({
               setMode('view');
             }}
             onCancel={() => (iv ? setMode('view') : onClose())}
+            onResearched={(res) => iv && applySaved({ ...iv, ...res })}
           />
         )}
       </aside>

@@ -36,7 +36,7 @@ afterEach(cleanup);
 describe('InterviewForm: why a round was rescheduled', () => {
   it('does not ask when the time is unchanged', async () => {
     edit(iv());
-    fireEvent.change(screen.getByLabelText('Interviewer'), { target: { value: 'Sam' } });
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'Sam called' } });
     expect(screen.queryByLabelText(WHY)).toBeNull();
     fireEvent.click(saveButton());
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
