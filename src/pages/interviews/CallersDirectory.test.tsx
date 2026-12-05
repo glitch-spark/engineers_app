@@ -5,10 +5,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import CallersDirectory from './CallersDirectory';
 import { callerPickerOptions } from '../../lib/useCallers';
+import { notify } from '../../lib/notify';
 
 const m = vi.hoisted(() => ({
   listCallers: vi.fn(), getCallerOverview: vi.fn(), updateCaller: vi.fn(),
-  listCallerTeams: vi.fn(), getCallerTeamsConnection: vi.fn(),
+  listCallerTeams: vi.fn(), getCallerTeamsConnection: vi.fn(), setCallerLogin: vi.fn(),
 }));
 vi.mock('../../api/endpoints', async () => ({
   ...(await vi.importActual<typeof import('../../api/endpoints')>('../../api/endpoints')),
@@ -139,6 +140,131 @@ describe('CallersDirectory', () => {
     expect(screen.queryByText(/Individual callers/)).toBeNull();
     expect(m.listCallerTeams).not.toHaveBeenCalled();
     expect(m.getCallerTeamsConnection).not.toHaveBeenCalled();
+  });
+});
+
+const withLogin = (c: object, state: string) => ({ ...c, login: { state, lastLoginAt: null } });
+const openMenu = async (name: string, item: string) => {
+  await screen.findByRole('link', { name });
+  fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }));
+  fireEvent.click(await screen.findByText(item));
+};
+const confirmBtn = (name: string) => within(screen.getByRole('dialog')).getByRole('button', { name });
+
+describe('CallersDirectory app login', () => {
+  beforeEach(() => { m.setCallerLogin.mockResolvedValue(omar); });
+
+  it('shows the App login column and a chip per state for managers', async () => {
+    m.listCallers.mockResolvedValue({
+      callers: [withLogin(omar, 'none'), withLogin(lee, 'temporary'), withLogin({ ...omar, _id: 'c4', name: 'Zed' }, 'active'), withLogin({ ...lee, _id: 'c5', name: 'Kim' }, 'closed')],
+      canManage: true,
+    });
+    renderIt();
+    await screen.findByRole('columnheader', { name: 'App login' });
+    const row = (n: string) => screen.getByRole('link', { name: n }).closest('tr')!;
+    expect(within(row('Omar')).getByText('No login')).toBeTruthy();
+    expect(within(row('Lee')).getByText('Temporary password')).toBeTruthy();
+    expect(within(row('Zed')).getByText('Active')).toBeTruthy();
+    expect(within(row('Kim')).getByText('Closed')).toBeTruthy();
+  });
+
+  it('hides the column and login actions when the server sends no login (older backend)', async () => {
+    renderIt();
+    await screen.findByRole('link', { name: 'Omar' });
+    expect(screen.queryByRole('columnheader', { name: 'App login' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Omar' }));
+    await screen.findByText('Edit');
+    expect(screen.queryByText('Create login')).toBeNull();
+  });
+
+  it('hides login state from non-managers', async () => {
+    m.listCallers.mockResolvedValue({ callers: [omar, lee], canManage: false });
+    renderIt();
+    await screen.findByRole('link', { name: 'Omar' });
+    expect(screen.queryByRole('columnheader', { name: 'App login' })).toBeNull();
+  });
+
+  it('creates a login with the default password', async () => {
+    m.listCallers.mockResolvedValue({ callers: [withLogin(omar, 'none')], canManage: true });
+    renderIt();
+    await openMenu('Omar', 'Create login');
+    expect((screen.getByLabelText('Password') as HTMLInputElement).value).toBe('123456');
+    const before = m.listCallers.mock.calls.length;
+    fireEvent.click(confirmBtn('Create login'));
+    await waitFor(() => expect(m.setCallerLogin).toHaveBeenCalledWith('c1', { action: 'set', password: '123456' }));
+    await waitFor(() => expect(m.listCallers.mock.calls.length).toBeGreaterThan(before));
+    expect(notify.success).toHaveBeenCalledWith('Login created for Omar');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('opens the dialog from the chip', async () => {
+    m.listCallers.mockResolvedValue({ callers: [withLogin(omar, 'none')], canManage: true });
+    renderIt();
+    fireEvent.click(await screen.findByRole('button', { name: 'No login' }));
+    expect(screen.getByRole('dialog').textContent).toContain('Create a login for Omar');
+  });
+
+  it('resets a password with a typed one', async () => {
+    m.listCallers.mockResolvedValue({ callers: [withLogin(lee, 'temporary')], canManage: true });
+    renderIt();
+    await openMenu('Lee', 'Reset password');
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'new-pass-9' } });
+    fireEvent.click(confirmBtn('Reset password'));
+    await waitFor(() => expect(m.setCallerLogin).toHaveBeenCalledWith('c2', { action: 'set', password: 'new-pass-9' }));
+    expect(notify.success).toHaveBeenCalledWith('Password reset for Lee');
+  });
+
+  it('keeps the dialog open and shows the server message on a rejected password', async () => {
+    m.setCallerLogin.mockRejectedValue(new Error('Password must be 6 to 72 characters.'));
+    m.listCallers.mockResolvedValue({ callers: [withLogin(omar, 'none')], canManage: true });
+    renderIt();
+    await openMenu('Omar', 'Create login');
+    fireEvent.click(confirmBtn('Create login'));
+    expect((await screen.findByRole('alert')).textContent).toBe('Password must be 6 to 72 characters.');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('sends one request for a double click', async () => {
+    m.setCallerLogin.mockReturnValue(new Promise(() => {}));
+    m.listCallers.mockResolvedValue({ callers: [withLogin(omar, 'none')], canManage: true });
+    renderIt();
+    await openMenu('Omar', 'Create login');
+    const btn = confirmBtn('Create login');
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    expect(m.setCallerLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes and reopens a login from the row menu', async () => {
+    m.listCallers.mockResolvedValue({ callers: [withLogin(omar, 'active')], canManage: true });
+    renderIt();
+    await openMenu('Omar', 'Close login');
+    await waitFor(() => expect(m.setCallerLogin).toHaveBeenCalledWith('c1', { action: 'close' }));
+    expect(notify.success).toHaveBeenCalledWith('Omar can no longer sign in');
+    cleanup();
+    m.listCallers.mockResolvedValue({ callers: [withLogin(omar, 'closed')], canManage: true });
+    renderIt();
+    await openMenu('Omar', 'Reopen login');
+    await waitFor(() => expect(m.setCallerLogin).toHaveBeenCalledWith('c1', { action: 'reopen' }));
+    expect(notify.success).toHaveBeenCalledWith('Omar can sign in again');
+  });
+
+  it('offers login actions on an archived caller', async () => {
+    m.listCallers.mockResolvedValue({ callers: [withLogin({ ...omar, archived: true }, 'active')], canManage: true });
+    renderIt();
+    fireEvent.click(await screen.findByLabelText(/Show archived/));
+    await openMenu('Omar', 'Close login');
+    await waitFor(() => expect(m.setCallerLogin).toHaveBeenCalledWith('c1', { action: 'close' }));
+  });
+
+  it('disables the confirm button for a password under 6 characters', async () => {
+    m.listCallers.mockResolvedValue({ callers: [withLogin(omar, 'none')], canManage: true });
+    renderIt();
+    await openMenu('Omar', 'Create login');
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: '12345' } });
+    expect((confirmBtn('Create login') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: '123456' } });
+    expect((confirmBtn('Create login') as HTMLButtonElement).disabled).toBe(false);
   });
 });
 

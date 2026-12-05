@@ -7,8 +7,10 @@ import type { Caller } from '../../api/endpoints';
 import ActionMenu, { type ActionItem } from '../../components/ActionMenu';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import CallerEditPanel from '../../components/interview/CallerEditPanel';
+import CallerLoginDialog from '../../components/interview/CallerLoginDialog';
 import CallerTeamsPanel, { TEAMS_KEY } from './CallerTeamsPanel';
 import { CALLER_DOT } from '../../lib/callerColors';
+import { loginActions, loginChip } from '../../lib/callerLogin';
 import { notify } from '../../lib/notify';
 import { useCallers } from '../../lib/useCallers';
 
@@ -28,9 +30,12 @@ export default function CallersDirectory() {
   const activeTeams = (teams ?? []).filter((t) => !t.archived);
   const [deleteTarget, setDeleteTarget] = useState<Caller | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [loginDialog, setLoginDialog] = useState<{ caller: Caller; mode: 'create' | 'reset' } | null>(null);
 
   // byId holds every caller including archived ones.
   const all = useMemo(() => [...byId.values()], [byId]);
+  // An older backend sends no login key: then there is no column and no login action.
+  const hasLogin = canManage && all.some((c) => c.kind === 'external' && c.login);
   const external = all.filter((c) => c.kind === 'external' && (showArchived || !c.archived));
   const archivedCount = all.filter((c) => c.kind === 'external' && c.archived).length;
 
@@ -48,6 +53,16 @@ export default function CallersDirectory() {
       changed();
     } catch (err) {
       notify.error(err, archived ? 'Failed to archive the caller' : 'Failed to unarchive the caller');
+    }
+  };
+
+  const setLoginOpen = async (c: Caller, action: 'close' | 'reopen') => {
+    try {
+      await api.setCallerLogin(c._id, { action });
+      notify.success(action === 'close' ? `${c.name} can no longer sign in` : `${c.name} can sign in again`);
+      changed();
+    } catch (err) {
+      notify.error(err, action === 'close' ? 'Failed to close the login' : 'Failed to reopen the login');
     }
   };
 
@@ -73,6 +88,15 @@ export default function CallersDirectory() {
   const menuItems = (c: Caller): ActionItem[] => {
     if (!canManage) return [];
     const items: ActionItem[] = [{ label: 'Edit', onSelect: () => { setEditing(c); setFocus(undefined); } }];
+    if (c.kind === 'external' && c.login) {
+      const labels = { create: 'Create login', reset: 'Reset password', close: 'Close login', reopen: 'Reopen login' };
+      for (const a of loginActions(c.login)) {
+        items.push({
+          label: labels[a],
+          onSelect: () => (a === 'close' || a === 'reopen' ? void setLoginOpen(c, a) : setLoginDialog({ caller: c, mode: a })),
+        });
+      }
+    }
     if (c.kind === 'external') {
       items.push({ label: c.archived ? 'Unarchive' : 'Archive', onSelect: () => void setArchived(c, !c.archived) });
       // Delete only for a caller who never had a round (needs the overview loaded to know).
@@ -113,6 +137,23 @@ export default function CallersDirectory() {
               : <span className="text-faint">—</span>}
           </td>
         )}
+        {hasLogin && (
+          <td className="px-3 py-2.5 text-left">
+            {c.login ? (() => {
+              const lc = loginChip(c.login);
+              return (
+                <button
+                  type="button"
+                  className={`${chip} badge-${lc.tone}`}
+                  title={lc.title}
+                  onClick={(e) => { e.stopPropagation(); setLoginDialog({ caller: c, mode: c.login?.state === 'none' ? 'create' : 'reset' }); }}
+                >
+                  {lc.label}
+                </button>
+              );
+            })() : <span className="text-faint">—</span>}
+          </td>
+        )}
         <td className="px-3 py-2.5 text-right">{overview ? o.upcoming : '—'}</td>
         <td className="px-3 py-2.5 text-right">{overview ? o.thisWeek : '—'}</td>
         <td className="px-3 py-2.5 text-right">
@@ -131,7 +172,7 @@ export default function CallersDirectory() {
     );
   };
 
-  const cols = canManage ? 7 : 4;
+  const cols = (canManage ? 7 : 4) + (hasLogin ? 1 : 0);
   const group = (title: string, rows: Caller[]) => rows.length > 0 && (
     <Fragment key={title}>
       <tr className="bg-zinc-50 dark:bg-zinc-900/60">
@@ -166,6 +207,7 @@ export default function CallersDirectory() {
                   <th scope="col" className="px-3 py-2.5 text-left">Name</th>
                   {canManage && <th scope="col" className="px-3 py-2.5 text-left">Team</th>}
                   {canManage && <th scope="col" className="px-3 py-2.5 text-left">Slack</th>}
+                  {hasLogin && <th scope="col" className="px-3 py-2.5 text-left">App login</th>}
                   <th scope="col" className="px-3 py-2.5 text-right">Upcoming</th>
                   <th scope="col" className="px-3 py-2.5 text-right">This week</th>
                   <th scope="col" className="px-3 py-2.5 text-right">Pass rate</th>
@@ -201,6 +243,14 @@ export default function CallersDirectory() {
           caller={editing === 'new' ? null : editing}
           focus={focus}
           onClose={() => setEditing(null)}
+          onSaved={changed}
+        />
+      )}
+      {loginDialog && (
+        <CallerLoginDialog
+          caller={loginDialog.caller}
+          mode={loginDialog.mode}
+          onClose={() => setLoginDialog(null)}
           onSaved={changed}
         />
       )}

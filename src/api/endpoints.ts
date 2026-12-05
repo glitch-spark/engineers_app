@@ -1253,6 +1253,9 @@ export const assignRoundCaller = (id: string, stageId: string, callerId: string)
 
 export type CallerColor = 'sky' | 'violet' | 'emerald' | 'amber' | 'rose' | 'teal' | 'indigo' | 'orange';
 
+export type CallerLoginState = 'none' | 'temporary' | 'active' | 'closed';
+export interface CallerLogin { state: CallerLoginState; lastLoginAt: string | null }
+
 export interface Caller {
   _id: string;
   /** 'external' = a Caller doc; 'user' = a platform user who takes calls. */
@@ -1264,7 +1267,12 @@ export interface Caller {
   slackUserId: string;
   teamId: string;
   teamName: string;
+  /** Desktop app login. Only sent to managers, for external callers (older servers never send it). */
+  login?: CallerLogin;
 }
+
+/** Password a manager sees prefilled; a blank password on the server means this too. */
+export const DEFAULT_CALLER_PASSWORD = '123456';
 
 /** Everyone reads the list; `canManage` = Admin or interview manager (add, edit, delete). */
 export const listCallers = (archived?: boolean) =>
@@ -1276,6 +1284,8 @@ export const updateCaller = (
   body: { name?: string; color?: CallerColor; archived?: boolean; slackUserId?: string; teamId?: string },
 ) => putJSON<Caller>(`/callers/${id}`, body);
 export const deleteCaller = (id: string) => del<void>(`/callers/${id}`);
+export const setCallerLogin = (id: string, body: { action: 'set' | 'close' | 'reopen'; password?: string }) =>
+  putJSON<Caller>(`/callers/${id}/login`, body);
 
 // Caller teams (Admin / interview manager only).
 export interface CallerTeam {
