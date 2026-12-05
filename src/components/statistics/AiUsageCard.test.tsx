@@ -109,6 +109,15 @@ describe('AiUsageCard breakdown', () => {
     expect(screen.queryByRole('columnheader', { name: 'Claude' })).toBeNull();
   });
 
+  it('a provider with no calls and no filter says so, not "Filtered out"', async () => {
+    getAiUsage.mockResolvedValue({ ...REPORT, rows: ROWS.filter((r) => r.provider === 'openai') });
+    show();
+    const claude = await screen.findByRole('button', { name: /Claude/, pressed: false });
+    expect(claude.textContent).toContain('No calls');
+    expect(claude.textContent).not.toContain('Filtered out');
+    expect(claude.className).not.toContain('opacity-50');
+  });
+
   it('empty rows show the empty message', async () => {
     getAiUsage.mockResolvedValue({ ...REPORT, rows: [], totals: { ...REPORT.totals, costUsd: 0, calls: 0 } });
     show();

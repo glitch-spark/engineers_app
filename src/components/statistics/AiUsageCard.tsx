@@ -186,7 +186,7 @@ export default function AiUsageCard() {
                     </span>
                     <span className="block text-lg font-semibold tabular-nums text-strong">{dimmed || !g ? '—' : usd(g.costUsd)}</span>
                     <span className="block text-xs text-muted">
-                      {dimmed || !g ? 'Filtered out' : `${pct(g.costUsd, totals.costUsd)} of spend · ${count.format(g.calls)} calls`}
+                      {dimmed ? 'Filtered out' : !g ? 'No calls' : `${pct(g.costUsd, totals.costUsd)} of spend · ${count.format(g.calls)} calls`}
                     </span>
                     <span aria-hidden className="mt-1.5 block h-1.5 overflow-hidden rounded bg-zinc-100 dark:bg-zinc-800">
                       <span className={`block h-full ${p.bar}`} style={{ width: `${dimmed ? 0 : share}%` }} />
