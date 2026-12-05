@@ -1,6 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
 import {
-  BadgeDollarSign,
   CalendarRange,
   ChartColumn,
   ChevronsLeft,
@@ -73,7 +72,6 @@ const SECTIONS: Section[] = [
     // Standalone pages: no heading, a thin line keeps them apart from Apply.
     items: [
       { href: '/interviews', label: 'Interviews', icon: MessagesSquare },
-      { href: '/offers', label: 'Offers', icon: BadgeDollarSign },
       { href: '/statistics', label: 'Statistics', icon: ChartColumn },
       { href: '/transactions', label: 'Transactions', icon: Receipt },
     ],
