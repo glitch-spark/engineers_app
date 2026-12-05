@@ -3,17 +3,44 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
-import type { Caller } from '../../api/endpoints';
+import type { Caller, CallerLogin } from '../../api/endpoints';
 import ActionMenu, { type ActionItem } from '../../components/ActionMenu';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import CallerEditPanel from '../../components/interview/CallerEditPanel';
+import CallerLoginDialog from '../../components/interview/CallerLoginDialog';
 import CallerTeamsPanel, { TEAMS_KEY } from './CallerTeamsPanel';
 import { CALLER_DOT } from '../../lib/callerColors';
+import { loginActions, loginChip } from '../../lib/callerLogin';
 import { notify } from '../../lib/notify';
 import { useCallers } from '../../lib/useCallers';
 
 const OVERVIEW_KEY = ['caller-overview'];
 const ZERO = { upcoming: 0, thisWeek: 0, passRate: null, rounds: 0 };
+
+/** The App login chip: a button that opens the create / reset dialog, except for a closed login (plain badge). */
+function LoginChip({ caller, login, className, onOpen }: {
+  caller: Caller;
+  login: CallerLogin;
+  className: string;
+  onOpen: (mode: 'create' | 'reset') => void;
+}) {
+  const lc = loginChip(login, caller.archived);
+  if (login.state === 'closed') {
+    return <span className={`badge badge-${lc.tone}`} title={lc.title}>{lc.label}</span>;
+  }
+  const mode = login.state === 'none' ? 'create' : 'reset';
+  return (
+    <button
+      type="button"
+      className={`${className} badge-${lc.tone}`}
+      title={lc.title}
+      aria-label={`${lc.label}. ${mode === 'create' ? 'Create login for' : 'Reset password for'} ${caller.name}`}
+      onClick={(e) => { e.stopPropagation(); onOpen(mode); }}
+    >
+      {lc.label}
+    </button>
+  );
+}
 
 /** Manage callers tab: external callers with their load, pass rate, Slack ID and team; managers also get the teams admin. */
 export default function CallersDirectory() {
@@ -28,9 +55,12 @@ export default function CallersDirectory() {
   const activeTeams = (teams ?? []).filter((t) => !t.archived);
   const [deleteTarget, setDeleteTarget] = useState<Caller | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [loginDialog, setLoginDialog] = useState<{ caller: Caller; mode: 'create' | 'reset' } | null>(null);
 
   // byId holds every caller including archived ones.
   const all = useMemo(() => [...byId.values()], [byId]);
+  // An older backend sends no login key: then there is no column and no login action.
+  const hasLogin = canManage && all.some((c) => c.kind === 'external' && c.login);
   const external = all.filter((c) => c.kind === 'external' && (showArchived || !c.archived));
   const archivedCount = all.filter((c) => c.kind === 'external' && c.archived).length;
 
@@ -49,6 +79,16 @@ export default function CallersDirectory() {
     } catch (err) {
       notify.error(err, archived ? 'Failed to archive the caller' : 'Failed to unarchive the caller');
     }
+  };
+
+  const changeLoginOpen = async (c: Caller, action: 'close' | 'reopen') => {
+    try {
+      await api.setCallerLogin(c._id, { action });
+      notify.success(action === 'close' ? `${c.name} is signed out and can no longer sign in` : `${c.name} can sign in again`);
+    } catch (err) {
+      notify.error(err, action === 'close' ? 'Failed to close the login' : 'Failed to reopen the login');
+    }
+    changed();
   };
 
   const remove = async () => {
@@ -73,6 +113,18 @@ export default function CallersDirectory() {
   const menuItems = (c: Caller): ActionItem[] => {
     if (!canManage) return [];
     const items: ActionItem[] = [{ label: 'Edit', onSelect: () => { setEditing(c); setFocus(undefined); } }];
+    if (c.kind === 'external' && c.login) {
+      const labels = { create: 'Create login', reset: 'Reset password', close: 'Close login', reopen: 'Reopen login' };
+      for (const a of loginActions(c.login)) {
+        items.push({
+          label: labels[a],
+          onSelect: () => {
+            if (a === 'close' || a === 'reopen') void changeLoginOpen(c, a);
+            else setLoginDialog({ caller: c, mode: a });
+          },
+        });
+      }
+    }
     if (c.kind === 'external') {
       items.push({ label: c.archived ? 'Unarchive' : 'Archive', onSelect: () => void setArchived(c, !c.archived) });
       // Delete only for a caller who never had a round (needs the overview loaded to know).
@@ -113,6 +165,18 @@ export default function CallersDirectory() {
               : <span className="text-faint">—</span>}
           </td>
         )}
+        {hasLogin && (
+          <td className="px-3 py-2.5 text-left">
+            {c.login ? (
+              <LoginChip
+                caller={c}
+                login={c.login}
+                className={chip}
+                onOpen={(mode) => setLoginDialog({ caller: c, mode })}
+              />
+            ) : <span className="text-faint">—</span>}
+          </td>
+        )}
         <td className="px-3 py-2.5 text-right">{overview ? o.upcoming : '—'}</td>
         <td className="px-3 py-2.5 text-right">{overview ? o.thisWeek : '—'}</td>
         <td className="px-3 py-2.5 text-right">
@@ -131,7 +195,7 @@ export default function CallersDirectory() {
     );
   };
 
-  const cols = canManage ? 7 : 4;
+  const cols = (canManage ? 7 : 4) + (hasLogin ? 1 : 0);
   const group = (title: string, rows: Caller[]) => rows.length > 0 && (
     <Fragment key={title}>
       <tr className="bg-zinc-50 dark:bg-zinc-900/60">
@@ -160,12 +224,13 @@ export default function CallersDirectory() {
         <div className="panel overflow-hidden">
           <div className="table-wrap rounded-none border-0">
             <table className="min-w-full text-sm tabular-nums">
-              <caption className="sr-only">External callers with their team, Slack link, upcoming rounds, rounds this week and pass rate</caption>
+              <caption className="sr-only">External callers with their team, Slack link, {hasLogin ? 'app login, ' : ''}upcoming rounds, rounds this week and pass rate</caption>
               <thead className="table-head">
                 <tr>
                   <th scope="col" className="px-3 py-2.5 text-left">Name</th>
                   {canManage && <th scope="col" className="px-3 py-2.5 text-left">Team</th>}
                   {canManage && <th scope="col" className="px-3 py-2.5 text-left">Slack</th>}
+                  {hasLogin && <th scope="col" className="px-3 py-2.5 text-left">App login</th>}
                   <th scope="col" className="px-3 py-2.5 text-right">Upcoming</th>
                   <th scope="col" className="px-3 py-2.5 text-right">This week</th>
                   <th scope="col" className="px-3 py-2.5 text-right">Pass rate</th>
@@ -201,6 +266,14 @@ export default function CallersDirectory() {
           caller={editing === 'new' ? null : editing}
           focus={focus}
           onClose={() => setEditing(null)}
+          onSaved={changed}
+        />
+      )}
+      {loginDialog && (
+        <CallerLoginDialog
+          caller={byId.get(loginDialog.caller._id) ?? loginDialog.caller}
+          mode={loginDialog.mode}
+          onClose={() => setLoginDialog(null)}
           onSaved={changed}
         />
       )}
