@@ -208,3 +208,10 @@ export function dayReviewFilters(p: Record<string, string>): Record<string, stri
   const { page: _p, limit: _l, sort: _s, ...rest } = p;
   return rest;
 }
+
+/** A team day runs 22:00 -> 22:00 in `tz` (same as the backend's days.DAY_START): after 10 pm it is tomorrow's list. */
+export const DAY_START_HOUR = 22;
+export function teamDay(tz?: string, now: Date = new Date()): string {
+  const shifted = new Date(now.getTime() + (24 - DAY_START_HOUR) * 3600_000);
+  return shifted.toLocaleDateString('en-CA', tz ? { timeZone: tz } : undefined);
+}

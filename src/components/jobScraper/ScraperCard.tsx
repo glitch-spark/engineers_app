@@ -2,7 +2,7 @@ import { useState } from 'react';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import { notify } from '../../lib/notify';
-import { parseUtc } from '../../lib/jobScraperFilters';
+import { parseUtc, teamDay } from '../../lib/jobScraperFilters';
 import ConfirmDialog from '../ConfirmDialog';
 import MultiSelect from '../MultiSelect';
 import RunDetail from './RunDetail';
@@ -15,7 +15,7 @@ export default function ScraperCard({ status, sites, onChanged }: { status: api.
   const [confirmAll, setConfirmAll] = useState(false);
   const { data: days, mutate } = useSWR('job-scraper-days', () => api.listScrapeDays(30));
   const tz = status.schedule.timezone;
-  const today = days?.find((d) => d.day === new Date().toLocaleDateString('en-CA', { timeZone: tz }));
+  const today = days?.find((d) => d.day === teamDay(tz));
   const doneAt = today?.scrape?.allSitesDone?.finishedAt;
   const done = doneAt ? today : null;
   const active = !!status.activeRun;

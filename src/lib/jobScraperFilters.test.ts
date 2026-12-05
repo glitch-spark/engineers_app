@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_PAGE_SIZE } from '../components/Pagination';
 import {
   JOB_SCRAPER_URL_DEFAULTS,
+  teamDay,
   jobScraperCanClear,
   jobScraperExportBody,
   jobScraperListParams,
@@ -62,5 +63,13 @@ describe('jobScraperFilters', () => {
   it('run key maps to run param', () => {
     expect(jobScraperListParams(parseJobScraperValues(v({ run: 'r1' }))).run).toBe('r1');
     expect('run' in jobScraperListParams(parseJobScraperValues(v()))).toBe(false);
+  });
+});
+
+describe('teamDay', () => {
+  it('rolls to the next day at 22:00 in the team time zone', () => {
+    // 2026-12-06 21:59 and 22:00 in Chicago (UTC-6)
+    expect(teamDay('America/Chicago', new Date('2026-12-07T03:59:00Z'))).toBe('2026-12-06');
+    expect(teamDay('America/Chicago', new Date('2026-12-07T04:00:00Z'))).toBe('2026-12-07');
   });
 });

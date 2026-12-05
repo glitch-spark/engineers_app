@@ -5,6 +5,7 @@ import * as api from '../../api/endpoints';
 import { messageOf } from '../../lib/notify';
 import LoadingSpinner from '../LoadingSpinner';
 import { isActive } from './runStatus';
+import { teamDay } from '../../lib/jobScraperFilters';
 
 export const PILL = 'rounded border px-1.5 py-0.5 text-xs whitespace-nowrap';
 export const PILL_PLAIN = `${PILL} border-zinc-200 dark:border-zinc-700`;
@@ -77,7 +78,7 @@ export default function DaysList() {
   const gate = error && !data
     ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load days: {error instanceof Error ? error.message : String(error)}</p>
     : isLoading && !data ? <LoadingSpinner className="p-6" text="Loading..." /> : null;
-  const today = new Date().toLocaleDateString('en-CA');
+  const today = teamDay();
   return (
     <>
     <ManualImport onImported={() => void mutate()} />
