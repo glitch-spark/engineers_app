@@ -1277,7 +1277,7 @@ export const DEFAULT_CALLER_PASSWORD = '123456';
 /** Everyone reads the list; `canManage` = Admin or interview manager (add, edit, delete). */
 export const listCallers = (archived?: boolean) =>
   apiFetch<{ callers: Caller[]; canManage: boolean }>(`/callers${archived ? '?archived=1' : ''}`);
-export const createCaller = (body: { name: string; color?: CallerColor }) => postJSON<Caller>('/callers', body);
+export const createCaller = (body: { name: string; color?: CallerColor; login?: boolean; password?: string }) => postJSON<Caller>('/callers', body);
 /** Platform users (kind 'user') take a colour only. */
 export const updateCaller = (
   id: string,

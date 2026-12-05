@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import useSWR from 'swr';
 import { Check, Loader2 } from 'lucide-react';
 import * as api from '../../api/endpoints';
@@ -6,6 +6,8 @@ import type { Caller, CallerColor } from '../../api/endpoints';
 import SidePanel from '../SidePanel';
 import { notify } from '../../lib/notify';
 import { CALLER_COLORS, CALLER_DOT } from '../../lib/callerColors';
+
+const MIN_PASSWORD = 6;
 
 function ColorPicker({ value, onChange }: { value: CallerColor; onChange: (c: CallerColor) => void }) {
   return (
@@ -47,6 +49,9 @@ export default function CallerEditPanel({
   const [slackUserId, setSlackUserId] = useState(caller?.slackUserId ?? '');
   const [teamId, setTeamId] = useState(caller?.teamId ?? '');
   const [busy, setBusy] = useState(false);
+  const [withLogin, setWithLogin] = useState(true);
+  const [password, setPassword] = useState(api.DEFAULT_CALLER_PASSWORD);
+  const passwordId = useId();
   const slackRef = useRef<HTMLInputElement>(null);
   const teamRef = useRef<HTMLSelectElement>(null);
   // After the dialog's own focus-on-open (its effect runs first, as a child).
@@ -59,7 +64,7 @@ export default function CallerEditPanel({
     ? (!isUser && trimmed !== caller.name) || color !== caller.color
       || (isExternalEdit && (slack !== (caller.slackUserId ?? '') || teamId !== (caller.teamId ?? '')))
     : !!trimmed;
-  const valid = isUser || !!trimmed;
+  const valid = isUser || (!!trimmed && (!!caller || !withLogin || password.length >= MIN_PASSWORD));
 
   const save = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -67,7 +72,7 @@ export default function CallerEditPanel({
     setBusy(true);
     try {
       if (!caller) {
-        await api.createCaller({ name: trimmed, color });
+        await api.createCaller(withLogin ? { name: trimmed, color, login: true, password } : { name: trimmed, color });
         notify.success('Caller added');
       } else {
         await api.updateCaller(caller._id, isUser ? { color } : {
@@ -119,6 +124,29 @@ export default function CallerEditPanel({
           <span className="mb-1 block text-xs text-muted">Colour</span>
           <ColorPicker value={color} onChange={setColor} />
         </div>
+        {!caller && (
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-sm text-strong">
+              <input type="checkbox" checked={withLogin} onChange={(e) => setWithLogin(e.target.checked)} />
+              Create a desktop app login
+            </label>
+            {withLogin && (
+              <div>
+                <label htmlFor={passwordId} className="mb-1 block text-xs text-muted">Password</label>
+                <input
+                  id={passwordId}
+                  type="text"
+                  className="input w-full text-sm"
+                  value={password}
+                  autoComplete="off"
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <p className="mt-1 text-xs text-muted">They sign in with their name and this password, and can change it in Settings.</p>
+                {password.length < MIN_PASSWORD && <p className="mt-1 text-xs text-red-700 dark:text-red-400">6 characters or more.</p>}
+              </div>
+            )}
+          </div>
+        )}
         {isExternalEdit && (
           <>
             <div>
