@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import DayPage from './DayPage';
 
-const api = vi.hoisted(() => ({ getScrapeDay: vi.fn(), listDayJobs: vi.fn(), reviewDayJobs: vi.fn(), getScraperSummary: vi.fn(), getScraperSettings: vi.fn(), exportScrapedJobs: vi.fn(), getScrapeRun: vi.fn() }));
+const api = vi.hoisted(() => ({ getScrapeDay: vi.fn(), listDayJobs: vi.fn(), reviewDayJobs: vi.fn(), getScraperSummary: vi.fn(), getScraperSettings: vi.fn(), exportScrapedJobs: vi.fn(), getScrapeRun: vi.fn(), getDayGroups: vi.fn(), getDaySites: vi.fn() }));
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -36,6 +36,8 @@ beforeEach(() => {
   api.getScraperSettings.mockResolvedValue({ sheet: { sheetUrl: 'https://s', manualSheetUrl: '' }, serviceAccount: null });
   api.exportScrapedJobs.mockResolvedValue({ count: 3, added: 0, remaining: 0, tab: '2026-12-02', sheetTitle: 'M', sheetUrl: 'https://s', serviceAccount: null });
   api.getScrapeRun.mockResolvedValue({ id: 'r2', trigger: 'manual', requestedBy: null, sites: ['a'], status: 'done', scheduledFor: null, claimedAt: null, startedAt: '2026-12-02T04:00:00', finishedAt: null, lastProgressAt: null, cancelRequested: false, createdAt: '2026-12-02T04:00:00', perSite: [], ageDays: null });
+  api.getDayGroups.mockResolvedValue({ groups: [{ companyKey: 'acme', company: 'Acme', count: 6, titles: 2, toReview: 6 }] });
+  api.getDaySites.mockResolvedValue({ sites: [] });
   api.getScraperSummary.mockResolvedValue({ days: 7, since: '', sites: [{ site: 'himalayas' }], totals: {} });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -253,6 +255,24 @@ describe('DayPage', () => {
     fireEvent.change(screen.getByLabelText('Run'), { target: { value: 'r1' } });
     fireEvent.click(screen.getByRole('button', { name: /Run details/ }));
     await waitFor(() => expect(api.getScrapeRun).toHaveBeenCalledWith('r1'));
+  });
+});
+
+describe('DayPage grouping', () => {
+  it('on by default: list hides group members and group rows show', async () => {
+    renderAt();
+    expect(await screen.findByText('Acme · 6 jobs · 2 titles')).toBeTruthy();
+    expect(lastParams().groups).toBe('hide');
+    expect(api.getDayGroups.mock.calls.at(-1)![1].groups).toBeUndefined();
+    expect(api.getDayGroups.mock.calls.at(-1)![1].page).toBeUndefined();
+  });
+
+  it('toggle off: no groups param, no group rows', async () => {
+    renderAt();
+    await screen.findByText('Acme · 6 jobs · 2 titles');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Group by company' }));
+    await waitFor(() => expect(lastParams().groups).toBeUndefined());
+    await waitFor(() => expect(screen.queryByText('Acme · 6 jobs · 2 titles')).toBeNull());
   });
 });
 

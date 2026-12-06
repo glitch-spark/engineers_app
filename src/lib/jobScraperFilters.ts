@@ -159,13 +159,13 @@ export function daysLabel(days: number[] = ALL_DAYS): string {
 
 // ---------- Day page (`/job-scraper/days/:day`) ----------
 
-export type DayKey = JobScraperKey | 'review' | 'posted' | 'workMode' | 'location' | 'seniority' | 'clearance' | 'citizens';
+export type DayKey = JobScraperKey | 'review' | 'posted' | 'workMode' | 'location' | 'seniority' | 'clearance' | 'citizens' | 'group';
 export type DayUrlValues = Record<DayKey, string>;
 
-/** `review`: the tab (`all` = every status); `clearance` hides "required" unless `show`; `citizens=hide` hides citizens-only. */
+/** `review`: the tab (`all` = every status); `clearance` hides "required" unless `show`; `citizens=hide` hides citizens-only; `group=off` turns company grouping off. */
 export const DAY_URL_DEFAULTS: DayUrlValues = {
   ...JOB_SCRAPER_URL_DEFAULTS,
-  review: 'new', posted: '', workMode: '', location: '', seniority: '', clearance: 'hide', citizens: 'show',
+  review: 'new', posted: '', workMode: '', location: '', seniority: '', clearance: 'hide', citizens: 'show', group: 'on',
 };
 
 export const POSTED_LABEL = { '24h': '24 h', '3d': '3 d', '7d': '7 d', '30d': '30 d', '60d': '60 d', custom: 'custom' } as const;

@@ -10,6 +10,8 @@ import ConfirmDialog from '../ConfirmDialog';
 import PageHeader from '../PageHeader';
 import Pagination from '../Pagination';
 import Tabs from '../Tabs';
+import CompanyGroups from './CompanyGroups';
+import SitesReport from './SitesReport';
 import DayFilters from './DayFilters';
 import { PILL_OK, PILL_PLAIN, PILL_WARN, aiLine } from './DaysList';
 import ExportModal from './ExportModal';
@@ -78,7 +80,9 @@ export default function DayPage() {
   const { day = '' } = useParams();
   const { mutate } = useSWRConfig();
   const [values, patch] = useUrlFilters(DAY_URL_DEFAULTS);
-  const params = useMemo(() => dayJobsParams(values), [values]);
+  const baseParams = useMemo(() => dayJobsParams(values), [values]);
+  const grouped = values.group !== 'off';
+  const params = useMemo(() => (grouped ? { ...baseParams, groups: 'hide' } : baseParams), [baseParams, grouped]);
   const paramsKey = JSON.stringify(params);
 
   const { data: info, error: infoError } = useSWR(['job-scraper-day', day] as const, () => api.getScrapeDay(day), {
@@ -100,7 +104,7 @@ export default function DayPage() {
   const { data: settings, mutate: refreshSettings } = useSWR('job-scraper-settings', api.getScraperSettings);
   const [exportDay, setExportDay] = useState(''); // the day the modal was opened for; another day closes it
   const exporting = exportDay === day;
-  const dayScope = useMemo(() => ({ day, filters: dayReviewFilters(params) }), [day, params]);
+  const dayScope = useMemo(() => ({ day, filters: dayReviewFilters(baseParams) }), [day, baseParams]);
   const [confirmAll, setConfirmAll] = useState<api.ReviewStatus | null>(null);
   const jobs = data?.jobs ?? [];
   const total = loaded ? data.pagination.total : 0;
@@ -111,14 +115,18 @@ export default function DayPage() {
     setSel({ key: dataKey, ids: next });
   }
 
+  const refreshDay = () => {
+    void mutate((k) => Array.isArray(k) && String(k[0]).startsWith('job-scraper-day') && k[1] === day);
+    void mutate('job-scraper-days');
+  };
+
   async function review(status: api.ReviewStatus, ids: string[] | 'matching') {
     setBusy(true);
     try {
       const r = await api.reviewDayJobs(day, ids === 'matching' ? { status, filters: dayReviewFilters(params) } : { status, ids });
       notify.success(`${n(r.updated)} ${r.updated === 1 ? 'job' : 'jobs'} ${DONE_LABEL[status]}`);
       setSel({ key: dataKey, ids: new Set() });
-      void mutate((k) => Array.isArray(k) && (k[0] === 'job-scraper-day-jobs' || k[0] === 'job-scraper-day') && k[1] === day);
-      void mutate('job-scraper-days');
+      refreshDay();
     } catch (e) {
       notify.error(e);
     } finally {
@@ -158,9 +166,15 @@ export default function DayPage() {
       <PageHeader title={day} backTo="/job-scraper" />
       {info && <DayHeader key={day} info={info} onExport={() => setExportDay(day)} onChanged={() => void mutate(['job-scraper-day', day])} />}
       {infoError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load this day: {errText(infoError)}</p>}
+      <SitesReport day={day} />
       <Tabs tabs={tabs} value={tab} onChange={(review) => patch({ review })} ariaLabel="Review status">
         <div className="space-y-4">
           <DayFilters values={values} patch={patch} sites={summary?.sites.map((s) => s.site) ?? []} />
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={grouped} onChange={(e) => patch({ group: e.target.checked ? 'on' : 'off' })} />
+            Group by company
+          </label>
+          {grouped && <CompanyGroups day={day} filters={dayReviewFilters(baseParams)} extraColumns={[factsColumn, reviewColumn]} onChanged={refreshDay} />}
           <JobsTable jobs={jobs} loading={isLoading} error={error ? errText(error) : undefined}
             selected={selected} onSelect={select} extraColumns={[factsColumn, reviewColumn]} />
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
