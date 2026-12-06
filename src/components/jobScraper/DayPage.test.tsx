@@ -267,6 +267,12 @@ describe('DayPage grouping', () => {
     expect(api.getDayGroups.mock.calls.at(-1)![1].page).toBeUndefined();
   });
 
+  it('All tab has no group Skip all', async () => {
+    renderAt('/job-scraper/days/2026-12-02?review=all');
+    await screen.findByText('Acme · 6 jobs · 2 titles');
+    expect(screen.queryByRole('button', { name: 'Skip all Acme' })).toBeNull();
+  });
+
   it('toggle off: no groups param, no group rows', async () => {
     renderAt();
     await screen.findByText('Acme · 6 jobs · 2 titles');

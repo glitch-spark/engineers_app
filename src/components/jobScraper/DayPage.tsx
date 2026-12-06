@@ -174,7 +174,7 @@ export default function DayPage() {
             <input type="checkbox" checked={grouped} onChange={(e) => patch({ group: e.target.checked ? 'on' : 'off' })} />
             Group by company
           </label>
-          {grouped && <CompanyGroups day={day} filters={dayReviewFilters(baseParams)} extraColumns={[factsColumn, reviewColumn]} onChanged={refreshDay} />}
+          {grouped && <CompanyGroups day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(baseParams)} extraColumns={[factsColumn, reviewColumn]} onChanged={refreshDay} />}
           <JobsTable jobs={jobs} loading={isLoading} error={error ? errText(error) : undefined}
             selected={selected} onSelect={select} extraColumns={[factsColumn, reviewColumn]} />
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">

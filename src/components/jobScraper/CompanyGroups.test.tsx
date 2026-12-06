@@ -19,9 +19,9 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-const renderIt = (onChanged = vi.fn()) => render(
+const renderIt = (onChanged = vi.fn(), canSkipAll = true) => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-    <CompanyGroups day="2026-12-02" filters={FILTERS} onChanged={onChanged} />
+    <CompanyGroups day="2026-12-02" filters={FILTERS} canSkipAll={canSkipAll} onChanged={onChanged} />
   </SWRConfig>,
 );
 
@@ -55,5 +55,18 @@ describe('CompanyGroups', () => {
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Skip 6 jobs' }));
     await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalledWith('2026-12-02', { status: 'skipped', filters: { ...FILTERS, companyKey: 'acme' } }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it('hides Skip all when not allowed', async () => {
+    renderIt(vi.fn(), false);
+    await screen.findByText('Acme · 6 jobs · 2 titles');
+    expect(screen.queryByRole('button', { name: /Skip all/ })).toBeNull();
+  });
+
+  it('says when an expanded group is cut at 100', async () => {
+    api.getDayGroups.mockResolvedValue({ groups: [{ companyKey: 'acme', company: 'Acme', count: 150, titles: 2, toReview: 150 }] });
+    renderIt();
+    fireEvent.click(await screen.findByText('Acme · 150 jobs · 2 titles'));
+    expect(await screen.findByText('Showing 100 of 150')).toBeTruthy();
   });
 });

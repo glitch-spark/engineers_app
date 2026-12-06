@@ -5,17 +5,23 @@ import { notify } from '../../lib/notify';
 import ConfirmDialog from '../ConfirmDialog';
 import { JobsTable, type ExtraColumn } from './JobsTable';
 
+const GROUP_LIMIT = 100;
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-function GroupJobs({ day, filters, extraColumns }: { day: string; filters: Record<string, string>; extraColumns: ExtraColumn<api.DayJob>[] }) {
+function GroupJobs({ day, filters, count, extraColumns }: { day: string; count: number; filters: Record<string, string>; extraColumns: ExtraColumn<api.DayJob>[] }) {
   const { data, error, isLoading } = useSWR(['job-scraper-day-jobs', day, 'group', JSON.stringify(filters)] as const,
-    () => api.listDayJobs(day, { ...filters, limit: '100' }));
-  return <JobsTable jobs={data?.jobs ?? []} loading={isLoading} error={error instanceof Error ? error.message : undefined} extraColumns={extraColumns} />;
+    () => api.listDayJobs(day, { ...filters, limit: String(GROUP_LIMIT) }));
+  return (
+    <>
+      <JobsTable jobs={data?.jobs ?? []} loading={isLoading} error={error instanceof Error ? error.message : undefined} extraColumns={extraColumns} />
+      {count > GROUP_LIMIT && <p className="px-3 py-2 text-xs text-muted">Showing {GROUP_LIMIT} of {count}</p>}
+    </>
+  );
 }
 
 /** Companies with many jobs on the day, above the list. `filters` = the list's filters without paging. */
-export default function CompanyGroups({ day, filters, extraColumns = [], onChanged }: {
-  day: string; filters: Record<string, string>; extraColumns?: ExtraColumn<api.DayJob>[]; onChanged: () => void;
+export default function CompanyGroups({ day, filters, extraColumns = [], canSkipAll = true, onChanged }: {
+  day: string; canSkipAll?: boolean; filters: Record<string, string>; extraColumns?: ExtraColumn<api.DayJob>[]; onChanged: () => void;
 }) {
   const { data } = useSWR(['job-scraper-day-groups', day, JSON.stringify(filters)] as const, () => api.getDayGroups(day, filters));
   const [openKey, setOpenKey] = useState('');
@@ -46,9 +52,9 @@ export default function CompanyGroups({ day, filters, extraColumns = [], onChang
               onClick={() => setOpenKey(openKey === g.companyKey ? '' : g.companyKey)}>
               {`${g.company} · ${plural(g.count, 'job')} · ${plural(g.titles, 'title')}`}
             </button>
-            <button type="button" className="btn" disabled={busy} aria-label={`Skip all ${g.company}`} onClick={() => setSkipping(g)}>Skip all</button>
+            {canSkipAll && <button type="button" className="btn" disabled={busy} aria-label={`Skip all ${g.company}`} onClick={() => setSkipping(g)}>Skip all</button>}
           </div>
-          {openKey === g.companyKey && <GroupJobs day={day} filters={{ ...filters, companyKey: g.companyKey }} extraColumns={extraColumns} />}
+          {openKey === g.companyKey && <GroupJobs day={day} count={g.count} filters={{ ...filters, companyKey: g.companyKey }} extraColumns={extraColumns} />}
         </div>
       ))}
       <ConfirmDialog
