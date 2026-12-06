@@ -16,6 +16,7 @@ import DayFilters from './DayFilters';
 import { PILL_OK, PILL_PLAIN, PILL_WARN, aiLine } from './DaysList';
 import ExportModal from './ExportModal';
 import FactTags from './FactTags';
+import JobPanel from './JobPanel';
 import { JobsTable, type ExtraColumn } from './JobsTable';
 import RunDetail from './RunDetail';
 import { isActive } from './runStatus';
@@ -115,6 +116,12 @@ export default function DayPage() {
     setSel({ key: dataKey, ids: next });
   }
 
+  const [openId, setOpenId] = useState<string | null>(null);
+  const move = (delta: 1 | -1) => {
+    const next = jobs[jobs.findIndex((j) => j.id === openId) + delta];
+    if (next) setOpenId(next.id);
+  };
+
   const refreshDay = () => {
     void mutate((k) => Array.isArray(k) && String(k[0]).startsWith('job-scraper-day') && k[1] === day);
     void mutate('job-scraper-days');
@@ -175,8 +182,13 @@ export default function DayPage() {
             Group by company
           </label>
           {grouped && <CompanyGroups day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(baseParams)} extraColumns={[factsColumn, reviewColumn]} onChanged={refreshDay} />}
-          <JobsTable jobs={jobs} loading={isLoading} error={error ? errText(error) : undefined}
-            selected={selected} onSelect={select} extraColumns={[factsColumn, reviewColumn]} />
+          <div className="flex flex-col items-start gap-4 lg:flex-row">
+            <div className="min-w-0 w-full flex-1">
+              <JobsTable jobs={jobs} loading={isLoading} error={error ? errText(error) : undefined}
+                selected={selected} onSelect={select} extraColumns={[factsColumn, reviewColumn]} onOpen={setOpenId} selectedId={openId} />
+            </div>
+            {openId && <JobPanel id={openId} onClose={() => setOpenId(null)} onMove={move} onChanged={refreshDay} />}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="text-muted">{selected.size} selected</span>
             <span className="flex flex-wrap gap-2">

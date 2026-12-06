@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { SWRConfig } from 'swr';
+import JobPanel from './JobPanel';
+
+const api = vi.hoisted(() => ({ getScrapedJob: vi.fn(), updateScrapedJob: vi.fn(), undoScrapedJobEdit: vi.fn(), setDayCompany: vi.fn(), reviewDayJobs: vi.fn() }));
+vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
+const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock('../../lib/notify', async (orig) => ({ ...(await orig<object>()), notify }));
+
+const DETAIL = {
+  id: 'j1', url: 'https://x/j1', title: 'Backend Engineer', company: 'Acme', location: 'Remote', postedAt: '2026-12-02T06:00:00',
+  day: '2026-12-02', review: 'new', reviewBy: null, reviewAt: null, facts: null, description: 'Build things', edits: {},
+  suspectCompany: false, site: 'himalayas', sameCompanyToday: 1, companyKey: 'acme',
+};
+const onClose = vi.fn(), onMove = vi.fn(), onChanged = vi.fn();
+const renderPanel = () => render(
+  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+    <JobPanel id="j1" onClose={onClose} onMove={onMove} onChanged={onChanged} />
+  </SWRConfig>,
+);
+
+beforeEach(() => {
+  api.getScrapedJob.mockResolvedValue(DETAIL);
+  api.reviewDayJobs.mockResolvedValue({ updated: 1 });
+});
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+describe('JobPanel', () => {
+  it('shows the job; J/K move, A approves then moves on, S skips, Esc closes', async () => {
+    renderPanel();
+    await screen.findByText('Backend Engineer');
+    fireEvent.keyDown(window, { key: 'j' });
+    expect(onMove).toHaveBeenLastCalledWith(1);
+    fireEvent.keyDown(window, { key: 'k' });
+    expect(onMove).toHaveBeenLastCalledWith(-1);
+    fireEvent.keyDown(window, { key: 'a' });
+    await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalledWith('2026-12-02', { status: 'approved', ids: ['j1'] }));
+    await waitFor(() => expect(onMove).toHaveBeenCalledTimes(3));
+    expect(onChanged).toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 's' });
+    await waitFor(() => expect(api.reviewDayJobs).toHaveBeenLastCalledWith('2026-12-02', { status: 'skipped', ids: ['j1'] }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('E edits; Save sends only changed fields', async () => {
+    api.updateScrapedJob.mockResolvedValue({ ...DETAIL, company: 'Acme Inc', edits: { company: { by: 'Dana', at: new Date().toISOString() } } });
+    renderPanel();
+    await screen.findByText('Backend Engineer');
+    fireEvent.keyDown(window, { key: 'e' });
+    fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'Acme Inc' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateScrapedJob).toHaveBeenCalledWith('j1', { company: 'Acme Inc' }));
+    expect(await screen.findByText(/edited by Dana · just now/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('keys are ignored while typing', async () => {
+    renderPanel();
+    await screen.findByText('Backend Engineer');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.keyDown(screen.getByLabelText('Description'), { key: 'a' });
+    fireEvent.keyDown(screen.getByLabelText('Description'), { key: 'j' });
+    expect(api.reviewDayJobs).not.toHaveBeenCalled();
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it('a failed save shows the server message and stays in edit mode', async () => {
+    api.updateScrapedJob.mockRejectedValue(new Error('That link belongs to another job'));
+    renderPanel();
+    await screen.findByText('Backend Engineer');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Link'), { target: { value: 'https://x/other' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('That link belongs to another job');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+  });
+
+  it('Undo reverts an edited field', async () => {
+    api.getScrapedJob.mockResolvedValue({ ...DETAIL, edits: { title: { by: 'Dana', at: '2026-12-02T06:00:00' } } });
+    api.undoScrapedJobEdit.mockResolvedValue(DETAIL);
+    renderPanel();
+    await screen.findByText(/edited by Dana/);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo Title' }));
+    await waitFor(() => expect(api.undoScrapedJobEdit).toHaveBeenCalledWith('j1', 'title'));
+    await waitFor(() => expect(screen.queryByText(/edited by Dana/)).toBeNull());
+  });
+
+  it('suspect company: fix it for every job from the site today', async () => {
+    api.getScrapedJob.mockResolvedValue({ ...DETAIL, suspectCompany: true, sameCompanyToday: 7 });
+    api.setDayCompany.mockResolvedValue({ updated: 7 });
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'Fix company for all 7 jobs from himalayas today' }));
+    fireEvent.change(screen.getByLabelText('New company name'), { target: { value: 'Real Co' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(api.setDayCompany).toHaveBeenCalledWith('2026-12-02', { from: 'acme', site: 'himalayas', company: 'Real Co' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+});

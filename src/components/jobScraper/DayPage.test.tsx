@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import DayPage from './DayPage';
 
-const api = vi.hoisted(() => ({ getScrapeDay: vi.fn(), listDayJobs: vi.fn(), reviewDayJobs: vi.fn(), getScraperSummary: vi.fn(), getScraperSettings: vi.fn(), exportScrapedJobs: vi.fn(), getScrapeRun: vi.fn(), getDayGroups: vi.fn(), getDaySites: vi.fn() }));
+const api = vi.hoisted(() => ({ getScrapeDay: vi.fn(), listDayJobs: vi.fn(), reviewDayJobs: vi.fn(), getScraperSummary: vi.fn(), getScraperSettings: vi.fn(), exportScrapedJobs: vi.fn(), getScrapeRun: vi.fn(), getDayGroups: vi.fn(), getDaySites: vi.fn(), getScrapedJob: vi.fn() }));
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -38,6 +38,7 @@ beforeEach(() => {
   api.getScrapeRun.mockResolvedValue({ id: 'r2', trigger: 'manual', requestedBy: null, sites: ['a'], status: 'done', scheduledFor: null, claimedAt: null, startedAt: '2026-12-02T04:00:00', finishedAt: null, lastProgressAt: null, cancelRequested: false, createdAt: '2026-12-02T04:00:00', perSite: [], ageDays: null });
   api.getDayGroups.mockResolvedValue({ groups: [{ companyKey: 'acme', company: 'Acme', count: 6, titles: 2, toReview: 6 }] });
   api.getDaySites.mockResolvedValue({ sites: [] });
+  api.getScrapedJob.mockImplementation(async (id: string) => ({ ...PAGE.jobs.find((j) => j.id === id), day: '2026-12-02', description: '', edits: {}, suspectCompany: false, site: 'himalayas', sameCompanyToday: 1 }));
   api.getScraperSummary.mockResolvedValue({ days: 7, since: '', sites: [{ site: 'himalayas' }], totals: {} });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -297,5 +298,16 @@ describe('DayPage day change', () => {
     expect(await screen.findByText('Run detail')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'go to 12-01' }));
     await waitFor(() => expect(screen.queryByText('Run detail')).toBeNull());
+  });
+
+  it('row click opens the review panel; J moves to the next row, Esc closes', async () => {
+    renderAt();
+    fireEvent.click((await screen.findByText('Senior Backend Engineer')).closest('tr')!);
+    const panel = await screen.findByRole('complementary', { name: 'Job review' });
+    await within(panel).findByText('Senior Backend Engineer');
+    fireEvent.keyDown(window, { key: 'j' });
+    await within(panel).findByText('Platform Engineer');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Job review' })).toBeNull());
   });
 });
