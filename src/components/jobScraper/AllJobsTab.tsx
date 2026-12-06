@@ -18,6 +18,7 @@ import { notify } from '../../lib/notify';
 import { Link } from 'react-router-dom';
 import { JobsTable, type ExtraColumn } from './JobsTable';
 import ExportModal from './ExportModal';
+import JobPanel, { stepJob } from './JobPanel';
 
 const labelOptions = (labels: Record<string, string>) =>
   Object.entries(labels).map(([value, label]) => ({ value, label }));
@@ -68,6 +69,10 @@ export default function AllJobsTab({ sites }: { sites: string[] }) {
       mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-jobs');
     }
   }
+
+  const [openId, setOpenId] = useState<string | null>(null);
+  const jobs = data?.jobs ?? [];
+  const ids = jobs.map((j) => j.id);
 
   const runStarted = runInfo ? runInfo.startedAt ?? runInfo.createdAt : null;
 
@@ -158,7 +163,17 @@ export default function AllJobsTab({ sites }: { sites: string[] }) {
 
       {!!data?.detailsPending && <p className="text-sm text-muted">{data.detailsPending} details pending</p>}
 
-      <JobsTable onRetry={retry} retrying={retrying} extraColumns={[dayColumn]} jobs={data?.jobs ?? []} loading={isLoading} error={error ? (error instanceof Error ? error.message : 'Unknown error') : undefined} />
+      <div className="flex flex-col items-start gap-4 lg:flex-row">
+        <div className="min-w-0 w-full flex-1">
+          <JobsTable onRetry={retry} retrying={retrying} extraColumns={[dayColumn]} jobs={jobs} loading={isLoading} error={error ? (error instanceof Error ? error.message : 'Unknown error') : undefined}
+            onOpen={setOpenId} selectedId={openId} />
+        </div>
+        {openId && <JobPanel key={openId} id={openId} when="that day" onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
+          onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={() => {
+          void mutate((k) => Array.isArray(k) && (k[0] === 'job-scraper-jobs' || k[0] === 'job-scraper-job'));
+          void mutate('job-scraper-days');
+        }} />}
+      </div>
 
       <Pagination
         info={data?.pagination}

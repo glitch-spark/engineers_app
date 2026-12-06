@@ -4,16 +4,19 @@ import { useAuth } from '../../auth/useAuth';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import { useUrlFilters } from '../../lib/useUrlFilters';
-import { DAY_URL_DEFAULTS, dayJobsParams, dayReviewFilters, parseUtc } from '../../lib/jobScraperFilters';
+import { DAY_URL_DEFAULTS, dayJobsParams, dayReviewFilters, parseUtc, teamDay } from '../../lib/jobScraperFilters';
 import { notify } from '../../lib/notify';
 import ConfirmDialog from '../ConfirmDialog';
 import PageHeader from '../PageHeader';
 import Pagination from '../Pagination';
 import Tabs from '../Tabs';
+import CompanyGroups from './CompanyGroups';
+import SitesReport from './SitesReport';
 import DayFilters from './DayFilters';
 import { PILL_OK, PILL_PLAIN, PILL_WARN, aiLine } from './DaysList';
 import ExportModal from './ExportModal';
 import FactTags from './FactTags';
+import JobPanel, { stepJob } from './JobPanel';
 import { JobsTable, type ExtraColumn } from './JobsTable';
 import RunDetail from './RunDetail';
 import { isActive } from './runStatus';
@@ -78,7 +81,9 @@ export default function DayPage() {
   const { day = '' } = useParams();
   const { mutate } = useSWRConfig();
   const [values, patch] = useUrlFilters(DAY_URL_DEFAULTS);
-  const params = useMemo(() => dayJobsParams(values), [values]);
+  const baseParams = useMemo(() => dayJobsParams(values), [values]);
+  const grouped = values.group !== 'off';
+  const params = useMemo(() => (grouped ? { ...baseParams, groups: 'hide' } : baseParams), [baseParams, grouped]);
   const paramsKey = JSON.stringify(params);
 
   const { data: info, error: infoError } = useSWR(['job-scraper-day', day] as const, () => api.getScrapeDay(day), {
@@ -100,7 +105,7 @@ export default function DayPage() {
   const { data: settings, mutate: refreshSettings } = useSWR('job-scraper-settings', api.getScraperSettings);
   const [exportDay, setExportDay] = useState(''); // the day the modal was opened for; another day closes it
   const exporting = exportDay === day;
-  const dayScope = useMemo(() => ({ day, filters: dayReviewFilters(params) }), [day, params]);
+  const dayScope = useMemo(() => ({ day, filters: dayReviewFilters(baseParams) }), [day, baseParams]);
   const [confirmAll, setConfirmAll] = useState<api.ReviewStatus | null>(null);
   const jobs = data?.jobs ?? [];
   const total = loaded ? data.pagination.total : 0;
@@ -111,14 +116,25 @@ export default function DayPage() {
     setSel({ key: dataKey, ids: next });
   }
 
+  // Like the selection: the open job belongs to one day + filter set + page.
+  const [open, setOpen] = useState<{ key: string; id: string | null }>({ key: dataKey, id: null });
+  const openId = open.key === dataKey ? open.id : null;
+  const setOpenId = (id: string | null) => setOpen({ key: dataKey, id });
+  const [groupIds, setGroupIds] = useState<string[]>([]); // expanded company group, shown above the list
+  const ids = [...groupIds, ...jobs.map((j) => j.id)];
+
+  const refreshDay = () => {
+    void mutate((k) => Array.isArray(k) && ((String(k[0]).startsWith('job-scraper-day') && k[1] === day) || k[0] === 'job-scraper-job'));
+    void mutate('job-scraper-days');
+  };
+
   async function review(status: api.ReviewStatus, ids: string[] | 'matching') {
     setBusy(true);
     try {
       const r = await api.reviewDayJobs(day, ids === 'matching' ? { status, filters: dayReviewFilters(params) } : { status, ids });
       notify.success(`${n(r.updated)} ${r.updated === 1 ? 'job' : 'jobs'} ${DONE_LABEL[status]}`);
       setSel({ key: dataKey, ids: new Set() });
-      void mutate((k) => Array.isArray(k) && (k[0] === 'job-scraper-day-jobs' || k[0] === 'job-scraper-day') && k[1] === day);
-      void mutate('job-scraper-days');
+      refreshDay();
     } catch (e) {
       notify.error(e);
     } finally {
@@ -158,11 +174,24 @@ export default function DayPage() {
       <PageHeader title={day} backTo="/job-scraper" />
       {info && <DayHeader key={day} info={info} onExport={() => setExportDay(day)} onChanged={() => void mutate(['job-scraper-day', day])} />}
       {infoError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load this day: {errText(infoError)}</p>}
+      <SitesReport day={day} />
       <Tabs tabs={tabs} value={tab} onChange={(review) => patch({ review })} ariaLabel="Review status">
         <div className="space-y-4">
           <DayFilters values={values} patch={patch} sites={summary?.sites.map((s) => s.site) ?? []} />
-          <JobsTable jobs={jobs} loading={isLoading} error={error ? errText(error) : undefined}
-            selected={selected} onSelect={select} extraColumns={[factsColumn, reviewColumn]} />
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={grouped} onChange={(e) => patch({ group: e.target.checked ? 'on' : 'off' })} />
+            Group by company
+          </label>
+          {grouped && <CompanyGroups day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(baseParams)} extraColumns={[factsColumn, reviewColumn]} onChanged={refreshDay}
+            onOpen={setOpenId} selectedId={openId} onIds={setGroupIds} />}
+          <div className="flex flex-col items-start gap-4 lg:flex-row">
+            <div className="min-w-0 w-full flex-1">
+              <JobsTable jobs={jobs} loading={isLoading} error={error ? errText(error) : undefined}
+                selected={selected} onSelect={select} extraColumns={[factsColumn, reviewColumn]} onOpen={setOpenId} selectedId={openId} />
+            </div>
+            {openId && <JobPanel key={openId} id={openId} when={day === teamDay() ? 'today' : `on ${day}`} onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
+              onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={refreshDay} />}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="text-muted">{selected.size} selected</span>
             <span className="flex flex-wrap gap-2">

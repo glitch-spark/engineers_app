@@ -11,9 +11,11 @@ const BADGE = 'rounded border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5
 export type ExtraColumn<J> = { header: string; cell: (job: J) => ReactNode };
 
 /** `selected` + `onSelect` add a checkbox column; `extraColumns` are appended after the built-in ones. */
-export function JobsTable<J extends ScrapedJob>({ jobs, loading, error, onRetry, retrying, selected, onSelect, extraColumns = [] }: {
+export function JobsTable<J extends ScrapedJob>({ jobs, loading, error, onRetry, retrying, selected, onSelect, extraColumns = [], onOpen, selectedId }: {
   jobs: J[]; loading: boolean; error?: string; onRetry?: (id: string) => void; retrying?: ReadonlySet<string>;
   selected?: ReadonlySet<string>; onSelect?: (ids: string[], on: boolean) => void; extraColumns?: ExtraColumn<J>[];
+  /** Row click (or its Open button) opens the review panel; `selectedId` marks the open row. */
+  onOpen?: (id: string) => void; selectedId?: string | null;
 }) {
   const selectable = !!(selected && onSelect);
   const allOn = selectable && jobs.length > 0 && jobs.every((j) => selected.has(j.id));
@@ -45,7 +47,8 @@ export function JobsTable<J extends ScrapedJob>({ jobs, loading, error, onRetry,
             </tr>
           ) : (
             jobs.map((j) => (
-              <tr key={j.id}>
+              <tr key={j.id} className={[onOpen && 'cursor-pointer', j.id === selectedId && 'bg-black/5 dark:bg-white/10'].filter(Boolean).join(' ') || undefined}
+                onClick={onOpen && ((e) => { if (!(e.target as HTMLElement).closest('a,button,input,select,textarea,label')) onOpen(j.id); })}>
                 {selectable && (
                   <td className="px-3 py-2">
                     <input type="checkbox" aria-label={`Select ${j.title || j.url}`} checked={selected.has(j.id)}
@@ -56,6 +59,7 @@ export function JobsTable<J extends ScrapedJob>({ jobs, loading, error, onRetry,
                 <td className="px-3 py-2">
                   <a href={safeHref(j.url)} target="_blank" rel="noopener noreferrer" className="link">{j.title || (j.details === 'pending' ? '(details pending)' : '(no title)')}</a>
                   {j.manual && j.addedBy && <div className="text-xs text-muted">Added by {j.addedBy}</div>}
+                  {onOpen && <button type="button" className="link text-xs" aria-label={`Open ${j.title || j.url}`} onClick={() => onOpen(j.id)}>Open</button>}
                 </td>
                 <td className="px-3 py-2">{j.company}</td>
                 <td className="px-3 py-2 whitespace-nowrap">

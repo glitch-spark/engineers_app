@@ -4099,6 +4099,31 @@ export const listDayJobs = (day: string, params: DayJobsParams) =>
   apiFetch<{ jobs: DayJob[]; pagination: Pagination }>(`/job-scraper/days/${encodeURIComponent(day)}/jobs${qs(params)}`);
 export const reviewDayJobs = (day: string, body: ReviewBody) =>
   postJSON<{ updated: number }>(`/job-scraper/days/${encodeURIComponent(day)}/review`, body);
+export type JobEditField = 'company' | 'title' | 'location' | 'postedAt' | 'url' | 'description';
+/** `GET /job-scraper/jobs/{id}`: a list item plus review state, text and who edited what. */
+export type ScrapedJobDetail = DayJob & {
+  description: string;
+  edits: Partial<Record<JobEditField, { by: string; at: string }>>;
+  suspectCompany: boolean;
+  site: string;
+  sameCompanyToday: number;
+  /** Needed to fix a company for the whole day; the fix is offered only when present. */
+  companyKey?: string;
+};
+export type JobEdits = Partial<{ company: string; title: string; location: string; postedAt: string | null; url: string; description: string }>;
+export const getScrapedJob = (id: string) => apiFetch<ScrapedJobDetail>(`/job-scraper/jobs/${encodeURIComponent(id)}`);
+export const updateScrapedJob = (id: string, changes: JobEdits) =>
+  apiFetch<ScrapedJobDetail>(`/job-scraper/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(changes) });
+export const undoScrapedJobEdit = (id: string, field: JobEditField) =>
+  postJSON<ScrapedJobDetail>(`/job-scraper/jobs/${encodeURIComponent(id)}/undo-edit`, { field });
+export const setDayCompany = (day: string, body: { from: string; site: string; company: string }) =>
+  postJSON<{ updated: number }>(`/job-scraper/days/${encodeURIComponent(day)}/company`, body);
+export interface DayGroup { companyKey: string; company: string; count: number; titles: number; toReview: number }
+export interface DaySite { site: string; new: number; shown: number; approved: number; skipped: number }
+export const getDayGroups = (day: string, params: DayJobsParams) =>
+  apiFetch<{ groups: DayGroup[] }>(`/job-scraper/days/${encodeURIComponent(day)}/groups${qs(params)}`);
+export const getDaySites = (day: string) =>
+  apiFetch<{ sites: DaySite[] }>(`/job-scraper/days/${encodeURIComponent(day)}/sites`);
 
 // ---------- evaluations ----------
 
