@@ -16,7 +16,7 @@ import DayFilters from './DayFilters';
 import { PILL_OK, PILL_PLAIN, PILL_WARN, aiLine } from './DaysList';
 import ExportModal from './ExportModal';
 import FactTags from './FactTags';
-import JobPanel from './JobPanel';
+import JobPanel, { stepJob } from './JobPanel';
 import { JobsTable, type ExtraColumn } from './JobsTable';
 import RunDetail from './RunDetail';
 import { isActive } from './runStatus';
@@ -116,14 +116,14 @@ export default function DayPage() {
     setSel({ key: dataKey, ids: next });
   }
 
-  const [openId, setOpenId] = useState<string | null>(null);
-  const move = (delta: 1 | -1) => {
-    const next = jobs[jobs.findIndex((j) => j.id === openId) + delta];
-    if (next) setOpenId(next.id);
-  };
+  // Like the selection: the open job belongs to one day + filter set + page.
+  const [open, setOpen] = useState<{ key: string; id: string | null }>({ key: dataKey, id: null });
+  const openId = open.key === dataKey ? open.id : null;
+  const setOpenId = (id: string | null) => setOpen({ key: dataKey, id });
+  const ids = jobs.map((j) => j.id);
 
   const refreshDay = () => {
-    void mutate((k) => Array.isArray(k) && String(k[0]).startsWith('job-scraper-day') && k[1] === day);
+    void mutate((k) => Array.isArray(k) && ((String(k[0]).startsWith('job-scraper-day') && k[1] === day) || k[0] === 'job-scraper-job'));
     void mutate('job-scraper-days');
   };
 
@@ -187,7 +187,8 @@ export default function DayPage() {
               <JobsTable jobs={jobs} loading={isLoading} error={error ? errText(error) : undefined}
                 selected={selected} onSelect={select} extraColumns={[factsColumn, reviewColumn]} onOpen={setOpenId} selectedId={openId} />
             </div>
-            {openId && <JobPanel id={openId} onClose={() => setOpenId(null)} onMove={move} onChanged={refreshDay} />}
+            {openId && <JobPanel key={openId} id={openId} onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
+              onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={refreshDay} />}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="text-muted">{selected.size} selected</span>

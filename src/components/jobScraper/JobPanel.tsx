@@ -14,11 +14,22 @@ const FIELDS: { key: Field; label: string; kind?: 'date' | 'area' }[] = [
 ];
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+const plural = (n: number) => `${n} ${n === 1 ? 'job' : 'jobs'}`;
 const read = (j: api.ScrapedJobDetail, f: Field) => (f === 'postedAt' ? (j.postedAt ?? '').slice(0, 10) : j[f] ?? '');
 
+/** Where the panel goes next. Plain J/K stay put at the ends; after a review the job leaves the list, so go to the next row, else the previous, else close. */
+export function stepJob(ids: string[], openId: string | null, delta: 1 | -1, leaving = false): string | null {
+  const i = openId ? ids.indexOf(openId) : -1;
+  if (i < 0) return null;
+  if (leaving) return ids[i + 1] ?? ids[i - 1] ?? null;
+  return ids[i + delta] ?? openId;
+}
+
 /** Side panel to review one scraped job and fix wrong scraped data. Keys: J/K move, A approve, S skip, E edit, Esc close. */
-export default function JobPanel({ id, onClose, onMove, onChanged }: {
-  id: string; onClose: () => void; onMove: (delta: 1 | -1) => void; onChanged: () => void;
+export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, when = 'today' }: {
+  id: string; onClose: () => void; onMove: (delta: 1 | -1) => void; onAdvance: () => void; onChanged: () => void;
+  /** Wording for "from <site> ...": the day page says "today", the all-jobs list "that day". */
+  when?: string;
 }) {
   const { data: job, error, mutate } = useSWR(['job-scraper-job', id] as const, () => api.getScrapedJob(id));
   const [form, setForm] = useState<Record<string, string> | null>(null); // non-null = edit mode
@@ -26,16 +37,15 @@ export default function JobPanel({ id, onClose, onMove, onChanged }: {
   const [busy, setBusy] = useState(false);
   const [fixing, setFixing] = useState<string | null>(null);
 
-  useEffect(() => { setForm(null); setSaveError(''); setFixing(null); }, [id]);
-
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
     try { await fn(); } catch (e) { notify.error(e); } finally { setBusy(false); }
   }
   const review = (status: api.ReviewStatus) => job && run(async () => {
     await api.reviewDayJobs(job.day, { status, ids: [job.id] });
+    await mutate();
     onChanged();
-    onMove(1);
+    onAdvance();
   });
   const startEdit = () => job && setForm(Object.fromEntries(FIELDS.map((f) => [f.key, read(job, f.key)])));
   async function save() {
@@ -66,8 +76,15 @@ export default function JobPanel({ id, onClose, onMove, onChanged }: {
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
-    if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || busy || !job) return;
+    if (e.repeat || typing(e.target) || document.querySelector('[role="dialog"]') || e.metaKey || e.ctrlKey || e.altKey || busy || !job) return;
     const k = e.key.toLowerCase();
+    if (form) {
+      if (k !== 'escape') return;
+      setForm(null);
+      setSaveError('');
+      e.preventDefault();
+      return;
+    }
     if (k === 'j') onMove(1);
     else if (k === 'k') onMove(-1);
     else if (k === 'a') void review('approved');
@@ -97,7 +114,7 @@ export default function JobPanel({ id, onClose, onMove, onChanged }: {
           {job.suspectCompany && job.companyKey && (
             fixing === null ? (
               <button type="button" className="btn" onClick={() => setFixing('')}>
-                Fix company for all {job.sameCompanyToday} jobs from {job.site} today
+                Fix company for all {plural(job.sameCompanyToday)} from {job.site} {when}
               </button>
             ) : (
               <div className="flex items-end gap-2">
@@ -111,18 +128,18 @@ export default function JobPanel({ id, onClose, onMove, onChanged }: {
           <dl className="space-y-2">
             {FIELDS.map(({ key, label, kind }) => {
               const edit = job.edits[key];
-              const id = `job-panel-${key}`;
+              const fid = `job-panel-${key}`;
               return (
                 <div key={key}>
                   {form ? (
-                    <label htmlFor={id} className="block text-xs text-muted">{label}</label>
+                    <label htmlFor={fid} className="block text-xs text-muted">{label}</label>
                   ) : (
                     <dt className="text-xs text-muted">{label}</dt>
                   )}
                   {form ? (
                     kind === 'area'
-                      ? <textarea id={id} className="input w-full" rows={8} maxLength={20000} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
-                      : <input id={id} type={kind === 'date' ? 'date' : 'text'} className="input w-full" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+                      ? <textarea id={fid} className="input w-full" rows={8} maxLength={20000} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+                      : <input id={fid} type={kind === 'date' ? 'date' : 'text'} className="input w-full" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
                   ) : (
                     <dd className={kind === 'area' ? 'max-h-60 overflow-auto whitespace-pre-wrap' : 'break-words'}>
                       {key === 'url' ? <a className="link" href={safeHref(job.url)} target="_blank" rel="noopener noreferrer">{job.url}</a> : read(job, key) || '—'}
@@ -131,7 +148,7 @@ export default function JobPanel({ id, onClose, onMove, onChanged }: {
                   {edit && (
                     <div className="text-xs text-muted">
                       edited by {edit.by} · {relativeTime(parseUtc(edit.at).toISOString(), Date.now())}{' '}
-                      <button type="button" className="link" disabled={busy} aria-label={`Undo ${label}`} onClick={() => void undo(key)}>Undo</button>
+                      <button type="button" className="link" disabled={busy || !!form} aria-label={`Undo ${label}`} onClick={() => void undo(key)}>Undo</button>
                     </div>
                   )}
                 </div>

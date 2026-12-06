@@ -14,10 +14,10 @@ const DETAIL = {
   day: '2026-12-02', review: 'new', reviewBy: null, reviewAt: null, facts: null, description: 'Build things', edits: {},
   suspectCompany: false, site: 'himalayas', sameCompanyToday: 1, companyKey: 'acme',
 };
-const onClose = vi.fn(), onMove = vi.fn(), onChanged = vi.fn();
+const onClose = vi.fn(), onMove = vi.fn(), onAdvance = vi.fn(), onChanged = vi.fn();
 const renderPanel = () => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-    <JobPanel id="j1" onClose={onClose} onMove={onMove} onChanged={onChanged} />
+    <JobPanel id="j1" onClose={onClose} onMove={onMove} onAdvance={onAdvance} onChanged={onChanged} />
   </SWRConfig>,
 );
 
@@ -37,12 +37,41 @@ describe('JobPanel', () => {
     expect(onMove).toHaveBeenLastCalledWith(-1);
     fireEvent.keyDown(window, { key: 'a' });
     await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalledWith('2026-12-02', { status: 'approved', ids: ['j1'] }));
-    await waitFor(() => expect(onMove).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(onAdvance).toHaveBeenCalledTimes(1));
+    expect(api.getScrapedJob).toHaveBeenCalledTimes(2); // the panel refreshes its own data
     expect(onChanged).toHaveBeenCalled();
     fireEvent.keyDown(window, { key: 's' });
     await waitFor(() => expect(api.reviewDayJobs).toHaveBeenLastCalledWith('2026-12-02', { status: 'skipped', ids: ['j1'] }));
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('while editing only Esc works (it cancels the edit); Undo is disabled; repeats and open dialogs are ignored', async () => {
+    api.getScrapedJob.mockResolvedValue({ ...DETAIL, edits: { title: { by: 'Dana', at: '2026-12-02T06:00:00' } } });
+    renderPanel();
+    await screen.findByText(/edited by Dana/);
+    fireEvent.keyDown(window, { key: 'j', repeat: true });
+    expect(onMove).not.toHaveBeenCalled();
+    const dialog = document.body.appendChild(document.createElement('div'));
+    dialog.setAttribute('role', 'dialog');
+    fireEvent.keyDown(window, { key: 'j' });
+    expect(onMove).not.toHaveBeenCalled();
+    dialog.remove();
+    fireEvent.keyDown(window, { key: 'e' });
+    expect((screen.getByRole('button', { name: 'Undo Title' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(window, { key: 'j' });
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(onMove).not.toHaveBeenCalled();
+    expect(api.reviewDayJobs).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('says "1 job" for a single job', async () => {
+    api.getScrapedJob.mockResolvedValue({ ...DETAIL, suspectCompany: true, sameCompanyToday: 1 });
+    renderPanel();
+    await screen.findByRole('button', { name: 'Fix company for all 1 job from himalayas today' });
   });
 
   it('E edits; Save sends only changed fields', async () => {

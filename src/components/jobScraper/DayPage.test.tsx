@@ -306,8 +306,28 @@ describe('DayPage day change', () => {
     const panel = await screen.findByRole('complementary', { name: 'Job review' });
     await within(panel).findByText('Senior Backend Engineer');
     fireEvent.keyDown(window, { key: 'j' });
-    await within(panel).findByText('Platform Engineer');
+    await within(screen.getByRole('complementary', { name: 'Job review' })).findByText('Platform Engineer');
     fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Job review' })).toBeNull());
+  });
+
+  it('S on the last row moves back to the previous row; the panel closes on a tab or day change', async () => {
+    renderAt();
+    fireEvent.click((await screen.findByText('Platform Engineer')).closest('tr')!);
+    const panel = await screen.findByRole('complementary', { name: 'Job review' });
+    await within(panel).findByText('Platform Engineer');
+    fireEvent.keyDown(window, { key: 's' });
+    await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalledWith('2026-12-02', { status: 'skipped', ids: ['j2'] }));
+    await within(await screen.findByRole('complementary', { name: 'Job review' })).findByText('Senior Backend Engineer');
+    fireEvent.click(screen.getByRole('tab', { name: /^Approved/ }));
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Job review' })).toBeNull());
+  });
+
+  it('the panel closes when another day is opened', async () => {
+    renderAt();
+    fireEvent.click((await screen.findByText('Senior Backend Engineer')).closest('tr')!);
+    await screen.findByRole('complementary', { name: 'Job review' });
+    fireEvent.click(screen.getByRole('button', { name: 'go to 12-01' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Job review' })).toBeNull());
   });
 });
