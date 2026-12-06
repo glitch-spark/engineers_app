@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import { notify } from '../../lib/notify';
@@ -8,20 +8,32 @@ import { JobsTable, type ExtraColumn } from './JobsTable';
 const GROUP_LIMIT = 100;
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-function GroupJobs({ day, filters, count, extraColumns }: { day: string; count: number; filters: Record<string, string>; extraColumns: ExtraColumn<api.DayJob>[] }) {
+function GroupJobs({ day, filters, count, extraColumns, onOpen, selectedId, onIds }: {
+  day: string; count: number; filters: Record<string, string>; extraColumns: ExtraColumn<api.DayJob>[];
+  onOpen?: (id: string) => void; selectedId?: string | null; onIds?: (ids: string[]) => void;
+}) {
   const { data, error, isLoading } = useSWR(['job-scraper-day-jobs', day, 'group', JSON.stringify(filters)] as const,
     () => api.listDayJobs(day, { ...filters, limit: String(GROUP_LIMIT) }));
+  const idKey = (data?.jobs ?? []).map((j) => j.id).join(',');
+  // The parent steps J/K through these ids; collapsing the group takes them back.
+  useEffect(() => {
+    onIds?.(idKey ? idKey.split(',') : []);
+    return () => onIds?.([]);
+  }, [idKey]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
-      <JobsTable jobs={data?.jobs ?? []} loading={isLoading} error={error instanceof Error ? error.message : undefined} extraColumns={extraColumns} />
+      <JobsTable jobs={data?.jobs ?? []} loading={isLoading} error={error instanceof Error ? error.message : undefined} extraColumns={extraColumns}
+        onOpen={onOpen} selectedId={selectedId} />
       {count > GROUP_LIMIT && <p className="px-3 py-2 text-xs text-muted">Showing {GROUP_LIMIT} of {count}</p>}
     </>
   );
 }
 
 /** Companies with many jobs on the day, above the list. `filters` = the list's filters without paging. */
-export default function CompanyGroups({ day, filters, extraColumns = [], canSkipAll = true, onChanged }: {
+export default function CompanyGroups({ day, filters, extraColumns = [], canSkipAll = true, onChanged, onOpen, selectedId, onIds }: {
   day: string; canSkipAll?: boolean; filters: Record<string, string>; extraColumns?: ExtraColumn<api.DayJob>[]; onChanged: () => void;
+  /** Open a job in the review panel; `onIds` reports the expanded group's job ids (display order) for J/K. */
+  onOpen?: (id: string) => void; selectedId?: string | null; onIds?: (ids: string[]) => void;
 }) {
   const { data } = useSWR(['job-scraper-day-groups', day, JSON.stringify(filters)] as const, () => api.getDayGroups(day, filters));
   const [openKey, setOpenKey] = useState('');
@@ -54,7 +66,8 @@ export default function CompanyGroups({ day, filters, extraColumns = [], canSkip
             </button>
             {canSkipAll && <button type="button" className="btn" disabled={busy} aria-label={`Skip all ${g.company}`} onClick={() => setSkipping(g)}>Skip all</button>}
           </div>
-          {openKey === g.companyKey && <GroupJobs day={day} count={g.count} filters={{ ...filters, companyKey: g.companyKey }} extraColumns={extraColumns} />}
+          {openKey === g.companyKey && <GroupJobs day={day} count={g.count} filters={{ ...filters, companyKey: g.companyKey }} extraColumns={extraColumns}
+            onOpen={onOpen} selectedId={selectedId} onIds={onIds} />}
         </div>
       ))}
       <ConfirmDialog

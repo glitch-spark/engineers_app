@@ -29,6 +29,8 @@ const PAGE = {
   pagination: { page: 1, limit: 25, total: 2, totalPages: 1, hasNext: false, hasPrev: false },
 };
 
+const GROUP_JOB = job('g1', 'Acme Group Role', { company: 'Acme' });
+
 beforeEach(() => {
   api.getScrapeDay.mockResolvedValue(DAY);
   api.listDayJobs.mockResolvedValue(PAGE);
@@ -38,7 +40,7 @@ beforeEach(() => {
   api.getScrapeRun.mockResolvedValue({ id: 'r2', trigger: 'manual', requestedBy: null, sites: ['a'], status: 'done', scheduledFor: null, claimedAt: null, startedAt: '2026-12-02T04:00:00', finishedAt: null, lastProgressAt: null, cancelRequested: false, createdAt: '2026-12-02T04:00:00', perSite: [], ageDays: null });
   api.getDayGroups.mockResolvedValue({ groups: [{ companyKey: 'acme', company: 'Acme', count: 6, titles: 2, toReview: 6 }] });
   api.getDaySites.mockResolvedValue({ sites: [] });
-  api.getScrapedJob.mockImplementation(async (id: string) => ({ ...PAGE.jobs.find((j) => j.id === id), day: '2026-12-02', description: '', edits: {}, suspectCompany: false, site: 'himalayas', sameCompanyToday: 1 }));
+  api.getScrapedJob.mockImplementation(async (id: string) => ({ ...[...PAGE.jobs, GROUP_JOB].find((j) => j.id === id), day: '2026-12-02', description: '', edits: {}, suspectCompany: false, site: 'himalayas', sameCompanyToday: 1 }));
   api.getScraperSummary.mockResolvedValue({ days: 7, since: '', sites: [{ site: 'himalayas' }], totals: {} });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -329,5 +331,17 @@ describe('DayPage day change', () => {
     await screen.findByRole('complementary', { name: 'Job review' });
     fireEvent.click(screen.getByRole('button', { name: 'go to 12-01' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Job review' })).toBeNull());
+  });
+
+  it('a job in an expanded company group opens in the panel; J from the last group job goes to the first list job', async () => {
+    api.listDayJobs.mockImplementation(async (_d: string, p: Record<string, string>) => (p.companyKey
+      ? { ...PAGE, jobs: [GROUP_JOB] } : PAGE));
+    renderAt();
+    fireEvent.click(await screen.findByText('Acme · 6 jobs · 2 titles'));
+    fireEvent.click((await screen.findByText('Acme Group Role')).closest('tr')!);
+    const panel = await screen.findByRole('complementary', { name: 'Job review' });
+    await within(panel).findByText('Acme Group Role');
+    fireEvent.keyDown(window, { key: 'j' });
+    await within(screen.getByRole('complementary', { name: 'Job review' })).findByText('Senior Backend Engineer');
   });
 });

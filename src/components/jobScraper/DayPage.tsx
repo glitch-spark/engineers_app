@@ -4,7 +4,7 @@ import { useAuth } from '../../auth/useAuth';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import { useUrlFilters } from '../../lib/useUrlFilters';
-import { DAY_URL_DEFAULTS, dayJobsParams, dayReviewFilters, parseUtc } from '../../lib/jobScraperFilters';
+import { DAY_URL_DEFAULTS, dayJobsParams, dayReviewFilters, parseUtc, teamDay } from '../../lib/jobScraperFilters';
 import { notify } from '../../lib/notify';
 import ConfirmDialog from '../ConfirmDialog';
 import PageHeader from '../PageHeader';
@@ -120,7 +120,8 @@ export default function DayPage() {
   const [open, setOpen] = useState<{ key: string; id: string | null }>({ key: dataKey, id: null });
   const openId = open.key === dataKey ? open.id : null;
   const setOpenId = (id: string | null) => setOpen({ key: dataKey, id });
-  const ids = jobs.map((j) => j.id);
+  const [groupIds, setGroupIds] = useState<string[]>([]); // expanded company group, shown above the list
+  const ids = [...groupIds, ...jobs.map((j) => j.id)];
 
   const refreshDay = () => {
     void mutate((k) => Array.isArray(k) && ((String(k[0]).startsWith('job-scraper-day') && k[1] === day) || k[0] === 'job-scraper-job'));
@@ -181,13 +182,14 @@ export default function DayPage() {
             <input type="checkbox" checked={grouped} onChange={(e) => patch({ group: e.target.checked ? 'on' : 'off' })} />
             Group by company
           </label>
-          {grouped && <CompanyGroups day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(baseParams)} extraColumns={[factsColumn, reviewColumn]} onChanged={refreshDay} />}
+          {grouped && <CompanyGroups day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(baseParams)} extraColumns={[factsColumn, reviewColumn]} onChanged={refreshDay}
+            onOpen={setOpenId} selectedId={openId} onIds={setGroupIds} />}
           <div className="flex flex-col items-start gap-4 lg:flex-row">
             <div className="min-w-0 w-full flex-1">
               <JobsTable jobs={jobs} loading={isLoading} error={error ? errText(error) : undefined}
                 selected={selected} onSelect={select} extraColumns={[factsColumn, reviewColumn]} onOpen={setOpenId} selectedId={openId} />
             </div>
-            {openId && <JobPanel key={openId} id={openId} onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
+            {openId && <JobPanel key={openId} id={openId} when={day === teamDay() ? 'today' : `on ${day}`} onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
               onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={refreshDay} />}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">

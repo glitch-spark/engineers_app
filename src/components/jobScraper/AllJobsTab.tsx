@@ -169,7 +169,10 @@ export default function AllJobsTab({ sites }: { sites: string[] }) {
             onOpen={setOpenId} selectedId={openId} />
         </div>
         {openId && <JobPanel key={openId} id={openId} when="that day" onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
-          onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={() => mutate((k) => Array.isArray(k) && (k[0] === 'job-scraper-jobs' || k[0] === 'job-scraper-job'))} />}
+          onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={() => {
+          void mutate((k) => Array.isArray(k) && (k[0] === 'job-scraper-jobs' || k[0] === 'job-scraper-job'));
+          void mutate('job-scraper-days');
+        }} />}
       </div>
 
       <Pagination
