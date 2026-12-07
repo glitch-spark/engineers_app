@@ -2927,6 +2927,10 @@ export const getJobApplyRow = (rowId: string) => apiFetch<JobApplyRowDetail>(`/j
 export const updateJobApplyRowInfo = (rowId: string, patch: JobApplyInfoPatch) =>
   apiFetch<JobApplyRowDetail>(`/job-applies/rows/${rowId}/info`, { method: 'PUT', body: JSON.stringify(patch) });
 
+/** Change a job's link. A job from a scraper day gets the new link there too. */
+export const updateJobApplyRowUrl = (rowId: string, url: string) =>
+  apiFetch<JobApplyRowDetail>(`/job-applies/rows/${rowId}/url`, { method: 'PUT', body: JSON.stringify({ url }) });
+
 /** Re-read the run's jobs whose link was corrected by someone after they were read (no fetch, no AI call). */
 export const syncJobApplyRunInfo = (runId: string) => postJSON<{ updated: number }>(`/job-applies/runs/${runId}/sync-info`, {});
 
