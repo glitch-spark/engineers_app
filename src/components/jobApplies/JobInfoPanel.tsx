@@ -85,7 +85,7 @@ export default function JobInfoPanel({
 }) {
   const refresh = useRunRefresh(runId);
   const { setApproved, busyId } = useApproveJob(runId, onChanged);
-  const { data, isLoading, error } = useSWR(['job-apply-row', rowId], () => api.getJobApplyRow(rowId));
+  const { data, isLoading, error, mutate } = useSWR(['job-apply-row', rowId], () => api.getJobApplyRow(rowId));
   const [form, setForm] = useState<Form | null>(null);
   const [base, setBase] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
@@ -283,6 +283,15 @@ export default function JobInfoPanel({
               </>
             )}
           </p>
+          {canEdit && data?.url && (
+            <LinkField
+              url={data.url}
+              onSave={async (url) => {
+                await mutate(await api.updateJobApplyRowUrl(rowId, url), false);
+                await refresh();
+              }}
+            />
+          )}
           {data?.status === 'fetch_failed' && !form.jdText && (
             <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
               The page couldn’t be fetched{data.statusReason ? ` (${data.statusReason})` : ''}. Paste the job description to read it.
@@ -389,5 +398,58 @@ export default function JobInfoPanel({
         </form>
       )}
     </aside>
+  );
+}
+
+/** The job's link, changeable (e.g. a job-board link to the employer's own posting). Inside the info form, so its
+ * buttons never submit it and Enter saves only the link. */
+function LinkField({ url, onSave }: { url: string; onSave: (url: string) => Promise<void> }) {
+  const [value, setValue] = useState<string | null>(null); // non-null = editing
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (value === null || !value.trim()) return;
+    setBusy(true);
+    try {
+      await onSave(value.trim());
+      notify.success('Link changed');
+      setValue(null);
+    } catch (err) {
+      notify.error(err, 'Could not change the link');
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (value === null) {
+    return (
+      <div className="flex items-center gap-2 text-sm">
+        <span className="min-w-0 flex-1 truncate text-muted" title={url}>{url}</span>
+        <button type="button" className="btn-outline btn-sm" onClick={() => setValue(url)}>Change link</button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-1">
+      <label className="block text-xs font-medium text-muted" htmlFor="ji-url">Link</label>
+      <div className="flex gap-2">
+        <input
+          id="ji-url"
+          className="input flex-1"
+          type="url"
+          value={value}
+          maxLength={2000}
+          autoFocus
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void save();
+            }
+          }}
+        />
+        <button type="button" className="btn btn-sm" disabled={busy || !value.trim()} onClick={() => void save()}>Save link</button>
+        <button type="button" className="btn-outline btn-sm" disabled={busy} onClick={() => setValue(null)}>Cancel</button>
+      </div>
+      <p className="hint">The job keeps its description and reading. A job with no description yet is read again from the new link.</p>
+    </div>
   );
 }
