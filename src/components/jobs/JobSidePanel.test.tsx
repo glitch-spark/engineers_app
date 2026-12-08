@@ -59,6 +59,13 @@ describe('JobSidePanel', () => {
     expect(api.regenerateCoverLetter.mock.calls[0][0]).toBe('j1');
   });
 
+  it('a fixed (uploaded) resume also gets cover letter and questions, on its per-job copy', async () => {
+    renderPanel(row([prof('Ana', 'fixed', { score: 90, file: 'Ana.pdf', tailoredJobId: 'f1' }), prof('Raj', 'fixed', { score: 90 })]), 'tailored');
+    expect(await screen.findAllByRole('button', { name: 'Write cover letter' })).toHaveLength(1);
+    expect(api.getResumeJob).toHaveBeenCalledWith('f1');
+    expect(api.regenerateCoverLetter).not.toHaveBeenCalled();
+  });
+
   it('hides application questions when no profile has a ready resume', async () => {
     renderPanel(row([prof('Ana', 'needs_tailor')]), 'ready');
     await screen.findByDisplayValue('Build things.');

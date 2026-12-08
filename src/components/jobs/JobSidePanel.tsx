@@ -9,7 +9,8 @@ import { relativeTime } from '../../lib/bidsWords';
 import { notify } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
 
-const hasResume = (p: JobProfileItem) => p.state === 'tailored' && !!p.tailoredJobId;
+// A fixed (uploaded) resume counts too: its per-job copy (fork) is the tailoredJobId.
+const hasResume = (p: JobProfileItem) => (p.state === 'tailored' || p.state === 'fixed') && !!p.tailoredJobId;
 
 /** Cover letter and screening answers of one profile's resume. Only reads the resume; generating needs a button press. */
 function ProfileQuestions({ p, onChanged }: { p: JobProfileItem; onChanged: () => void }) {
