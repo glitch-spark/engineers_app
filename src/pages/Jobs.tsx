@@ -15,12 +15,11 @@ export default function Jobs() {
   const { data, error, isLoading } = useSWR(['jobs-days'], () => listJobDays(30));
   const [adding, setAdding] = useState(false);
   const navigate = useNavigate();
-  // The newest day the days list knows (the scraper's day, in its timezone); before any scrape, the local date.
-  const today = data?.[0]?.day ?? new Date().toLocaleDateString('en-CA');
   return (
     <div className="space-y-4">
       <PageHeader title="Jobs" action={<button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>+ Add job</button>} />
-      {adding && <AddJobDialog open day={today} onClose={() => setAdding(false)} onAdded={() => navigate(`/jobs/days/${today}`)} />}
+      {adding && // `today` is resolved by the server in the scraper's timezone; the response names the day to open.
+      <AddJobDialog open day="today" onClose={() => setAdding(false)} onAdded={(d) => navigate(`/jobs/days/${d}`)} />}
       {error && !data ? (
         <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load days: {error instanceof Error ? error.message : String(error)}</p>
       ) : isLoading && !data ? (

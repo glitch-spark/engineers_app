@@ -14,11 +14,11 @@ const TAILORABLE = ['needs_tailor', 'low'];
 const HTTP = /^https?:\/\/\S+$/i;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// Unscored rows show every profile as not_eligible with no top score; scoring (or a fetch failure) ends that.
-const settled = (r: JobRowItem) => r.checks.includes(NEEDS_DESCRIPTION) || r.topScore !== null || r.profiles.some((p) => p.state !== 'not_eligible');
+// Unscored rows show every profile as not_eligible with no top score and no checks; scoring (or a fetch failure) ends that.
+const settled = (r: JobRowItem) => r.checks.length > 0 || r.topScore !== null || r.profiles.some((p) => p.state !== 'not_eligible');
 
 /** Add one job by link (optionally tailor it right away) or import a sheet into `day`; `onAdded` runs once something was added. */
-export default function AddJobDialog({ open, day, onClose, onAdded }: { open: boolean; day: string; onClose: () => void; onAdded: () => void }) {
+export default function AddJobDialog({ open, day, onClose, onAdded }: { open: boolean; day: string; onClose: () => void; onAdded: (day: string) => void }) {
   const [tab, setTab] = useState('link');
   const [url, setUrl] = useState('');
   const [company, setCompany] = useState('');
@@ -29,12 +29,13 @@ export default function AddJobDialog({ open, day, onClose, onAdded }: { open: bo
   const [sheetUrl, setSheetUrl] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<JobSheetPreview | null>(null);
+  const [added, setAdded] = useState<string | null>(null); // resolved day once something was added
   const [result, setResult] = useState<{ added: number; skipped: number } | null>(null);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const needsDescription = rowId !== null;
-  const finish = () => { onAdded(); onClose(); };
+  const finish = (d = added ?? day) => { onAdded(d); onClose(); };
 
   /** Poll the row until it is scored (or needs a description); null after the bounded wait. */
   async function waitScored(id: string): Promise<JobRowItem | null> {
@@ -56,8 +57,14 @@ export default function AddJobDialog({ open, day, onClose, onAdded }: { open: bo
     setBusy(true);
     try {
       let id = rowId;
+      let added = day;
       if (id) await updateJobApplyRowInfo(id, { jdText: text });
-      else id = (await addJob(day, { url: link, company: company.trim() || undefined, description: text || undefined })).rowId;
+      else {
+        const res = await addJob(day, { url: link, company: company.trim() || undefined, description: text || undefined });
+        id = res.rowId;
+        added = res.day;
+        setAdded(res.day);
+      }
       let row: JobRowItem | null = null;
       if (tailor || !text) {
         row = await waitScored(id);
@@ -76,7 +83,7 @@ export default function AddJobDialog({ open, day, onClose, onAdded }: { open: bo
         if (failed.length) notify.error(failed[0].reason, `Could not tailor ${failed.length} profile(s)`);
         else notify.info(ids.length ? `Tailoring started for ${ids.length} profile(s)` : 'Nothing to tailor for this job');
       }
-      finish();
+      finish(added);
     } catch (e) {
       if (alive.current) setError(messageOf(e, 'Could not add the job'));
     } finally {
@@ -107,7 +114,9 @@ export default function AddJobDialog({ open, day, onClose, onAdded }: { open: bo
       const form = new FormData();
       if ('file' in source) form.append('file', source.file);
       else form.append('sheetUrl', source.sheetUrl);
-      setResult(await importJobSheet(day, form));
+      const res = await importJobSheet(day, form);
+      setAdded(res.day);
+      setResult(res);
     } catch (e) {
       setError(messageOf(e, 'Could not import the sheet'));
     } finally {
@@ -115,13 +124,13 @@ export default function AddJobDialog({ open, day, onClose, onAdded }: { open: bo
     }
   }
 
-  const close = () => (result?.added ? finish() : onClose());
+  const close = () => (added && (!result || result.added) ? finish() : onClose());
 
   return (
     <Modal open={open} onClose={close} title="Add job">
       <Tabs tabs={[{ key: 'link', label: 'By link' }, { key: 'sheet', label: 'Import sheet (backup)' }]} value={tab} onChange={(k) => { setTab(k); setError(''); }}>
         {tab === 'link' ? (
-          <div className="space-y-3">
+          <div key="link" className="space-y-3">
             <div>
               <label htmlFor="aj-url" className="text-sm font-medium">Job link</label>
               <input id="aj-url" className="input w-full" value={url} disabled={busy || needsDescription} placeholder="https://" onChange={(e) => setUrl(e.target.value)} />
@@ -143,7 +152,7 @@ export default function AddJobDialog({ open, day, onClose, onAdded }: { open: bo
             {busy && <p className="text-xs text-muted">Working... reading a job can take up to a minute.</p>}
           </div>
         ) : (
-          <div className="space-y-3">
+          <div key="sheet" className="space-y-3">
             <div>
               <label htmlFor="aj-sheet" className="text-sm font-medium">Sheet link</label>
               <input id="aj-sheet" className="input w-full" value={sheetUrl} disabled={busy || !!result} placeholder="Link-shared Google Sheet"

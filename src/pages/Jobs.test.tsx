@@ -45,14 +45,14 @@ describe('Jobs days table', () => {
     expect((await screen.findByTestId('where')).textContent).toBe('/jobs/days/2026-12-06');
   });
 
-  it('+ Add job adds to the newest day and opens it', async () => {
-    api.addJob.mockResolvedValue({ rowId: 'r1', runId: 'run1' });
+  it('+ Add job adds to today (resolved by the server) and opens the returned day', async () => {
+    api.addJob.mockResolvedValue({ rowId: 'r1', runId: 'run1', day: '2026-12-08' });
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: '+ Add job' }));
     fireEvent.change(screen.getByLabelText(/Job link/), { target: { value: 'https://x/a' } });
     fireEvent.change(screen.getByLabelText(/Description/), { target: { value: 'Text' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    expect((await screen.findByTestId('where')).textContent).toBe('/jobs/days/2026-12-07');
-    expect(api.addJob).toHaveBeenCalledWith('2026-12-07', expect.objectContaining({ url: 'https://x/a' }));
+    expect((await screen.findByTestId('where')).textContent).toBe('/jobs/days/2026-12-08');
+    expect(api.addJob).toHaveBeenCalledWith('today', expect.objectContaining({ url: 'https://x/a' }));
   });
 });

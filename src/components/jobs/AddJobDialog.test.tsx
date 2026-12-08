@@ -21,11 +21,11 @@ const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabe
 const click = async (name: string) => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); }); };
 
 beforeEach(() => {
-  api.addJob.mockResolvedValue({ rowId: 'r1', runId: 'run1' });
+  api.addJob.mockResolvedValue({ rowId: 'r1', runId: 'run1', day: '2026-12-07' });
   api.getJobRow.mockResolvedValue(scored);
   api.tailorJobApplyRow.mockResolvedValue({ tailored: {} });
   api.updateJobApplyRowInfo.mockResolvedValue({});
-  api.importJobSheet.mockResolvedValue({ added: 3, skipped: 1 });
+  api.importJobSheet.mockResolvedValue({ added: 3, skipped: 1, day: '2026-12-07' });
   api.previewJobSheet.mockResolvedValue({ title: 'Sheet', total: 4, withDescription: 2, urlOnly: 2 });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); });
@@ -67,6 +67,16 @@ describe('AddJobDialog', () => {
     expect(api.addJob).toHaveBeenCalledTimes(1);
     expect(api.updateJobApplyRowInfo).toHaveBeenCalledWith('r1', { jdText: 'Pasted text' });
     expect(onAdded).toHaveBeenCalledTimes(1);
+  });
+
+  it('closing after a successful add still refreshes the list', async () => {
+    api.getJobRow.mockResolvedValue(item([prof('a', 'not_eligible')], { checks: ['needs description'] }));
+    const { onAdded, onClose } = renderDialog();
+    type(/Job link/, 'https://x/a');
+    await click('Add');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onAdded).toHaveBeenCalledWith('2026-12-07');
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('Add & tailor now waits for the row to be scored, then tailors once per tailorable profile only', async () => {
