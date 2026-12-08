@@ -56,6 +56,15 @@ describe('SettingsDrawer', () => {
     await waitFor(() => expect(api.putJobsSettings).toHaveBeenCalledWith({ accountIds: ['a2'], resumeModel: null, minMatch: 70 }));
   });
 
+  it('drops a saved profile that is no longer listed (archived) from the count and the save', async () => {
+    api.getJobsSettings.mockResolvedValue({ ...SETTINGS, accountIds: ['a1', 'gone'] });
+    renderDrawer();
+    await screen.findByText('Alice Doe');
+    expect(await screen.findByText('1 of 3 selected')).toBeTruthy();
+    fireEvent.click(screen.getByText('Done'));
+    await waitFor(() => expect(api.putJobsSettings).toHaveBeenCalledWith({ accountIds: ['a1'], resumeModel: null, minMatch: 80 }));
+  });
+
   it('minMatch 40 shows an inline error and does not save', async () => {
     renderDrawer();
     await screen.findByText('Alice Doe');

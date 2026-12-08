@@ -30,6 +30,8 @@ export default function SettingsDrawer({ open, onClose }: { open: boolean; onClo
 
   const q = search.trim().toLowerCase();
   const shown = profiles.filter((p) => !q || `${p.name} ${p.region ?? ''} ${p.country ?? ''}`.toLowerCase().includes(q));
+  // Only listed (active) profiles count and save: one archived since it was picked can't be unticked here.
+  const picked = profiles.filter((p) => ids.has(p._id)).map((p) => p._id);
   const toggle = (id: string) => setIds((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
 
   async function done() {
@@ -39,7 +41,7 @@ export default function SettingsDrawer({ open, onClose }: { open: boolean; onClo
     setSaving(true);
     try {
       const def = settings?.defaults.resumeModel;
-      await putJobsSettings({ accountIds: [...ids], resumeModel: model && model !== def ? model : null, minMatch: m });
+      await putJobsSettings({ accountIds: picked, resumeModel: model && model !== def ? model : null, minMatch: m });
       await mutate((k) => Array.isArray(k) && (k[0] === 'jobs-settings' || k[0] === 'jobs-rows'));
       onClose();
     } catch (e) {
@@ -54,7 +56,7 @@ export default function SettingsDrawer({ open, onClose }: { open: boolean; onClo
       open={open}
       title="My settings"
       onClose={onClose}
-      footer={<button type="button" className="btn-primary" disabled={saving || !settings} onClick={done}>Done</button>}
+      footer={<button type="button" className="btn-primary" disabled={saving || !settings || !accounts} onClick={done}>Done</button>}
     >
       <div className="space-y-5">
         <section>
@@ -63,7 +65,7 @@ export default function SettingsDrawer({ open, onClose }: { open: boolean; onClo
             <button type="button" className="btn-outline btn-sm" onClick={() => setIds(new Set(profiles.map((p) => p._id)))}>All</button>
             <button type="button" className="btn-outline btn-sm" onClick={() => setIds(new Set())}>None</button>
           </div>
-          <p className="mb-1 text-xs text-muted">{ids.size} of {profiles.length} selected</p>
+          <p className="mb-1 text-xs text-muted">{picked.length} of {profiles.length} selected</p>
           <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
             {shown.map((p) => (
               <li key={p._id}>
