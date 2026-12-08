@@ -22,9 +22,10 @@ const writeText = vi.fn();
 
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
   api.listResumeModels.mockImplementation(async (task: string) => ({
-    task, defaultId: task === 'screening' ? 'sonnet' : 'opus', providers: [{ id: 'anthropic', label: 'Anthropic' }],
-    models: [model('sonnet', 'Claude Sonnet 5.5', task === 'screening'), model('haiku', 'Claude Haiku 5.5'), model('opus', 'Claude Opus 5.5', task !== 'screening')],
+    task, defaultId: 'sonnet', providers: [{ id: 'anthropic', label: 'Anthropic' }, { id: 'openai', label: 'OpenAI' }],
+    models: [model('sonnet', 'Claude Sonnet 5.5', true), model('haiku', 'Claude Haiku 5.5'), model('opus', 'Claude Opus 5.5')],
   }));
   api.askResumeJobScreening.mockResolvedValue({ pairs: [] });
   writeText.mockResolvedValue(undefined);
@@ -36,16 +37,40 @@ describe('Application questions box', () => {
   it('generates nothing on open and offers "Write cover letter"', async () => {
     renderBox();
     expect(await screen.findByRole('button', { name: 'Write cover letter' })).toBeTruthy();
-    expect(screen.getByText('Tip: paste several questions at once; we split them for you.')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Answer questions' }) as HTMLButtonElement).disabled).toBe(true);
+    // no empty-state clutter: no "Answers (0)", no "No cover letter yet"
+    expect(screen.queryByText(/Answers \(/)).toBeNull();
+    expect(screen.queryByText(/No cover letter yet|No questions asked yet/)).toBeNull();
     expect(api.askResumeJobScreening).not.toHaveBeenCalled();
     expect(api.regenerateCoverLetter).not.toHaveBeenCalled();
+  });
+
+  it('cover letter and answers default to Sonnet 5.5 as small text; "change" reveals provider + model inline and stays open this session', async () => {
+    renderBox();
+    await waitFor(() => expect(screen.getAllByText(/Sonnet 5\.5 ·/)).toHaveLength(2));
+    expect(screen.queryByRole('combobox')).toBeNull(); // no provider toggle or model select until asked
+    fireEvent.click(screen.getByRole('button', { name: 'Change cover letter model' }));
+    const pick = await screen.findByRole('combobox', { name: /Write with/ }) as HTMLSelectElement;
+    expect(pick.value).toBe('sonnet');
+    expect(screen.getByRole('button', { name: 'Change answer model' })).toBeTruthy(); // the other one stays compact
+    cleanup();
+    renderBox();
+    expect(await screen.findByRole('combobox', { name: /Write with/ })).toBeTruthy();
+  });
+
+  it('after writing: the letter in a box with Copy and Regenerate; answers listed once there are some', async () => {
+    renderBox(job({ coverLetterText: 'Dear Acme', screeningPairs: [{ question: 'Why?', answer: 'Because.' }] }));
+    expect(screen.getByText('Dear Acme')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('Dear Acme'));
+    expect(screen.getByRole('button', { name: 'Regenerate' })).toBeTruthy();
+    expect(screen.getByText('Answers (1)')).toBeTruthy();
   });
 
   it('a messy paste lists the questions it found, with a count', async () => {
     renderBox();
     paste('Why do you want to work at Acme? *\n\nDescribe a project you led end to end,\nincluding the team size. *\n\n• Notice period?');
-    expect(screen.getByText('3 questions found — check them below, remove any that aren’t questions.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Answer 3 questions' })).toBeTruthy();
     expect(found()).toEqual([
       '1.Why do you want to work at Acme?×',
       '2.Describe a project you led end to end, including the team size.×',
@@ -64,7 +89,7 @@ describe('Application questions box', () => {
 
   it('Answer N questions sends the list in one request with the default model (Claude Sonnet 5.5), then clears the box', async () => {
     const onChanged = renderBox();
-    await waitFor(() => expect(screen.getAllByRole('option', { name: /Claude Sonnet 5.5/ }).some((o) => (o as HTMLOptionElement).selected)).toBe(true));
+    await waitFor(() => expect(screen.getAllByText(/Sonnet 5\.5 ·/)).toHaveLength(2));
     paste('1. Why us?\n2. Notice period?');
     fireEvent.click(screen.getByRole('button', { name: 'Answer 2 questions' }));
     await waitFor(() => expect(api.askResumeJobScreening).toHaveBeenCalledTimes(1));

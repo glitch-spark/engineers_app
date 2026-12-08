@@ -83,8 +83,8 @@ export function NonSweToggle({ values, patch }: { values: { role: string; nonswe
  * Search, then Role / Location / Work mode / Posted / Size dropdown buttons showing their values, a "More" dropdown
  * (seniority, site, duplicates, the checkboxes), "Clear all" when any is on, then `trailing`.
  */
-export default function DayFilters({ values, patch, sites, trailing, show }: {
-  values: DayUrlValues; patch: (p: Partial<DayUrlValues>) => void; sites: string[]; trailing?: ReactNode;
+export default function DayFilters({ values, patch, sites, leading, trailing, show }: {
+  values: DayUrlValues; patch: (p: Partial<DayUrlValues>) => void; sites: string[]; leading?: ReactNode; trailing?: ReactNode;
   /** The single-select "Show" dropdown (review status) after search. Not a filter for "Clear all". */
   show?: { value: string; options: { value: string; label: string; count: number }[]; onChange: (v: string) => void };
 }) {
@@ -100,6 +100,7 @@ export default function DayFilters({ values, patch, sites, trailing, show }: {
   const on = MORE_KEYS.filter((k) => values[k].trim() !== DAY_URL_DEFAULTS[k]).length;
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {leading}
       <SearchFilter label="Search" hideLabel value={values.q} onChange={(q) => patch({ q })} placeholder="Title or company…" maxLength={100} />
       {show && (
         <Dropdown single label="Show" value={show.options.find((o) => o.value === show.value)?.label}>

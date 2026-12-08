@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useParams, useSearchParams } from 'react-router-dom';
-import { getJobApplyRun } from './api/endpoints';
+import { getJobApplyRun, getScrapeDay, listJobRows, syncJobDay } from './api/endpoints';
 import { Toaster } from 'react-hot-toast';
 import { AuthGuard } from './auth/AuthGuard';
 import { RoleGuard } from './auth/RoleGuard';
@@ -24,7 +24,6 @@ import Bidders from './pages/Bidders';
 import AccountEdit from './pages/AccountEdit';
 import SharedPrompts from './pages/SharedPrompts';
 import Jobs from './pages/Jobs';
-import JobsDay from './pages/JobsDay';
 
 function Protected({ children }: { children: React.ReactNode }) {
   return (
@@ -63,29 +62,67 @@ function LegacyInterviewRedirect() {
   return <Navigate to={`/interview/${id}`} replace />;
 }
 
-/** The old Job scraper page: its All jobs tab (same filter params) lives on Jobs; the Sites report is in the Scraper panel. */
+/** The old Job scraper page: its All jobs tab (same filter params) is the Jobs All jobs step; the Sites report is in the Scraper panel. */
 function JobScraperRedirect() {
   const [params] = useSearchParams();
   if (params.get('tab') === 'sites') return <Navigate to="/jobs" replace />;
   const next = new URLSearchParams(params);
   next.delete('days');
-  next.set('tab', 'all');
-  return <Navigate to={`/jobs?${next}`} replace />;
+  next.delete('tab');
+  return <Navigate to={`/jobs?${new URLSearchParams([['step', 'all-jobs'], ...next])}`} replace />;
 }
 
 function JobScraperDayRedirect() {
   const { day } = useParams<{ day: string }>();
-  return <Navigate to={`/jobs/days/${day}`} replace />;
+  return <Navigate to={`/jobs?step=review&day=${day}`} replace />;
 }
 
-/** Old Auto apply run: its scraper day in Jobs; a sheet run (no day), or one that's gone, lands on the days list. */
+/**
+ * Where an old day link goes: that day's Review when it has jobs to review, else the day as a filter on the caller's
+ * first non-empty step (synced first, as opening the day page did; no AI), else its Review anyway.
+ */
+export async function dayTarget(day: string): Promise<string> {
+  const review = `/jobs?step=review&day=${day}`;
+  try {
+    if ((await getScrapeDay(day)).toReview > 0) return review;
+    const { runId } = await syncJobDay(day);
+    if (!runId) return review;
+    const { counts } = await listJobRows(day, 'ready', runId);
+    const steps = [['ready', 'ready'], ['tailored', 'prepare'], ['ready_to_apply', 'ready-to-apply'], ['applied', 'applied']] as const;
+    const step = steps.find(([api]) => (counts[api] ?? 0) > 0)?.[1];
+    return step ? `/jobs?step=${step}&day=${day}` : review;
+  } catch {
+    return review;
+  }
+}
+
+/** Runs `target` once and redirects there (nothing renders meanwhile). */
+function AsyncRedirect({ target }: { target: () => Promise<string> }) {
+  const [to, setTo] = useState<string | null>(null);
+  useEffect(() => { void target().then(setTo); }, []);
+  return to ? <Navigate to={to} replace /> : null;
+}
+
+/** `/jobs/days/:day` (the old day page): see `dayTarget`; `all` (its All days scope) → Needs tailoring. An explicit `?step=` is kept. */
+function JobsDayRedirect() {
+  const { day = '' } = useParams<{ day: string }>();
+  const [params] = useSearchParams();
+  const rest = new URLSearchParams(params);
+  if (day === 'all') {
+    rest.delete('step');
+    return <Navigate to={`/jobs?${new URLSearchParams([['step', 'ready'], ...rest])}`} replace />;
+  }
+  if (params.get('step')) return <Navigate to={`/jobs?${new URLSearchParams([...params, ['day', day]])}`} replace />;
+  return <AsyncRedirect target={async () => {
+    const to = await dayTarget(day);
+    return rest.toString() ? `${to}&${rest}` : to;
+  }} />;
+}
+
+/** Old Auto apply run: its scraper day in Jobs (see `dayTarget`); a sheet run (no day), or one that's gone, lands on /jobs. */
 function JobApplyRunRedirect() {
   const { runId = '' } = useParams<{ runId: string }>();
-  const [to, setTo] = useState<string | null>(null);
-  useEffect(() => {
-    getJobApplyRun(runId).then((r) => setTo(r.sourceDay ? `/jobs/days/${r.sourceDay}` : '/jobs'), () => setTo('/jobs'));
-  }, [runId]);
-  return to ? <Navigate to={to} replace /> : null;
+  return <AsyncRedirect target={() => getJobApplyRun(runId).then((r) => (r.sourceDay ? dayTarget(r.sourceDay) : '/jobs'), () => '/jobs')} />;
 }
 
 export default function App() {
@@ -140,7 +177,7 @@ export default function App() {
       <Route path="/job-scraper" element={<JobScraperRedirect />} />
       <Route path="/job-scraper/days/:day" element={<JobScraperDayRedirect />} />
       <Route path="/jobs" element={<Protected><Jobs /></Protected>} />
-      <Route path="/jobs/days/:day" element={<Protected><JobsDay /></Protected>} />
+      <Route path="/jobs/days/:day" element={<Protected><JobsDayRedirect /></Protected>} />
       <Route path="/users" element={<Protected><Users /></Protected>} />
       <Route path="/account" element={<Protected><Profile /></Protected>} />
       <Route path="/profile" element={<RedirectKeepQuery to="/account" />} />

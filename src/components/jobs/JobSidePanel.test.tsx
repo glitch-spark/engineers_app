@@ -6,7 +6,7 @@ import JobSidePanel from './JobSidePanel';
 
 const api = vi.hoisted(() => ({
   getJobRow: vi.fn(), getJobApplyRow: vi.fn(), updateJobApplyRowInfo: vi.fn(), tailorJobApplyRow: vi.fn(), getResumeJob: vi.fn(),
-  regenerateCoverLetter: vi.fn(), askResumeJobScreening: vi.fn(), listResumeModels: vi.fn(),
+  regenerateCoverLetter: vi.fn(), askResumeJobScreening: vi.fn(), listResumeModels: vi.fn(), setJobRowReady: vi.fn(),
 }));
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
@@ -14,7 +14,7 @@ vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...
 const prof = (name: string, state: string, extra = {}) => ({ accountId: name, name, state, score: 70, file: null, tailoredJobId: null, appliedAt: null, ...extra });
 const row = (profiles: unknown[]) => ({ rowId: 'a', url: 'https://x/a', company: 'Acme', title: 'Engineer', location: 'Remote', postedDate: null, companySize: null, checks: ['No clearance'], topScore: 80, origin: 'scrape', hidden: false, profiles }) as never;
 const handlers = () => ({ onClose: vi.fn(), onTailor: vi.fn(), onDownload: vi.fn(), onHide: vi.fn(), onChanged: vi.fn() });
-const renderPanel = (r: unknown, step: 'ready' | 'tailored' | 'applied' | 'hidden' = 'tailored', h = handlers(), focusAccountId?: string) => {
+const renderPanel = (r: unknown, step: 'ready' | 'tailored' | 'ready_to_apply' | 'applied' | 'hidden' = 'tailored', h = handlers(), focusAccountId?: string) => {
   api.getJobRow.mockResolvedValue(r);
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
@@ -30,8 +30,10 @@ beforeEach(() => {
   api.updateJobApplyRowInfo.mockResolvedValue({});
   api.tailorJobApplyRow.mockResolvedValue({ tailored: {} });
   api.getResumeJob.mockResolvedValue({ _id: 'j1', status: 'completed', screeningPairs: [], coverLetterText: '' });
-  api.listResumeModels.mockResolvedValue({ task: 'cover_letter', defaultId: 'm1', providers: [{ id: 'anthropic', label: 'Anthropic' }], models: [{ id: 'm1', label: 'Claude Opus 5.5', provider: 'anthropic', tier: 'premium', bestFor: '', estCostUsd: null, isDefault: true, recommended: true, tag: '' }] });
+  api.listResumeModels.mockResolvedValue({ task: 'cover_letter', defaultId: 'm1', providers: [{ id: 'anthropic', label: 'Anthropic' }], models: [{ id: 'm1', label: 'Claude Sonnet 5.5', provider: 'anthropic', tier: 'premium', bestFor: '', estCostUsd: null, isDefault: true, recommended: true, tag: '' }] });
   api.regenerateCoverLetter.mockResolvedValue({});
+  api.setJobRowReady.mockResolvedValue({});
+  sessionStorage.clear();
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -81,7 +83,7 @@ describe('JobSidePanel', () => {
     expect(jd.getAttribute('aria-expanded')).toBe('false');
     expect(within(screen.getByRole('region', { name: 'Raj profile' })).getByRole('button', { name: 'Tailor Raj' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Download Ana PDF' })).toBeTruthy();
-    expect(screen.getAllByText(/Claude Opus 5.5/).length).toBeGreaterThan(1);
+    expect(screen.getAllByText(/Sonnet 5\.5 ·/).length).toBeGreaterThan(1);
     expect(screen.queryByText('Write with')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Change cover letter model' }));
     expect(screen.getByText('Write with')).toBeTruthy();
@@ -155,7 +157,7 @@ describe('JobSidePanel', () => {
 
   it('lists every selected profile from the single-row endpoint, whatever the tab', async () => {
     renderPanel(row([prof('Ana', 'tailored', { appliedAt: new Date().toISOString(), tailoredJobId: 'j1' }), prof('Raj', 'needs_tailor')]), 'tailored');
-    expect(await screen.findByText(/✓ Ana applied/)).toBeTruthy();
+    expect(within(await screen.findByRole('region', { name: 'Ana profile' })).getByText('Applied')).toBeTruthy();
     expect(screen.getByText(/Needs tailoring/)).toBeTruthy();
     expect(screen.getByText(/via Bid Track/)).toBeTruthy();
   });
@@ -191,7 +193,38 @@ describe('JobSidePanel', () => {
     expect(screen.getByRole('button', { name: 'Hide for me' }).className).toContain('link');
     cleanup();
     renderPanel(row([tailoredAna]), 'tailored');
-    expect((await screen.findByRole('button', { name: 'Download PDFs' })).className).toContain('btn-success');
+    // Prepare: the card's "Ready to apply ✓" is the primary action; Download PDFs is secondary
+    expect((await screen.findByRole('button', { name: 'Download PDFs' })).className).toContain('btn-outline');
+    expect((await screen.findByRole('button', { name: 'Ready to apply: Ana' })).className).toContain('btn-success');
+  });
+
+  it('profile card: name + status pill, one Bid Track line, file row with PDF ↓', async () => {
+    renderPanel(row([tailoredAna]), 'tailored');
+    const card = await screen.findByRole('region', { name: 'Ana profile' });
+    expect(within(card).getByRole('heading', { name: 'Ana' }).className).toContain('text-[15px]');
+    expect(within(card).getByText('Tailored').className).toContain('rounded-full');
+    expect(within(card).getByText('Not applied yet')).toBeTruthy();
+    expect(within(card).getByText('Ana_Acme.pdf')).toBeTruthy();
+    expect(within(card).getByRole('heading', { name: 'Cover letter' }).className).toContain('text-[13px] font-semibold');
+    expect(within(card).queryByText(/Answers \(/)).toBeNull();
+  });
+
+  it('Ready to apply ✓ marks that profile; a marked profile shows the pill and Undo ready; none for applied profiles', async () => {
+    const h = renderPanel(row([tailoredAna]), 'tailored');
+    fireEvent.click(await screen.findByRole('button', { name: 'Ready to apply: Ana' }));
+    await waitFor(() => expect(api.setJobRowReady).toHaveBeenCalledWith('a', 'Ana', true));
+    await waitFor(() => expect(h.onChanged).toHaveBeenCalled());
+    cleanup();
+    renderPanel(row([{ ...tailoredAna, readyAt: new Date().toISOString() }]), 'ready_to_apply');
+    const card = await screen.findByRole('region', { name: 'Ana profile' });
+    expect(within(card).getByText('Ready to apply')).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: /Ready to apply:/ })).toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: 'Undo ready' }));
+    await waitFor(() => expect(api.setJobRowReady).toHaveBeenCalledWith('a', 'Ana', false));
+    cleanup();
+    renderPanel(row([{ ...tailoredAna, appliedAt: new Date().toISOString() }]), 'applied');
+    await screen.findByRole('region', { name: 'Ana profile' });
+    expect(screen.queryByRole('button', { name: /Ready to apply/ })).toBeNull();
   });
 
   it('Cancel leaves the description edit without saving', async () => {

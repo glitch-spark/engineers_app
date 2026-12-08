@@ -50,7 +50,7 @@ export default function SidePanel({
         <header className="flex shrink-0 items-start justify-between gap-2 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
           <div className="min-w-0">
             <h2 id={titleId} className="truncate font-semibold text-strong">{title}</h2>
-            {subtitle && <div className="mt-0.5 text-xs text-muted">{subtitle}</div>}
+            {subtitle && <div className="mt-0.5 text-[13px] text-muted">{subtitle}</div>}
           </div>
           <button type="button" onClick={requestClose} className="btn-icon" title="Close panel" aria-label="Close panel">
             <X size={16} aria-hidden />

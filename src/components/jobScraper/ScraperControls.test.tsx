@@ -354,7 +354,7 @@ describe('ScraperControls site groups', () => {
   it('Browse all scraped jobs goes to the Jobs All jobs tab and tells the page (it closes the panel)', async () => {
     renderPanel();
     const link = await screen.findByRole('link', { name: /Browse all scraped jobs/ });
-    expect(link.getAttribute('href')).toBe('/jobs?tab=all');
+    expect(link.getAttribute('href')).toBe('/jobs?step=all-jobs');
     fireEvent.click(link);
     expect(onBrowse).toHaveBeenCalled();
   });

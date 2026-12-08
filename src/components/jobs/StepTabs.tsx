@@ -1,9 +1,15 @@
 import type { ReactNode } from 'react';
 import Tabs from '../Tabs';
 
-export type Step = 'review' | 'ready' | 'tailored' | 'applied';
-export const STEPS: Step[] = ['review', 'ready', 'tailored', 'applied'];
-const LABEL: Record<Step, string> = { review: 'Review', ready: 'Needs tailoring', tailored: 'Resumes ready', applied: 'Applied' };
+/** The pipeline's steps as the URL names them (`?step=`). */
+export type Step = 'review' | 'ready' | 'prepare' | 'ready-to-apply' | 'applied' | 'all-jobs';
+export const STEPS: Step[] = ['review', 'ready', 'prepare', 'ready-to-apply', 'applied', 'all-jobs'];
+const LABEL: Record<Step, string> = {
+  review: 'Review', ready: 'Needs tailoring', prepare: 'Prepare', 'ready-to-apply': 'Ready to apply', applied: 'Applied', 'all-jobs': 'All jobs',
+};
+/** The jobs API's name of each table step (Prepare is the API's `tailored`). */
+export const API_STEP = { ready: 'ready', prepare: 'tailored', 'ready-to-apply': 'ready_to_apply', applied: 'applied' } as const;
+export type TableStep = keyof typeof API_STEP;
 
 /** A tab label with its count in a pill (the Jobs page's step tabs and Review sub-tabs). */
 export const countLabel = (label: string, count: number, active: boolean) => (
@@ -15,21 +21,19 @@ export const countLabel = (label: string, count: number, active: boolean) => (
   </>
 );
 
-/** The four steps of a day, each with its count; the body is the current step's content. */
-export default function StepTabs({ value, counts, onChange, children, disabled = {} }: {
+/** The Jobs pipeline's steps; a step with a known count shows it in a pill. The body is the current step's content. */
+export default function StepTabs({ value, counts, onChange, children }: {
   value: Step;
-  counts: Record<Step, number>;
+  counts: Partial<Record<Step, number>>;
   onChange: (step: Step) => void;
   children: ReactNode;
-  /** Steps shown but not selectable, with the reason. */
-  disabled?: Partial<Record<Step, string>>;
 }) {
   return (
     <Tabs ariaLabel="Steps" navGap="mb-0" value={value} onChange={(k) => onChange(k as Step)}
-      tabs={STEPS.map((s) => ({
-        key: s, disabled: !!disabled[s], title: disabled[s],
-        label: <>{countLabel(LABEL[s], counts[s], s === value)}{disabled[s] && <span className="text-xs font-normal">· {disabled[s].toLowerCase()}</span>}</>,
-      }))}>
+      tabs={STEPS.map((s) => {
+        const n = counts[s];
+        return { key: s, label: n === undefined ? LABEL[s] : countLabel(LABEL[s], n, s === value) };
+      })}>
       {children}
     </Tabs>
   );

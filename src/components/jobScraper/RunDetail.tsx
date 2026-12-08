@@ -42,7 +42,7 @@ export default function RunDetail({ runId, onClose, onChanged, onViewJobs }: { r
       onClose={onClose}
       footer={run && (
         <div className="flex items-center justify-between gap-2">
-          <Link className="btn" to={`/jobs?tab=all&run=${encodeURIComponent(run.id)}`} onClick={onViewJobs}>View jobs</Link>
+          <Link className="btn" to={`/jobs?step=all-jobs&run=${encodeURIComponent(run.id)}`} onClick={onViewJobs}>View jobs</Link>
           {active && <button type="button" className="btn" disabled={run.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>}
         </div>
       )}

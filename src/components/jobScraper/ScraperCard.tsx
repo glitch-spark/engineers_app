@@ -95,7 +95,7 @@ export default function ScraperCard({ status, sites, onChanged, counts, links, o
       </div>
       <div className={`-mx-4 -mb-4 flex flex-wrap items-center gap-2 border-t border-black/10 px-4 py-3 text-sm dark:border-white/10 ${
         picked.length ? 'sticky -bottom-4 bg-white dark:bg-zinc-950' : ''}`}>
-        <Link to="/jobs?tab=all" className="link" onClick={onBrowse}>Browse all scraped jobs <span aria-hidden="true">↗</span></Link>
+        <Link to="/jobs?step=all-jobs" className="link" onClick={onBrowse}>Browse all scraped jobs <span aria-hidden="true">↗</span></Link>
         {picked.length > 0 && <>
           <button type="button" className="link ml-auto" onClick={() => setPicked([])}>Clear</button>
           <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => run(picked)}>

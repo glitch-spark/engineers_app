@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
+import { StrictMode, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SWRConfig } from 'swr';
-import Jobs from './Jobs';
+import { notify } from '../lib/notify';
+import Jobs, { defaultReviewDay } from './Jobs';
 
-const api = vi.hoisted(() => ({ listJobDays: vi.fn() }));
+const api = vi.hoisted(() => ({
+  listJobDays: vi.fn(), syncJobs: vi.fn(), syncJobDay: vi.fn(), getScrapeDay: vi.fn(), getJobsSettings: vi.fn(), listAccounts: vi.fn(),
+  listJobAppliesResumeModels: vi.fn(), previewJobSheet: vi.fn(), importJobSheet: vi.fn(),
+}));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const auth = vi.hoisted(() => ({ role: 'staff' }));
 vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
@@ -15,88 +20,254 @@ vi.mock('../components/jobScraper/AllJobs', () => ({
 vi.mock('../components/jobScraper/ScraperControls', () => ({
   default: ({ onBrowse }: { onBrowse?: () => void }) => <button type="button" onClick={onBrowse}>Browse all scraped jobs</button>,
 }));
-
-const day = (d: string, toReview: number, mine = { ready: 0, tailored: 0, applied: 0 }) => ({
-  day: d, scrape: null, newJobs: 1338, approved: 4, skipped: 866, toReview, applied: { people: 0, jobs: 0 }, ai: { readings: 0, costUsd: 0 }, mine,
+// Like the real DayReview: the Day picker sits at the start of its filter row; an approve refreshes the day's info.
+vi.mock('../components/jobScraper/DayReview', async () => {
+  const { useSWRConfig } = await import('swr');
+  return {
+    default: ({ day, onApproved, actions, leading, discard }: { day: string; onApproved?: () => void; actions?: ReactNode; leading?: ReactNode; discard: { onDirty: (d: boolean) => void } }) => {
+      const { mutate } = useSWRConfig();
+      return <>
+        <div data-testid="filter-row">{leading}{actions}</div>
+        <button type="button" onClick={() => discard.onDirty(true)}>edit the open job</button>
+        <button type="button" onClick={() => { void mutate(['job-scraper-day', day]); onApproved?.(); }}>review body {day}</button>
+      </>;
+    },
+  };
 });
+// Like the real table, it reports the counts of its response (the tab pills come from it).
+const tableCounts = vi.hoisted(() => ({ value: { ready: 5, tailored: 4, ready_to_apply: 2, applied: 3, hidden: 0 } }));
+vi.mock('../components/jobs/StepTable', async () => {
+  const { useEffect } = await import('react');
+  return {
+    default: ({ step, leading, ...p }: { step: string; day: string; profile: string; leading?: ReactNode; dayLink?: (d: string) => { to: string }; onCounts?: (c: unknown) => void }) => {
+      const { onCounts } = p;
+      useEffect(() => { onCounts?.(tableCounts.value); }, [onCounts]);
+      return <>{leading}<p>table {step}</p><p data-testid="table-props">{JSON.stringify({ day: p.day, profile: p.profile, dayHref: p.dayLink?.('2026-12-05').to })}</p></>;
+    },
+  };
+});
+vi.mock('../components/jobs/OlderResumesDialog', () => ({ default: () => <p>older resumes dialog</p> }));
+vi.mock('../components/jobs/SettingsDrawer', () => ({ default: ({ open }: { open: boolean }) => (open ? <p>drawer open</p> : null) }));
 
-function Where() { return <p data-testid="where">{useLocation().pathname}</p>; }
+const jobDay = (day: string, toReview: number, mine = { ready: 0, tailored: 0, ready_to_apply: 0, applied: 0 }) => ({
+  day, scrape: null, newJobs: 100, approved: 4, skipped: 3, toReview, applied: { people: 0, jobs: 0 }, ai: { readings: 0, costUsd: 0 }, mine,
+});
+const info = (day: string, toReview: number) => ({ ...jobDay(day, toReview), mine: undefined });
 let search = '';
 function Probe() { search = useLocation().search; return null; }
-const renderPage = (url = '/jobs') => render(
-  <SWRConfig value={{ provider: () => new Map() }}>
-    <MemoryRouter initialEntries={[url]}>
-      <Routes><Route path="/jobs" element={<><Jobs /><Probe /></>} /><Route path="/jobs/days/:day" element={<Where />} /></Routes>
-    </MemoryRouter>
-  </SWRConfig>,
+const renderAt = (url = '/jobs') => render(
+  <StrictMode>
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <MemoryRouter initialEntries={[url]}>
+        <Routes><Route path="/jobs" element={<><Jobs /><Probe /></>} /></Routes>
+      </MemoryRouter>
+    </SWRConfig>
+  </StrictMode>,
 );
+const selected = () => screen.getByRole('tab', { selected: true }).textContent;
+const props = () => JSON.parse(screen.getByTestId('table-props').textContent ?? '{}');
+const params = () => Object.fromEntries(new URLSearchParams(search));
+/** Opens the Review Day dropdown; returns its options' labels. */
+const openDays = () => {
+  fireEvent.click(within(screen.getByTestId('filter-row')).getByRole('button', { name: /^Day:/ }));
+  return within(screen.getByRole('dialog', { name: 'Day' })).getAllByRole('radio').map((r) => r.parentElement?.textContent);
+};
+const pickDay = (label: RegExp) => fireEvent.click(within(screen.getByRole('dialog', { name: 'Day' })).getByLabelText(label));
 
 beforeEach(() => {
-  api.listJobDays.mockResolvedValue([day('2026-12-07', 60, { ready: 3, tailored: 5, applied: 2 }), day('2026-12-06', 0)]);
+  // newest first: the 8th has nothing left to review, the 7th has
+  api.listJobDays.mockResolvedValue([jobDay('2026-12-08', 0, { ready: 1, tailored: 1, ready_to_apply: 1, applied: 0 }), jobDay('2026-12-07', 12), jobDay('2026-12-06', 2)]);
+  api.syncJobs.mockResolvedValue({ added: 0 });
+  api.syncJobDay.mockResolvedValue({ runId: 'r1', added: 0, status: 'done' });
+  api.getScrapeDay.mockImplementation(async (d: string) => info(d, d === '2026-12-07' ? 12 : d === '2026-12-06' ? 2 : 0));
+  api.getJobsSettings.mockResolvedValue({ accountIds: ['a1'], resumeModel: null, minMatch: 80, defaults: { resumeModel: 'haiku' } });
+  api.listAccounts.mockResolvedValue({ accounts: [{ _id: 'a1', name: 'Ana' }, { _id: 'a2', name: 'Raj' }] });
+  api.listJobAppliesResumeModels.mockResolvedValue({ models: [{ id: 'haiku', label: 'Claude Haiku 5.5' }] });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); auth.role = 'staff'; });
 
-describe('Jobs days table', () => {
-  it('renders the columns, counts and a Review / Open button per row', async () => {
-    renderPage();
-    const row = (await screen.findByRole('link', { name: /Mon 7 Dec/ })).closest('tr')!;
-    ['Day', 'Scraped', 'To review', 'Needs tailoring', 'Resumes ready', 'Applied', 'Skipped'].forEach((h) => expect(screen.getByRole('columnheader', { name: h })).toBeTruthy());
-    expect(within(row).getByText('1,338')).toBeTruthy();
-    expect(within(row).getByText('60')).toBeTruthy();
-    expect(within(row).getByText('866')).toBeTruthy();
-    expect(within(row).getByRole('link', { name: 'Review' })).toBeTruthy();
-    const other = screen.getByRole('link', { name: /Sun 6 Dec/ }).closest('tr')!;
-    expect(within(other).getByRole('link', { name: 'Open' })).toBeTruthy();
-  });
-
-  it('clicking a day navigates to its day view', async () => {
-    renderPage();
-    fireEvent.click(await screen.findByRole('link', { name: /Sun 6 Dec/ }));
-    expect((await screen.findByTestId('where')).textContent).toBe('/jobs/days/2026-12-06');
-  });
-
-  it('has no Add job button', async () => {
-    renderPage();
-    await screen.findByRole('tab', { name: 'Days' });
-    expect(screen.queryByRole('button', { name: /Add job/ })).toBeNull();
+describe('defaultReviewDay', () => {
+  it('is the newest day with jobs to review, else the newest day; null while loading', () => {
+    expect(defaultReviewDay([jobDay('2026-12-08', 0), jobDay('2026-12-07', 3)] as never, false)).toBe('2026-12-07');
+    expect(defaultReviewDay([jobDay('2026-12-08', 0)] as never, false)).toBe('2026-12-08');
+    expect(defaultReviewDay(undefined, false)).toBeNull();
+    expect(defaultReviewDay(undefined, true)).toMatch(/^\d{4}-\d{2}-\d{2}$/); // the days list failed: today
   });
 });
 
-describe('Jobs tabs', () => {
-  it('Days is the default tab; All jobs is ?tab=all and linkable', async () => {
-    renderPage();
-    expect((await screen.findByRole('tab', { name: 'Days' })).getAttribute('aria-selected')).toBe('true');
-    expect(screen.queryByText('All jobs list')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: 'All jobs' }));
-    expect(await screen.findByText('All jobs list')).toBeTruthy();
-    expect(search).toBe('?tab=all');
-    fireEvent.click(screen.getByRole('tab', { name: 'Days' }));
-    expect(await screen.findByRole('link', { name: /Mon 7 Dec/ })).toBeTruthy();
-    expect(search).toBe('');
+describe('Jobs pipeline', () => {
+  it('/jobs opens on Review, step tabs in pipeline order; no Days table', async () => {
+    renderAt();
+    expect(await screen.findByText('review body 2026-12-07')).toBeTruthy();
+    expect(screen.getAllByRole('tab').map((t) => t.textContent?.replace(/[\d,]+$/, '').trim()))
+      .toEqual(['Review', 'Needs tailoring', 'Prepare', 'Ready to apply', 'Applied', 'All jobs']);
+    expect(selected()).toMatch(/^Review/);
+    expect(screen.queryByRole('columnheader', { name: 'Scraped' })).toBeNull();
   });
 
-  it('/jobs?tab=all opens All jobs', async () => {
-    renderPage('/jobs?tab=all');
-    expect(await screen.findByText('All jobs list')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'All jobs' }).getAttribute('aria-selected')).toBe('true');
+  it('Review: the Day picker defaults to the newest day with jobs to review, shows progress hints, and sets ?day=', async () => {
+    renderAt();
+    await screen.findByText('review body 2026-12-07');
+    // in the review filter row, the same dropdown pattern as the other steps' Day filter
+    expect(within(screen.getByTestId('filter-row')).getByRole('button', { name: /^Day:\s*Mon 7 Dec/ })).toBeTruthy();
+    expect(openDays()).toEqual(['Tue 8 Dec · reviewed', 'Mon 7 Dec · 12 to review', 'Sun 6 Dec · 2 to review']);
+    // the Review pill is the picked day's to-review count
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Review 12/ })).toBeTruthy());
+    pickDay(/Sun 6 Dec/);
+    expect(await screen.findByText('review body 2026-12-06')).toBeTruthy();
+    expect(params()).toEqual({ step: 'review', day: '2026-12-06' });
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Review 2/ })).toBeTruthy());
   });
 
-  it('unsaved panel edits: the Days tab asks "Discard changes?" first', async () => {
-    renderPage('/jobs?tab=all');
+  it('Review: an older day from a link is offered too', async () => {
+    renderAt('/jobs?step=review&day=2026-10-01');
+    expect(await screen.findByText('review body 2026-10-01')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Day:\s*Thu 1 Oct/ })).toBeTruthy();
+    await waitFor(() => expect(openDays()[0]).toBe('Thu 1 Oct'));
+  });
+
+  it('Review: ⋯ next to the picker imports into the picked day; Export filtered… stays in More actions', async () => {
+    renderAt();
+    await screen.findByText('review body 2026-12-07');
+    fireEvent.click(screen.getByRole('button', { name: 'Day actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Import jobs from sheet…' }));
+    expect(await screen.findByRole('dialog', { name: 'Import jobs from a sheet' })).toBeTruthy();
+    expect(screen.getByText('into Mon 7 Dec')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(await screen.findByRole('menuitem', { name: 'Export filtered…' })).toBeTruthy();
+  });
+
+  it('an import brings the jobs in and refreshes', async () => {
+    api.previewJobSheet.mockResolvedValue({ title: 'T', total: 5, withDescription: 1, urlOnly: 4, links: 5, duplicates: 0 });
+    api.importJobSheet.mockResolvedValue({ added: 5, skipped: 0, day: '2026-12-07' });
+    vi.spyOn(notify, 'success').mockImplementation(() => '');
+    renderAt();
+    await screen.findByText('review body 2026-12-07');
+    fireEvent.click(screen.getByRole('button', { name: 'Day actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Import jobs from sheet…' }));
+    fireEvent.change(await screen.findByLabelText('Google Sheet link'), { target: { value: 'https://docs.google.com/spreadsheets/d/x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import 5 jobs' }));
+    await waitFor(() => expect(api.importJobSheet).toHaveBeenCalledWith('2026-12-07', expect.any(FormData)));
+    await waitFor(() => expect(api.syncJobDay).toHaveBeenCalledWith('2026-12-07'));
+  });
+
+  it('opening the page syncs every retained day once (StrictMode); an approve syncs the review day', async () => {
+    renderAt();
+    fireEvent.click(await screen.findByText('review body 2026-12-07'));
+    await waitFor(() => expect(api.syncJobDay).toHaveBeenCalledWith('2026-12-07'));
+    expect(api.syncJobs).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed page sync says so and the page still works', async () => {
+    api.syncJobs.mockRejectedValue(new Error('down'));
+    renderAt();
+    expect(await screen.findByText(/Couldn't bring in newly approved jobs: down/)).toBeTruthy();
+    expect(screen.getByText('review body 2026-12-07')).toBeTruthy();
+  });
+
+  it('steps 2-5 span every day by default, counts come from the table, and ?step= is linkable', async () => {
+    renderAt('/jobs?step=ready');
+    expect(await screen.findByText('table ready')).toBeTruthy();
+    expect(props()).toEqual({ day: 'all', profile: '', dayHref: '/jobs?step=ready&day=2026-12-05' });
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Needs tailoring 5/ })).toBeTruthy());
+    expect(screen.getByRole('tab', { name: /^Prepare 4/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /^Ready to apply 2/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /^Applied 3/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /^Prepare/ }));
+    expect(await screen.findByText('table tailored')).toBeTruthy(); // the API's name for Prepare
+    expect(params()).toEqual({ step: 'prepare' });
+    fireEvent.click(screen.getByRole('tab', { name: /^Ready to apply/ }));
+    expect(await screen.findByText('table ready_to_apply')).toBeTruthy();
+    expect(params()).toEqual({ step: 'ready-to-apply' });
+  });
+
+  it('on Review the step pills come from the days list (no extra counts call)', async () => {
+    renderAt();
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Prepare 1/ })).toBeTruthy());
+    expect(screen.getByRole('tab', { name: /^Ready to apply 1/ })).toBeTruthy();
+  });
+
+  it('the Day filter (optional) narrows steps 2-5 to one day; All days goes back', async () => {
+    renderAt('/jobs?step=applied');
+    await screen.findByText('table applied');
+    fireEvent.click(screen.getByRole('button', { name: /^Day:\s*All/ }));
+    fireEvent.click(screen.getByLabelText('Sun 6 Dec'));
+    await waitFor(() => expect(props().day).toBe('2026-12-06'));
+    expect(params()).toEqual({ step: 'applied', day: '2026-12-06' });
+    fireEvent.click(screen.getByRole('button', { name: /^Day:\s*Sun 6 Dec/ }));
+    fireEvent.click(screen.getByLabelText('All days (last 30)'));
+    await waitFor(() => expect(props().day).toBe('all'));
+    expect(params()).toEqual({ step: 'applied' });
+  });
+
+  it('a Day filter in the URL on a table step is not the Review day', async () => {
+    renderAt('/jobs?step=ready&day=2026-12-06');
+    await screen.findByText('table ready');
+    expect(props().day).toBe('2026-12-06');
+    fireEvent.click(screen.getByRole('tab', { name: /^Review/ }));
+    expect(await screen.findByText('review body 2026-12-07')).toBeTruthy(); // the default, not the filter
+  });
+
+  it('the Profile dropdown lists only the selected profiles and filters the table', async () => {
+    renderAt('/jobs?step=ready');
+    await screen.findByText('table ready');
+    fireEvent.click(screen.getByRole('button', { name: /Profile:\s*All/ }));
+    expect(screen.queryByLabelText('Raj')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Ana'));
+    await waitFor(() => expect(props().profile).toBe('a1'));
+  });
+
+  it('the settings bar shows only on Needs tailoring; Change… opens the drawer', async () => {
+    for (const step of ['prepare', 'ready-to-apply', 'applied']) {
+      cleanup();
+      renderAt(`/jobs?step=${step}`);
+      await screen.findByText(/^table /);
+      expect(screen.queryByRole('button', { name: 'Change…' })).toBeNull();
+    }
+    cleanup();
+    renderAt('/jobs?step=ready');
+    expect(await screen.findByText('Working as 1 of 2 profiles')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Change…' }));
+    expect(screen.getByText('drawer open')).toBeTruthy();
+  });
+
+  it('All jobs is the last step tab; old ?tab=all and ?step=tailored links land on the new steps', async () => {
+    renderAt('/jobs?step=all-jobs');
+    expect(await screen.findByText('All jobs list')).toBeTruthy();
+    cleanup();
+    renderAt('/jobs?tab=all&site=dice');
+    expect(await screen.findByText('All jobs list')).toBeTruthy();
+    expect(params()).toEqual({ step: 'all-jobs', site: 'dice' });
+    cleanup();
+    renderAt('/jobs?step=tailored&day=2026-12-06');
+    expect(await screen.findByText('table tailored')).toBeTruthy();
+    expect(params()).toEqual({ step: 'prepare', day: '2026-12-06' });
+  });
+
+  it('unsaved panel edits: a step switch and a Day picker change ask "Discard changes?" first', async () => {
+    renderAt();
     fireEvent.click(await screen.findByRole('button', { name: 'edit the open job' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Days' }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Needs tailoring/ }));
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByText('All jobs list')).toBeTruthy();
-    expect(search).toBe('?tab=all');
+    expect(selected()).toMatch(/^Review/);
+    openDays();
+    pickDay(/Sun 6 Dec/);
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('review body 2026-12-06')).toBeTruthy();
   });
 
-  it('Scraper ⚙ is admin only; Browse all scraped jobs closes the panel', async () => {
-    renderPage();
-    await screen.findByRole('tab', { name: 'Days' });
+  it('header: Scraper ⚙ (admins) and ⋯ More → Older resumes, once on the page', async () => {
+    renderAt();
+    await screen.findByText('review body 2026-12-07');
     expect(screen.queryByRole('button', { name: 'Scraper ⚙' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: '⋯ More' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: '⋯ More' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Older resumes (before Jobs page)' }));
+    expect(await screen.findByText('older resumes dialog')).toBeTruthy();
     cleanup();
     auth.role = 'admin';
-    renderPage();
+    renderAt('/jobs?step=applied');
     fireEvent.click(await screen.findByRole('button', { name: 'Scraper ⚙' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Browse all scraped jobs' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Browse all scraped jobs' })).toBeNull());

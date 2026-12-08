@@ -30,10 +30,10 @@ const settings = (sheetUrl: string) => ({ schedule: {}, serviceAccount: 'sa@x', 
 let search = '';
 function Probe() { search = useLocation().search; return null; }
 function Page() { const d = useDiscardGuard(); return <><AllJobs discard={d} />{d.dialog}<Probe /></>; } // the Jobs page owns the guard
-const renderTab = (url = '/jobs?tab=all') => render(
+const renderTab = (url = '/jobs?step=all-jobs') => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
     <MemoryRouter initialEntries={[url]}>
-      <Routes><Route path="/jobs" element={<Page />} /><Route path="/jobs/days/:day" element={<p>day page</p>} /></Routes>
+      <Routes><Route path="/jobs" element={<Page />} /></Routes>
     </MemoryRouter>
   </SWRConfig>,
 );
@@ -67,7 +67,7 @@ describe('AllJobs table', () => {
     expect(within(row).getByText('Northwind · Remote, United States')).toBeTruthy();
     expect(within(row).getByText('Backend · 5k+')).toBeTruthy();
     expect(within(row).getByText('2d')).toBeTruthy();
-    expect(within(row).getByRole('link', { name: 'Mon 7 Dec' }).getAttribute('href')).toBe('/jobs/days/2026-12-07');
+    expect(within(row).getByRole('link', { name: 'Mon 7 Dec' }).getAttribute('href')).toBe('/jobs?step=review&day=2026-12-07');
     expect(within(row).getByText('To review')).toBeTruthy();
     const status = (t: string) => within(screen.getByRole('button', { name: t }).closest('tr')!);
     expect(status('Platform Engineer').getByText('Approved')).toBeTruthy();
@@ -110,7 +110,7 @@ describe('AllJobs table', () => {
     fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
     fireEvent.click(screen.getByRole('link', { name: 'Mon 7 Dec' }));
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Discard' }));
-    expect(await screen.findByText('day page')).toBeTruthy();
+    await waitFor(() => expect(search).toBe('?step=review&day=2026-12-07'));
   });
 
   it('Retry on failed details calls the api and refetches', async () => {
@@ -130,7 +130,7 @@ describe('AllJobs table', () => {
 
   it('a run filter (View jobs from a run) shows a chip that clears it', async () => {
     api.getScrapeRun.mockResolvedValue({ id: 'r1', startedAt: null, createdAt: '2026-12-07T07:00:00' });
-    renderTab('/jobs?tab=all&run=r1');
+    renderTab('/jobs?step=all-jobs&run=r1');
     await waitFor(() => expect(last()).toEqual(expect.objectContaining({ run: 'r1' })));
     fireEvent.click(screen.getByRole('button', { name: 'Clear run filter' }));
     await waitFor(() => expect(last()).not.toHaveProperty('run'));
@@ -174,11 +174,11 @@ describe('AllJobs filters (same query as the old All jobs tab)', () => {
     fireEvent.change(within(posted).getByLabelText('Posted to'), { target: { value: '2026-12-05' } });
     await waitFor(() => expect(last()).toEqual(expect.objectContaining({ postedFrom: '2026-12-01', postedTo: '2026-12-05' })));
     expect(search).toContain('site=dice');
-    expect(search).toContain('tab=all');
+    expect(search).toContain('step=all-jobs');
   });
 
   it('a site missing from the summary stays listed', async () => {
-    renderTab('/jobs?tab=all&site=oldsite');
+    renderTab('/jobs?step=all-jobs&site=oldsite');
     await waitFor(() => expect(api.getScraperSummary).toHaveBeenCalled());
     expect(within(menu('Site')).getByLabelText('oldsite')).toBeTruthy();
   });
@@ -209,10 +209,10 @@ describe('AllJobs filters (same query as the old All jobs tab)', () => {
   });
 
   it('Clear all shows when a filter is on and resets every filter, show=all included', async () => {
-    renderTab('/jobs?tab=all&closed=show&show=all&role=backend');
+    renderTab('/jobs?step=all-jobs&closed=show&show=all&role=backend');
     fireEvent.click(await screen.findByRole('button', { name: 'Clear all' }));
     await waitFor(() => expect(last()).toEqual({ dup: 'hide', sort: 'posted', page: 1, limit: 20 }));
-    expect(search).toBe('?tab=all');
+    expect(search).toBe('?step=all-jobs');
   });
 
   describe('polling', () => {

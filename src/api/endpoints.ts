@@ -4302,10 +4302,11 @@ export interface JobDay {
   toReview: number;
   applied: { people: number; jobs: number };
   ai: { readings: number; costUsd: number };
-  mine: { ready: number; tailored: number; applied: number };
+  mine: { ready: number; tailored: number; ready_to_apply?: number; applied: number };
 }
 
-export type JobsStep = 'ready' | 'tailored' | 'applied' | 'hidden';
+/** `tailored` is the page's Prepare step; `ready_to_apply` lists one item per marked profile × job. */
+export type JobsStep = 'ready' | 'tailored' | 'ready_to_apply' | 'applied' | 'hidden';
 
 export type ProfileState = 'not_eligible' | 'fixed' | 'low' | 'tailoring' | 'tailored' | 'failed' | 'needs_tailor' | 'no_fit';
 
@@ -4317,6 +4318,8 @@ export interface JobProfileItem {
   file: string | null;
   tailoredJobId: string | null;
   appliedAt: string | null;
+  /** Marked ready to apply (Prepare → Ready to apply); Bid Track's applied still wins. */
+  readyAt?: string | null;
 }
 
 export interface JobRowItem {
@@ -4335,6 +4338,10 @@ export interface JobRowItem {
   origin: string;
   hidden: boolean;
   profiles: JobProfileItem[];
+  /** Ready to apply items: the marked profile, and whether its resume has a cover letter / how many answers. */
+  accountId?: string;
+  coverLetter?: boolean;
+  answers?: number;
 }
 
 export const getJobsSettings = () => apiFetch<JobsSettingsOut>('/jobs/settings');
@@ -4342,6 +4349,9 @@ export const getJobsSettings = () => apiFetch<JobsSettingsOut>('/jobs/settings')
 export const putJobsSettings = (s: JobsSettings) => putJSON<JobsSettingsOut>('/jobs/settings', s);
 
 export const listJobDays = (limit = 30) => apiFetch<JobDay[]>(`/jobs/days?limit=${limit}`);
+
+/** The Jobs page opens: every retained day with approved jobs synced into the caller's runs (no AI). */
+export const syncJobs = () => postJSON<{ added: number }>('/jobs/sync', {});
 
 /** Opens the day: the caller's run with every approved job so far (`runId` null past retention). */
 export const syncJobDay = (day: string) =>
@@ -4372,6 +4382,14 @@ export const listAllJobRows = (step: JobsStep, params: JobRowsFilter & { page?: 
 
 /** One job with ALL the caller's selected profiles (the side panel); the table's rows list only the tab's. */
 export const getJobRow = (rowId: string) => apiFetch<JobRowItem>(`/jobs/rows/${rowId}`);
+
+/** "Ready to apply ✓" / "Undo ready" for one profile of the caller's job (needs a ready resume to mark). */
+export const setJobRowReady = (rowId: string, accountId: string, ready: boolean) =>
+  putJSON<{ rowId: string; accountId: string; ready: boolean }>(`/jobs/rows/${rowId}/ready`, { accountId, ready });
+
+/** Bulk "Mark ready": at most 200 (row, profile) pairs; ones without a ready resume are skipped. */
+export const setJobRowsReady = (items: { rowId: string; accountId: string }[], ready: boolean) =>
+  putJSON<{ updated: number; skipped: number }>('/jobs/rows/ready', { items, ready });
 
 export const setJobRowHidden = (rowId: string, hidden: boolean) =>
   putJSON<{ rowId: string; hidden: boolean }>(`/jobs/rows/${rowId}/hidden`, { hidden });

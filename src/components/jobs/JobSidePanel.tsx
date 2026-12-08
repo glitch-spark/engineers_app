@@ -12,13 +12,30 @@ import { checksWarning, postedAge } from '../jobScraper/reviewFacts';
 
 // A fixed (uploaded) resume counts too: its per-job copy (fork) is the tailoredJobId.
 export const hasResume = (p: JobProfileItem) => (p.state === 'tailored' || p.state === 'fixed') && !!p.tailoredJobId;
+/** A profile "Ready to apply ✓" can mark: a ready resume (fixed or tailored), not applied, not marked yet. */
+export const canMark = (p: JobProfileItem) => (p.state === 'fixed' || p.state === 'tailored') && !p.appliedAt && !p.readyAt;
 
-const STATE_LABEL: Partial<Record<JobProfileItem['state'], string>> = { tailored: 'Tailored ✓', tailoring: 'Tailoring…', needs_tailor: 'Needs tailoring', failed: 'Tailoring failed' };
-const h4 = 'text-[13px] font-semibold text-body';
+const PILL = 'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium';
+const TONE = {
+  green: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300',
+  blue: 'bg-sky-50 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300',
+  amber: 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300',
+  grey: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
+};
+const STATE_LABEL: Partial<Record<JobProfileItem['state'], [string, keyof typeof TONE]>> = {
+  tailored: ['Tailored', 'green'], fixed: ['Fixed resume', 'green'], tailoring: ['Tailoring…', 'blue'], needs_tailor: ['Needs tailoring', 'amber'], failed: ['Tailoring failed', 'amber'],
+};
+/** The card's status pill: Applied (Bid Track) > Ready to apply > the resume's state. */
+function status(p: JobProfileItem, minMatch: number): [string, keyof typeof TONE] {
+  if (p.appliedAt) return ['Applied', 'green'];
+  if (p.readyAt) return ['Ready to apply', 'blue'];
+  return STATE_LABEL[p.state] ?? [chipText(p, minMatch), 'grey'];
+}
+const H = 'text-[13px] font-semibold text-strong';
 
 /**
- * One selected profile: its resume (file, PDF), state, Bid Track line and, once a resume exists, a cover letter and
- * application questions. Only reads the resume; generating needs a button press.
+ * One selected profile: name and status, its resume (file, PDF), the Bid Track line and, once a resume exists, a
+ * cover letter and application questions, then "Ready to apply ✓". Only reads the resume; generating needs a press.
  */
 function ProfileCard({ p, rowId, focus, minMatch, onDownload, onTailored, onChanged }: {
   p: JobProfileItem; rowId: string; focus: boolean; minMatch: number;
@@ -34,43 +51,53 @@ function ProfileCard({ p, rowId, focus, minMatch, onDownload, onTailored, onChan
     card.current?.scrollIntoView?.({ block: 'start' });
     (letter.current ?? card.current)?.focus({ preventScroll: true });
   }, [focus, !!data]); // eslint-disable-line react-hooks/exhaustive-deps -- re-run once the letter section has rendered
-  async function tailor() {
+  async function act(fn: () => Promise<unknown>, fail: string, done: () => void) {
     setBusy(true);
     try {
-      await api.tailorJobApplyRow(rowId, { accountId: p.accountId });
-      onTailored();
+      await fn();
+      done();
     } catch (e) {
-      notify.error(e, 'Could not start tailoring');
+      notify.error(e, fail);
     } finally {
       setBusy(false);
     }
   }
-  const state = p.state === 'fixed' ? `Fixed${p.file ? ` · ${p.file}` : ''}` : STATE_LABEL[p.state] ?? chipText(p, minMatch);
+  const tailor = () => act(() => api.tailorJobApplyRow(rowId, { accountId: p.accountId }), 'Could not start tailoring', onTailored);
+  const ready = (on: boolean) => act(() => api.setJobRowReady(rowId, p.accountId, on), on ? 'Could not mark ready' : 'Could not undo', onChanged);
+  const [label, tone] = status(p, minMatch);
   return (
     <section ref={card} tabIndex={-1} aria-label={`${p.name} profile`} data-focused={focus || undefined}
-      className={`space-y-3 rounded-xl border border-zinc-200 p-3 outline-none dark:border-zinc-700 ${focus ? 'ring-2 ring-sky-400' : ''}`}>
-      <div className="flex items-baseline justify-between gap-3">
-        <h4 className="font-semibold text-strong">{p.name}</h4>
-        <span className={`text-[13px] ${p.appliedAt ? 'font-semibold text-emerald-700 dark:text-emerald-400' : 'text-muted'}`}>{p.appliedAt ? chipText(p, minMatch) : state}</span>
+      className={`space-y-3 rounded-xl border border-zinc-200 p-4 outline-none dark:border-zinc-700 ${focus ? 'ring-2 ring-sky-400' : ''}`}>
+      <div>
+        <div className="flex items-center justify-between gap-3">
+          <h4 className="truncate text-[15px] font-semibold text-strong">{p.name}</h4>
+          <span className={`${PILL} ${TONE[tone]}`}>{label}</span>
+        </div>
+        <p className="mt-0.5 text-[13px] text-muted">{p.appliedAt ? `Applied ${relativeTime(p.appliedAt, Date.now())} via Bid Track` : 'Not applied yet'}</p>
       </div>
       <div className="flex items-center justify-between gap-3 text-[13px]">
         <span className="truncate text-muted">{p.file ?? 'No resume yet'}</span>
         {p.tailoredJobId && <button type="button" className="btn-outline btn-sm" aria-label={`Download ${p.name} PDF`} onClick={() => onDownload([rowId], p.accountId)}>PDF ↓</button>}
         {(p.state === 'needs_tailor' || p.state === 'failed') && <button type="button" className="btn-success btn-sm" aria-label={`Tailor ${p.name}`} disabled={busy} onClick={() => void tailor()}>{busy ? 'Tailoring…' : 'Tailor'}</button>}
       </div>
-      <p className="text-xs text-muted">{p.appliedAt ? `Applied ${relativeTime(p.appliedAt, Date.now())} via Bid Track` : 'Not applied yet'}</p>
       {resume && data && (
         <>
-          <div ref={letter} role="group" tabIndex={-1} aria-label={`${p.name} cover letter`} className="space-y-2 rounded-lg outline-none">
-            <h5 className={h4}>Cover letter</h5>
-            <CoverLetterSection job={data} compact onChanged={() => { void mutate(); onChanged(); }} />
+          <div ref={letter} role="group" tabIndex={-1} aria-label={`${p.name} cover letter`} className="space-y-2 outline-none">
+            <h5 className={H}>Cover letter</h5>
+            <CoverLetterSection job={data} onChanged={() => { void mutate(); onChanged(); }} />
           </div>
           <div role="group" aria-label={`${p.name} application questions`} className="space-y-2">
-            <h5 className={h4}>Application questions</h5>
+            <h5 className={H}>Application questions</h5>
             <AnswersSection job={data} />
-            <AskForm job={data} compact onChanged={() => { void mutate(); onChanged(); }} />
+            <AskForm job={data} onChanged={() => { void mutate(); onChanged(); }} />
           </div>
         </>
+      )}
+      {canMark(p) && (
+        <button type="button" className="btn-success w-full justify-center" aria-label={`Ready to apply: ${p.name}`} disabled={busy} onClick={() => void ready(true)}>Ready to apply ✓</button>
+      )}
+      {p.readyAt && !p.appliedAt && (
+        <p className="text-[13px] text-muted">Waiting for Bid Track to record the application · <button type="button" className="link text-[13px]" disabled={busy} onClick={() => void ready(false)}>Undo ready</button></p>
       )}
     </section>
   );
@@ -137,7 +164,7 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, on
   const editing = edit?.rowId === rowId;
   const warning = row ? checksWarning(row.checks) : '';
   const age = postedAge(row?.postedDate ?? null);
-  const h3 = 'text-[13px] font-semibold text-body';
+  const h3 = H;
   return (
     <SidePanel open title={row ? row.title || '(no title)' : ''} subtitle={row && [row.company, row.location].filter(Boolean).join(' · ')} onClose={onClose} dirty={dirty}
       footer={
@@ -145,7 +172,7 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, on
           {(step === 'ready' || step === 'tailored') && <button type="button" className="link mr-auto text-[13px]" onClick={() => onHide(rowIds, true)}>Hide for me</button>}
           {step === 'ready' && hasPdf && <button type="button" className="btn-outline" onClick={() => onDownload(rowIds)}>Download PDFs</button>}
           {step === 'ready' && <button type="button" className="btn-success" disabled={tailoring} onClick={() => onTailor(rowIds)}>{tailoring ? 'Tailoring…' : 'Tailor'}</button>}
-          {(step === 'tailored' || step === 'applied') && <button type="button" className="btn-success" onClick={() => onDownload(rowIds)}>Download PDFs</button>}
+          {(step === 'tailored' || step === 'ready_to_apply' || step === 'applied') && <button type="button" className="btn-outline" onClick={() => onDownload(rowIds)}>Download PDFs</button>}
           {step === 'hidden' && <button type="button" className="btn-success" onClick={() => onHide(rowIds, false)}>Unhide</button>}
         </>
       }>

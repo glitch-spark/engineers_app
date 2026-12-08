@@ -9,7 +9,7 @@ window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEve
 import StepTable from './StepTable';
 import { notify } from '../../lib/notify';
 
-const api = vi.hoisted(() => ({ listAllJobRows: vi.fn(), listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn(), getJobApplyRow: vi.fn(), getJobRow: vi.fn(), cancelJobApplyTailoring: vi.fn(), retryJobApplyRun: vi.fn(), getResumeJob: vi.fn(), regenerateCoverLetter: vi.fn(), listResumeModels: vi.fn() }));
+const api = vi.hoisted(() => ({ listAllJobRows: vi.fn(), listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn(), getJobApplyRow: vi.fn(), getJobRow: vi.fn(), cancelJobApplyTailoring: vi.fn(), retryJobApplyRun: vi.fn(), getResumeJob: vi.fn(), regenerateCoverLetter: vi.fn(), listResumeModels: vi.fn(), setJobRowsReady: vi.fn(), setJobRowReady: vi.fn() }));
 const dl = vi.hoisted(() => ({ saveResumesAcross: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 vi.mock('../jobApplies/download', () => dl);
@@ -20,7 +20,7 @@ const prof = (name: string, state: string, extra = {}) => ({ accountId: name, na
 const job = (id: string, company: string, profiles: unknown[]) => ({ rowId: id, url: `https://x/${id}`, company, title: 'Engineer', location: 'Remote', postedDate: null, companySize: null, checks: [], topScore: 80, origin: 'scrape', hidden: false, profiles });
 const page = (items: unknown[], hidden = 0) => ({ runId: 'r1', minMatch: 80, items, counts: { ready: items.length, tailored: 0, applied: 0, hidden } });
 
-const renderTable = (step: 'ready' | 'tailored' | 'applied' = 'ready', onChanged = vi.fn()) => render(
+const renderTable = (step: 'ready' | 'tailored' | 'ready_to_apply' | 'applied' = 'ready', onChanged = vi.fn()) => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
     <StepTable day="2026-12-07" runId="r1" step={step} minMatch={80} modelCostUsd={0.05} onChanged={onChanged} />
   </SWRConfig>,
@@ -52,7 +52,7 @@ describe('StepTable', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
-  it('Resumes ready and Applied: the row button and a chip open the panel at that profile; Needs tailoring has no row button', async () => {
+  it('Prepare: no "Cover letter & questions" row button; the row and a chip open the panel (a chip at that profile)', async () => {
     const ana = prof('Ana', 'needs_tailor');
     const raj = prof('Raj', 'tailored', { tailoredJobId: 'j2', file: 'Raj.pdf' });
     const lee = prof('Lee', 'tailored', { tailoredJobId: 'j3', file: 'Lee.pdf' });
@@ -62,9 +62,10 @@ describe('StepTable', () => {
     api.getResumeJob.mockResolvedValue({ _id: 'x', status: 'completed', screeningPairs: [], coverLetterText: '' });
     api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [ana, raj, lee])]));
     renderTable('tailored');
-    fireEvent.click(await screen.findByRole('button', { name: 'Cover letter & questions' }));
-    // the first profile with a ready resume (Ana has none)
-    expect((await screen.findByRole('region', { name: 'Raj profile' })).getAttribute('data-focused')).toBe('true');
+    await screen.findAllByRole('button', { name: 'Engineer at Acme' });
+    expect(screen.queryByRole('button', { name: 'Cover letter & questions' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Engineer at Acme' }));
+    expect(await screen.findByRole('region', { name: 'Raj profile' })).toBeTruthy();
     cleanup();
     renderTable('tailored');
     fireEvent.click(await screen.findByRole('button', { name: /Lee ✓ tailored/ }));
@@ -110,7 +111,10 @@ describe('StepTable', () => {
   it('shows the empty state per step', async () => {
     api.listJobRows.mockResolvedValue(page([]));
     renderTable('tailored');
-    expect(await screen.findByText('No resumes ready yet.')).toBeTruthy();
+    expect(await screen.findByText('Nothing to prepare yet. Jobs come here once a profile has a resume for them.')).toBeTruthy();
+    cleanup();
+    renderTable('ready_to_apply');
+    expect(await screen.findByText('Nothing ready to apply. Mark jobs ready in Prepare.')).toBeTruthy();
   });
 
   it('Tailor on a row tailors just that row, disabled while tailoring', async () => {
@@ -284,20 +288,87 @@ describe('StepTable', () => {
     expect((await screen.findAllByRole('button', { name: 'Tailor' }))[0].className).toContain('btn-success');
     expect(screen.getByRole('button', { name: 'Tailor all 2' }).className).toContain('btn-success');
     cleanup();
-    renderTable('tailored');
-    expect((await screen.findAllByRole('button', { name: 'PDFs ↓' }))[0].className).toContain('btn-success');
-    expect(screen.getByRole('button', { name: 'Download all 2' }).className).toContain('btn-success');
+    renderTable('tailored'); // Prepare's main action is Mark ready (bulk) and Ready to apply ✓ (panel): downloads are secondary
+    expect((await screen.findAllByRole('button', { name: 'PDFs ↓' }))[0].className).toContain('btn-outline');
+    expect(screen.getByRole('button', { name: 'Download all 2' }).className).toContain('btn-outline');
     expect(screen.getAllByRole('link', { name: 'Open posting ↗' })[0].className).toContain('btn-outline');
+    cleanup();
+    renderTable('applied');
+    expect((await screen.findAllByRole('button', { name: 'PDFs ↓' }))[0].className).toContain('btn-success');
   });
 
   it('the bulk bar shows only while rows are selected, with Clear', async () => {
     renderTable('tailored');
     fireEvent.click(await screen.findByLabelText('Select Acme'));
     expect(screen.getByText('1 selected')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Download 1' }).className).toContain('btn-success');
+    expect(screen.getByRole('button', { name: 'Mark ready (1)' }).className).toContain('btn-success');
+    expect(screen.getByRole('button', { name: 'Download 1' }).className).toContain('btn-outline');
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(screen.queryByText('1 selected')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Export to sheet' })).toBeNull();
+  });
+
+  it('Mark ready marks every profile with a ready resume on the selected rows, per run, and says how many', async () => {
+    vi.spyOn(notify, 'success').mockImplementation(() => '');
+    api.setJobRowsReady.mockResolvedValue({ updated: 2, skipped: 0 });
+    api.listJobRows.mockResolvedValue(page([
+      job('a', 'Acme', [prof('Ana', 'tailored', { tailoredJobId: 't1' }), prof('Raj', 'fixed', { readyAt: '2026-12-07' }), prof('Lee', 'needs_tailor')]),
+      job('b', 'Beta', [prof('Ana', 'fixed')]),
+    ]));
+    const onChanged = vi.fn();
+    renderTable('tailored', onChanged);
+    fireEvent.click(await screen.findByLabelText('Select all'));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark ready (2)' }));
+    await waitFor(() => expect(api.setJobRowsReady).toHaveBeenCalledWith([{ rowId: 'a', accountId: 'Ana' }, { rowId: 'b', accountId: 'Ana' }], true));
+    expect(api.setJobRowsReady).toHaveBeenCalledTimes(1); // one run
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Marked 2 resumes ready to apply'));
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  describe('Ready to apply', () => {
+    const item = (rowId: string, who: string, extra = {}) => ({ ...job(rowId, 'Acme', [prof(who, 'tailored', { tailoredJobId: `t-${who}`, file: `${who}.pdf`, readyAt: '2026-12-07' })]), accountId: who, coverLetter: false, answers: 0, ...extra });
+    beforeEach(() => {
+      api.listJobRows.mockResolvedValue({ ...page([item('a', 'Ana', { coverLetter: true }), item('a', 'Raj', { answers: 2 })]), counts: { ready: 0, tailored: 0, ready_to_apply: 2, applied: 0, hidden: 0 } });
+      api.getResumeJob.mockImplementation(async (id: string) => ({ _id: id, status: 'completed', coverLetterText: id === 't-Ana' ? 'Dear Acme' : '', screeningPairs: id === 't-Raj' ? [{ question: 'Why?', answer: 'Fit.' }] : [] }));
+      Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+    });
+
+    it('one row per profile × job with Job · Profile · Resume, a Bid Track note, and no row checkboxes', async () => {
+      renderTable('ready_to_apply');
+      expect(await screen.findByText('Applied is recorded automatically by Bid Track.')).toBeTruthy();
+      expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Job', 'Profile', 'Resume', 'Actions']);
+      expect(screen.getByText('Ana.pdf')).toBeTruthy();
+      expect(screen.getByText('Raj.pdf')).toBeTruthy();
+      expect(screen.queryByLabelText('Select all')).toBeNull();
+    });
+
+    it('Copy cover letter / Copy answers copy from the resume, disabled with a hint when there is none', async () => {
+      renderTable('ready_to_apply');
+      const [ana, raj] = (await screen.findAllByRole('button', { name: 'Copy cover letter' })) as HTMLButtonElement[];
+      expect(ana.disabled).toBe(false);
+      expect(raj.disabled).toBe(true);
+      expect(raj.title).toMatch(/No cover letter yet/);
+      fireEvent.click(ana);
+      await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Dear Acme'));
+      const answers = screen.getAllByRole('button', { name: 'Copy answers' }) as HTMLButtonElement[];
+      expect(answers[0].disabled).toBe(true);
+      fireEvent.click(answers[1]);
+      await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Why?\nFit.'));
+      expect(api.regenerateCoverLetter).not.toHaveBeenCalled();
+    });
+
+    it('PDF ↓ downloads that profile; Undo ready unmarks it; the row opens the panel at its profile', async () => {
+      api.setJobRowReady.mockResolvedValue({});
+      api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
+      api.getJobRow.mockResolvedValue(job('a', 'Acme', [prof('Ana', 'tailored', { tailoredJobId: 't-Ana', readyAt: 'x' }), prof('Raj', 'tailored', { tailoredJobId: 't-Raj', readyAt: 'x' })]));
+      renderTable('ready_to_apply');
+      fireEvent.click(await screen.findByRole('button', { name: 'Download Raj PDF' }));
+      expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Raj'] } } }]);
+      fireEvent.click(screen.getAllByRole('button', { name: 'Undo ready' })[0]);
+      await waitFor(() => expect(api.setJobRowReady).toHaveBeenCalledWith('a', 'Ana', false));
+      fireEvent.click(screen.getByText('Raj.pdf'));
+      expect((await screen.findByRole('region', { name: 'Raj profile' })).getAttribute('data-focused')).toBe('true');
+    });
   });
 
   it('shows an error line when the rows fail to load', async () => {
@@ -312,7 +383,7 @@ describe('StepTable', () => {
       minMatch: 80, runStatus: 'done', items, counts: { ready: items.length, tailored: 0, applied: 0, hidden: 0 },
       pagination: { ...p, limit: 50, total: items.length, hasNext: p.page < p.totalPages, hasPrev: p.page > 1 },
     });
-    const renderAll = (step: 'ready' | 'tailored' = 'ready', dayLink = vi.fn(() => vi.fn()), onCounts = vi.fn()) => {
+    const renderAll = (step: 'ready' | 'tailored' = 'ready', dayLink = vi.fn((d: string) => ({ to: `/jobs?step=ready&day=${d}`, onClick: vi.fn() })), onCounts = vi.fn()) => {
       render(
         <MemoryRouter>
           <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
@@ -332,7 +403,7 @@ describe('StepTable', () => {
     it('lists every day with the filters, and a Day column whose link goes through the page guard', async () => {
       const dayLink = renderAll();
       const link = await screen.findByRole('link', { name: 'Sat 5 Dec' });
-      expect(link.getAttribute('href')).toBe('/jobs/days/2026-12-05');
+      expect(link.getAttribute('href')).toBe('/jobs?step=ready&day=2026-12-05'); // sets the Day filter, not a day page
       expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('Day');
       expect(api.listAllJobRows).toHaveBeenCalledWith('ready', { profile: 'Ana', page: 1, limit: 50 });
       expect(api.listJobRows).not.toHaveBeenCalled();
@@ -370,7 +441,7 @@ describe('StepTable', () => {
 
     it('reports its counts to the page (the tab pills)', async () => {
       const onCounts = vi.fn();
-      renderAll('ready', vi.fn(() => vi.fn()), onCounts);
+      renderAll('ready', undefined, onCounts);
       await waitFor(() => expect(onCounts).toHaveBeenCalledWith({ ready: 2, tailored: 0, applied: 0, hidden: 0 }));
     });
 

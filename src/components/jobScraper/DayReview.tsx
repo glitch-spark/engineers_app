@@ -20,12 +20,14 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const DONE_LABEL: Record<api.ReviewStatus, string> = { new: 'back to review', approved: 'approved', skipped: 'skipped' };
 
 /** One person reviews the day's new jobs for the team: filters, one Job · Fit · Posted · Decision table, bulk approve/skip, job panel, export. */
-export default function DayReview({ day, onApproved, exporting = false, onExportClose, actions, discard }: {
+export default function DayReview({ day, onApproved, exporting = false, onExportClose, actions, leading, discard }: {
   day: string;
   /** The page's unsaved-edits guard (it renders the dialog and guards its own tabs too). */
   discard: DiscardGuard;
   /** Page actions (the "More actions" menu) at the end of the filter row, before Group by company. */
   actions?: ReactNode;
+  /** Page controls at the start of the filter row (the Jobs page's Day picker). */
+  leading?: ReactNode;
   onApproved?: () => void;
   /** The page's "Export filtered…" button opens the modal; it lives here because it needs the filters. */
   exporting?: boolean;
@@ -78,6 +80,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   const refreshDay = () => {
     void mutate((k) => Array.isArray(k) && ((String(k[0]).startsWith('job-scraper-day') && k[1] === day) || k[0] === 'job-scraper-job'));
     void mutate('job-scraper-days');
+    void mutate((k) => Array.isArray(k) && k[0] === 'jobs-days'); // the Day picker's "N to review"
   };
 
   // Group/panel actions may approve too; the shell's sync is idempotent, so over-calling is harmless.
@@ -135,7 +138,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
 
   return (
     <div className="space-y-4">
-      <DayFilters key={filtersKey} show={show} trailing={<>{actions}{groupToggle}</>} values={values} patch={patch} sites={summary?.sites.map((s) => s.site) ?? []} />
+      <DayFilters key={filtersKey} leading={leading} show={show} trailing={<>{actions}{groupToggle}</>} values={values} patch={patch} sites={summary?.sites.map((s) => s.site) ?? []} />
       {selected.size > 0 && (
         <BulkBar count={selected.size} onClear={() => setSel({ key: dataKey, ids: new Set() })}>
           <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => review('approved', [...selected])}>Approve {selected.size}</button>

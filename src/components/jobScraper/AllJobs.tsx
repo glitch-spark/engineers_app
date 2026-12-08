@@ -191,7 +191,7 @@ export default function AllJobs({ discard }: { discard: DiscardGuard }) {
                         {warning && <div className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">{warning}</div>}
                       </td>
                       <td className="px-2 py-3 text-[13px] text-muted">{postedAge(j.postedAt) || '—'}</td>
-                      <td className="whitespace-nowrap px-2 py-3 text-[13px]"><Link className="link" to={`/jobs/days/${j.day}`} onClick={link(() => navigate(`/jobs/days/${j.day}`))}>{dayLabel(j.day)}</Link></td>
+                      <td className="whitespace-nowrap px-2 py-3 text-[13px]"><Link className="link" to={`/jobs?step=review&day=${j.day}`} onClick={link(() => navigate(`/jobs?step=review&day=${j.day}`))}>{dayLabel(j.day)}</Link></td>
                       <td className={`whitespace-nowrap py-3 pl-2 pr-4 text-[13px] ${s.className}`}>{s.text}</td>
                     </tr>
                   );

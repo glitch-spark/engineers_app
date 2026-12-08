@@ -1,82 +1,176 @@
-import { useState } from 'react';
-import useSWR from 'swr';
-import { Link, useSearchParams } from 'react-router-dom';
-import { listJobDays } from '../api/endpoints';
+import { useCallback, useId, useState } from 'react';
+import { Navigate, useSearchParams } from 'react-router-dom';
+import useSWR, { useSWRConfig } from 'swr';
+import {
+  type JobDay, type JobsStep, getJobsSettings, getScrapeDay, listAccounts, listJobDays, listJobAppliesResumeModels, syncJobDay, syncJobs,
+} from '../api/endpoints';
 import { useAuth } from '../auth/useAuth';
-import AllJobs from '../components/jobScraper/AllJobs';
-import { useDiscardGuard } from '../components/jobScraper/useDiscardGuard';
-import ScraperControls from '../components/jobScraper/ScraperControls';
+import ActionMenu from '../components/ActionMenu';
 import LoadingSpinner from '../components/LoadingSpinner';
 import PageHeader from '../components/PageHeader';
 import SidePanel from '../components/SidePanel';
-import Tabs from '../components/Tabs';
+import AllJobs from '../components/jobScraper/AllJobs';
+import DayReview from '../components/jobScraper/DayReview';
+import { Dropdown, ROW } from '../components/jobScraper/DayFilters';
+import ScraperControls from '../components/jobScraper/ScraperControls';
+import { useDiscardGuard } from '../components/jobScraper/useDiscardGuard';
+import ImportSheetDialog from '../components/jobs/ImportSheetDialog';
+import OlderResumesDialog from '../components/jobs/OlderResumesDialog';
+import SettingsBar from '../components/jobs/SettingsBar';
+import SettingsDrawer from '../components/jobs/SettingsDrawer';
+import StepTable from '../components/jobs/StepTable';
+import StepTabs, { API_STEP, STEPS, type Step, type TableStep } from '../components/jobs/StepTabs';
+import { teamDay } from '../lib/jobScraperFilters';
 import { dayLabel } from '../lib/jobsDay';
+import { messageOf, notify } from '../lib/notify';
 
-const HEADERS = ['Day', 'Scraped', 'To review', 'Needs tailoring', 'Resumes ready', 'Applied', 'Skipped', ''];
-const n = (x: number) => x.toLocaleString('en-US');
-const TABS = [{ key: 'days', label: 'Days' }, { key: 'all', label: 'All jobs' }];
+const NO_REVALIDATE = { revalidateOnFocus: false, revalidateOnReconnect: false } as const;
+const isStep = (s: string | null): s is Step => STEPS.includes(s as Step);
+const isTableStep = (s: Step): s is TableStep => s in API_STEP;
+/** Old step names in links: `tailored` was "Resumes ready", now Prepare. */
+const LEGACY_STEP: Record<string, Step> = { tailored: 'prepare' };
+/** The Jobs-page keys a sync or an approve can move: the days list (picker hints, pills) and the step tables. */
+const MOVED = (k: unknown) => Array.isArray(k) && (k[0] === 'jobs-days' || k[0] === 'jobs-table');
+const hint = (d: JobDay) => (d.toReview > 0 ? `${d.toReview.toLocaleString('en-US')} to review` : d.newJobs ? 'reviewed' : 'no jobs');
 
-/** `/jobs`: Days (default) or All jobs (`?tab=all`, every stored job; the old Job scraper page redirects here). */
+/** The newest day with jobs to review, else the newest day; null while the days list loads. */
+export function defaultReviewDay(days: JobDay[] | undefined, failed: boolean): string | null {
+  if (!days) return failed ? teamDay() : null;
+  return (days.find((d) => d.toReview > 0) ?? days[0])?.day ?? teamDay();
+}
+
+/**
+ * `/jobs`: the pipeline. Step tabs Review │ Needs tailoring │ Prepare │ Ready to apply │ Applied │ All jobs (`?step=`). Review is one
+ * day (`?day=`, default the newest day with jobs to review); steps 2-4 span every retained day, `?day=` filters them
+ * to one. Opening the page syncs the retained days' approved jobs into the caller's runs (no AI).
+ */
 export default function Jobs() {
   const [params, setParams] = useSearchParams();
+  const { mutate } = useSWRConfig();
   const [scraper, setScraper] = useState(false);
+  const [older, setOlder] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [profile, setProfile] = useState('');
   const admin = useAuth().user?.role === 'admin';
-  const tab = params.get('tab') === 'all' ? 'all' : 'days';
-  const discard = useDiscardGuard(); // All jobs' open job may have unsaved edits
+  const id = useId();
+  const discard = useDiscardGuard(); // an open job (Review, All jobs) may have unsaved edits
+
+  const raw = params.get('step');
+  const step: Step = isStep(raw) ? raw : LEGACY_STEP[raw ?? ''] ?? 'review';
+  const dayParam = params.get('day') ?? '';
+
+  const { data: days, error: daysError } = useSWR(['jobs-days'], () => listJobDays(30), NO_REVALIDATE);
+  const { error: syncError } = useSWR(['jobs-sync-all'], syncJobs, {
+    ...NO_REVALIDATE, onSuccess: (r) => { if (r.added) void mutate(MOVED); },
+  });
+  const reviewDay = (step === 'review' && dayParam) || defaultReviewDay(days, !!daysError);
+  const filterDay = step === 'review' ? '' : dayParam;
+  const { data: info } = useSWR(reviewDay ? ['job-scraper-day', reviewDay] as const : null, () => getScrapeDay(reviewDay!));
+  const { data: settings } = useSWR(['jobs-settings'], getJobsSettings);
+  const { data: accounts } = useSWR(['jobs-profiles'], () => listAccounts({ limit: 200 }));
+  const { data: models } = useSWR(['jobs-resume-models'], () => listJobAppliesResumeModels());
+  const modelId = settings && (settings.resumeModel ?? settings.defaults.resumeModel);
+
+  // Pills: Review = to review on the picked day; steps 2-4 = the open table's response, else the days list's sums.
+  const tableKey = `${step}|${filterDay}|${profile}`;
+  const [table, setTable] = useState<{ key: string; counts: Record<JobsStep, number> } | null>(null);
+  const onCounts = useCallback((counts: Record<JobsStep, number>) => setTable({ key: tableKey, counts }), [tableKey]);
+  const mine = days?.reduce((m, d) => ({
+    ready: m.ready + d.mine.ready, tailored: m.tailored + d.mine.tailored, ready_to_apply: m.ready_to_apply + (d.mine.ready_to_apply ?? 0), applied: m.applied + d.mine.applied,
+  }), { ready: 0, tailored: 0, ready_to_apply: 0, applied: 0 });
+  const stepCounts = isTableStep(step) ? (table?.key === tableKey ? table.counts : undefined) : mine;
+  const counts = {
+    review: info?.toReview, ready: stepCounts?.ready, prepare: stepCounts?.tailored, 'ready-to-apply': stepCounts?.ready_to_apply, applied: stepCounts?.applied,
+  };
+
+  const go = (next: Record<string, string>) => discard.guard(() => setParams(next));
+  async function approved() {
+    try {
+      if (reviewDay) await syncJobDay(reviewDay);
+    } catch (e) {
+      notify.error(e);
+    }
+    void mutate(MOVED);
+  }
+
+  if (params.get('tab') !== null || (raw && LEGACY_STEP[raw])) { // the old Days / All jobs tabs, old step names
+    const next = new URLSearchParams(params);
+    next.delete('tab');
+    if (params.get('tab') === 'all') next.set('step', 'all-jobs');
+    if (raw && LEGACY_STEP[raw]) next.set('step', LEGACY_STEP[raw]);
+    return <Navigate to={`/jobs?${next}`} replace />;
+  }
+
+  const listed = days?.map((d) => d.day) ?? [];
+  const reviewOptions = [...(reviewDay && !listed.includes(reviewDay) ? [{ day: reviewDay, label: dayLabel(reviewDay) }] : []),
+    ...(days ?? []).map((d) => ({ day: d.day, label: `${dayLabel(d.day)} · ${hint(d)}` }))];
+  // The same Dropdown as the steps' Day filter, one day only (Review works a day at a time), with progress hints.
+  const dayPicker = (
+    <span className="flex items-center gap-1">
+      <Dropdown single label="Day" value={reviewDay ? dayLabel(reviewDay) : '…'}>
+        {reviewOptions.map((o) => (
+          <label key={o.day} className={ROW}>
+            <input type="radio" name={`${id}-day`} value={o.day} checked={reviewDay === o.day} onChange={() => go({ step: 'review', day: o.day })} />{o.label}
+          </label>
+        ))}
+      </Dropdown>
+      <ActionMenu label="Day actions" className="btn text-sm" items={[{ label: 'Import jobs from sheet…', onSelect: () => setImporting(true) }]} />
+    </span>
+  );
+  const profileName = (a: string) => String(accounts?.accounts.find((x) => x._id === a)?.name ?? a);
+  const filters = (
+    <>
+      <Dropdown single label="Profile" value={profile ? profileName(profile) : 'All'}>
+        {[{ id: '', name: 'All profiles' }, ...(settings?.accountIds ?? []).map((a) => ({ id: a, name: profileName(a) }))].map((o) => (
+          <label key={o.id} className={ROW}>
+            <input type="radio" name={`${id}-profile`} value={o.id} checked={profile === o.id} onChange={() => setProfile(o.id)} />{o.name}
+          </label>
+        ))}
+      </Dropdown>
+      <Dropdown single label="Day" value={filterDay ? dayLabel(filterDay) : 'All'}>
+        {['', ...(filterDay && !listed.includes(filterDay) ? [filterDay] : []), ...listed].map((d) => (
+          <label key={d || 'all'} className={ROW}>
+            <input type="radio" name={`${id}-filter-day`} value={d} checked={filterDay === d} onChange={() => go(d ? { step, day: d } : { step })} />
+            {d ? dayLabel(d) : 'All days (last 30)'}
+          </label>
+        ))}
+      </Dropdown>
+    </>
+  );
+
   return (
     <div className="space-y-4">
       <PageHeader title="Jobs" action={<>
         {admin && <button type="button" className="btn btn-outline" onClick={() => setScraper(true)}>Scraper ⚙</button>}
+        <ActionMenu label="More" className="btn btn-outline" items={[{ label: 'Older resumes (before Jobs page)', onSelect: () => setOlder(true) }]}>⋯ More</ActionMenu>
       </>} />
       {admin && <SidePanel open={scraper} wide title="Scraper" onClose={() => setScraper(false)}>{scraper && <ScraperControls sites={[]} onBrowse={() => setScraper(false)} />}</SidePanel>}
-      {/* Switching tabs drops the other tab's URL filters. */}
-      <Tabs tabs={TABS} value={tab} onChange={(t) => discard.guard(() => setParams(t === 'all' ? { tab: 'all' } : {}))} ariaLabel="Jobs views" navGap="mb-4">
-        {tab === 'all' ? <AllJobs discard={discard} /> : <DaysTable />}
-      </Tabs>
+      {older && <OlderResumesDialog onClose={() => setOlder(false)} />}
+      {importing && reviewDay && <ImportSheetDialog day={reviewDay} onClose={() => setImporting(false)} onImported={() => void approved()} />}
+      {syncError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't bring in newly approved jobs: {messageOf(syncError, 'unknown error')}</p>}
+      <StepTabs value={step} counts={counts} onChange={(s) => go({ step: s })}>
+        {step === 'review' ? (
+          reviewDay ? (
+            <DayReview day={reviewDay} discard={discard} leading={dayPicker} onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)}
+              actions={<ActionMenu label="More actions" className="btn text-sm" items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} />} />
+          ) : <LoadingSpinner className="p-6" text="Loading..." />
+        ) : step === 'all-jobs' ? <AllJobs discard={discard} /> : (
+          <div className="space-y-4">
+            {step === 'ready' && settings && (
+              <SettingsBar settings={settings} profileCount={accounts?.accounts.length ?? 0}
+                modelLabel={models?.models.find((m) => m.id === modelId)?.label ?? modelId} onChange={() => setDrawer(true)} />
+            )}
+            <StepTable key={tableKey} day={filterDay || 'all'} step={API_STEP[step]} minMatch={settings?.minMatch ?? 80} profile={profile} leading={filters}
+              dayLink={(d) => ({ to: `/jobs?step=${step}&day=${d}`, onClick: discard.link(() => setParams({ step, day: d })) })}
+              modelCostUsd={models?.models.find((m) => m.id === modelId)?.estCostUsd ?? null}
+              onChanged={() => void mutate((k) => Array.isArray(k) && k[0] === 'jobs-days')} onCounts={onCounts} />
+          </div>
+        )}
+      </StepTabs>
       {discard.dialog}
+      <SettingsDrawer open={drawer} onClose={() => setDrawer(false)} />
     </div>
-  );
-}
-
-/** One row per scraped day; steps 2-4 are this user's profiles, step 1 and Skipped are the whole team's. */
-function DaysTable() {
-  const { data, error, isLoading } = useSWR(['jobs-days'], () => listJobDays(30));
-  return (
-    <>
-      {error && !data ? (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load days: {error instanceof Error ? error.message : String(error)}</p>
-      ) : isLoading && !data ? (
-        <LoadingSpinner className="p-6" text="Loading..." />
-      ) : (
-        <div className="table-wrap">
-          <table className="min-w-full text-sm">
-            <thead className="table-head">
-              <tr>{HEADERS.map((h) => <th key={h || 'open'} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>)}</tr>
-            </thead>
-            <tbody className="row-divider">
-              {!data?.length ? (
-                <tr><td colSpan={HEADERS.length} className="p-6 text-sm text-muted">No days yet. Jobs appear here once a scrape runs.</td></tr>
-              ) : data.map((d) => {
-                const to = `/jobs/days/${d.day}`;
-                return (
-                  <tr key={d.day}>
-                    <td className="px-3 py-2 whitespace-nowrap"><Link className="link font-semibold" to={to}>{dayLabel(d.day)}</Link></td>
-                    <td className="px-3 py-2">{n(d.newJobs)}</td>
-                    <td className={`px-3 py-2 ${d.toReview > 0 ? 'font-semibold text-amber-700 dark:text-amber-400' : ''}`}>{n(d.toReview)}</td>
-                    <td className="px-3 py-2">{n(d.mine.ready)}</td>
-                    <td className="px-3 py-2">{n(d.mine.tailored)}</td>
-                    <td className="px-3 py-2">{n(d.mine.applied)}</td>
-                    <td className="px-3 py-2">{n(d.skipped)}</td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <Link className={d.toReview > 0 ? 'btn btn-primary' : 'btn'} to={to}>{d.toReview > 0 ? 'Review' : 'Open'}</Link>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </>
   );
 }
