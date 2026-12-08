@@ -1,13 +1,33 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import { notify } from '../../lib/notify';
 import { parseUtc, teamDay } from '../../lib/jobScraperFilters';
+import { groupSites } from '../../lib/scraperSiteGroups';
 import ConfirmDialog from '../ConfirmDialog';
 import MultiSelect from '../MultiSelect';
 import RunDetail from './RunDetail';
+import SiteGroups from './SiteGroups';
 
-export default function ScraperCard({ status, sites, onChanged }: { status: api.ScraperStatus; sites: string[]; onChanged: () => void }) {
+/** Green/grey dot with "Online · last check-in" or "Offline since". */
+export function OnlineStatus({ status }: { status: api.ScraperStatus }) {
+  const seen = status.lastSeenAt ? parseUtc(status.lastSeenAt) : null;
+  const ago = seen ? Math.max(0, Math.round((Date.now() - seen.getTime()) / 1000)) : null;
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span className={`inline-block h-2.5 w-2.5 rounded-full ${status.online ? 'bg-green-500' : 'bg-gray-400'}`} aria-hidden="true" />
+      {status.online
+        ? <span>Online · last check-in {ago} s ago</span>
+        : <span>Offline{seen ? ` since ${seen.toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}</span>}
+    </span>
+  );
+}
+
+/** `panel`: the Jobs page side panel; sites are ticked in groups (with 30-day `counts`) and `links` sit beside the run buttons. */
+export default function ScraperCard({ status, sites, onChanged, panel }: {
+  status: api.ScraperStatus; sites: string[]; onChanged: () => void;
+  panel?: { counts: api.ScraperSiteSummary[]; links: ReactNode };
+}) {
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState(false);
@@ -49,36 +69,45 @@ export default function ScraperCard({ status, sites, onChanged }: { status: api.
     }
   }
 
-  const seen = status.lastSeenAt ? parseUtc(status.lastSeenAt) : null;
-  const ago = seen ? Math.max(0, Math.round((Date.now() - seen.getTime()) / 1000)) : null;
   const disabled = busy || active;
+  const askAll = () => { void mutate(); setConfirmAll(true); };
 
   return (
-    <section className="card p-4 space-y-3" aria-label="Scraper">
-      <div className="flex items-center gap-2 text-sm">
-        <span className={`inline-block h-2.5 w-2.5 rounded-full ${status.online ? 'bg-green-500' : 'bg-gray-400'}`} aria-hidden="true" />
-        {status.online
-          ? <span>Online · last check-in {ago} s ago</span>
-          : <span>Offline{seen ? ` since ${seen.toLocaleString()}` : ''}</span>}
-      </div>
-      <div className="text-sm text-muted">Size fill: {status.sizeFillRunning ? 'running' : 'idle'}</div>
-      <div className="flex flex-wrap items-end gap-2">
-        <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => { void mutate(); setConfirmAll(true); }}>Run now: all sites</button>
-      </div>
-      <div className="flex flex-wrap items-start gap-2">
-        <div className="min-w-[16rem] flex-1">
-          <MultiSelect ariaLabel="Sites to run" placeholder="Pick sites…" value={picked} onChange={setPicked}
-            options={sites.map((s) => ({ value: s, label: s }))} disabled={disabled || !sites.length} />
+    <section className={panel ? 'space-y-3' : 'card p-4 space-y-3'} aria-label="Scraper">
+      {panel ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="btn btn-primary" disabled={disabled} onClick={askAll}><span aria-hidden="true">▶ </span>Run all sites</button>
+          <button type="button" className="btn" disabled={disabled || !picked.length} onClick={() => run(picked)}>
+            <span aria-hidden="true">▶ </span>Run selected ({picked.length})
+          </button>
+          <div className="ml-auto text-xs text-muted">{panel.links}</div>
         </div>
-        <button type="button" className="btn" disabled={disabled || !picked.length} onClick={() => run(picked)}>
-          {picked.length > 1 ? `Run ${picked.length} sites` : 'Run selected site'}
-        </button>
-      </div>
+      ) : (<>
+        <div className="text-sm"><OnlineStatus status={status} /></div>
+        <div className="text-sm text-muted">Size fill: {status.sizeFillRunning ? 'running' : 'idle'}</div>
+        <div className="flex flex-wrap items-end gap-2">
+          <button type="button" className="btn btn-primary" disabled={disabled} onClick={askAll}>Run now: all sites</button>
+        </div>
+        <div className="flex flex-wrap items-start gap-2">
+          <div className="min-w-[16rem] flex-1">
+            <MultiSelect ariaLabel="Sites to run" placeholder="Pick sites…" value={picked} onChange={setPicked}
+              options={sites.map((s) => ({ value: s, label: s }))} disabled={disabled || !sites.length} />
+          </div>
+          <button type="button" className="btn" disabled={disabled || !picked.length} onClick={() => run(picked)}>
+            {picked.length > 1 ? `Run ${picked.length} sites` : 'Run selected site'}
+          </button>
+        </div>
+      </>)}
       {reason && <p className="text-xs text-muted">{reason}</p>}
       {status.activeRun && (
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn" onClick={() => setView(true)}>View run</button>
           <button type="button" className="btn" disabled={busy || status.activeRun.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>
+        </div>
+      )}
+      {panel && (
+        <div className="border-t border-black/10 pt-3 dark:border-white/10">
+          <SiteGroups groups={groupSites(sites, panel.counts, status.siteRuns ?? {})} picked={picked} onPicked={setPicked} disabled={disabled} />
         </div>
       )}
       {view && status.activeRun && <RunDetail runId={status.activeRun.id} onClose={() => setView(false)} onChanged={onChanged} />}

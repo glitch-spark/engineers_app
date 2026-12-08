@@ -65,10 +65,7 @@ export default function JobsDay() {
         {admin && <button type="button" className="btn btn-outline" onClick={() => setScraper(true)}>Scraper ⚙</button>}
         <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>+ Add job</button>
       </>} />
-      {admin && <SidePanel open={scraper} title="Scraper" onClose={() => setScraper(false)}>{scraper && <>
-        <Link to="/job-scraper" className="link text-sm">All jobs &amp; Sites</Link>
-        <ScraperControls sites={[]} />
-      </>}</SidePanel>}
+      {admin && <SidePanel open={scraper} wide title="Scraper" onClose={() => setScraper(false)}>{scraper && <ScraperControls sites={[]} layout="panel" />}</SidePanel>}
       {adding && <AddJobDialog open day={day} onClose={() => setAdding(false)} onAdded={() => void approved()} />}
       {syncError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't sync this day: {messageOf(syncError, 'unknown error')}</p>}
       {(infoError || rowsError) && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load this day: {messageOf(infoError ?? rowsError, 'unknown error')}</p>}

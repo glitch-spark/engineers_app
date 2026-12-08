@@ -26,7 +26,7 @@ vi.mock('../components/jobScraper/DayReview', async () => {
 });
 const auth = vi.hoisted(() => ({ role: 'staff' }));
 vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
-vi.mock('../components/jobScraper/ScraperControls', () => ({ default: () => <p>scraper controls</p> }));
+vi.mock('../components/jobScraper/ScraperControls', () => ({ default: ({ layout }: { layout?: string }) => <p>scraper controls {layout}</p> }));
 vi.mock('../components/jobs/StepTable', () => ({ default: ({ step }: { step: string }) => <p>table {step}</p> }));
 vi.mock('../components/jobs/SettingsDrawer', () => ({ default: ({ open }: { open: boolean }) => (open ? <p>drawer open</p> : null) }));
 
@@ -59,8 +59,7 @@ describe('JobsDay', () => {
     auth.role = 'admin';
     renderAt();
     fireEvent.click(await screen.findByRole('button', { name: /Scraper/ }));
-    expect(await screen.findByText('scraper controls')).toBeTruthy();
-    expect(screen.getByRole('link', { name: /All jobs/ }).getAttribute('href')).toBe('/job-scraper'); // All jobs / Sites stay
+    expect(await screen.findByText('scraper controls panel')).toBeTruthy(); // the panel layout carries the All jobs & Sites link
     cleanup();
     auth.role = 'staff';
     renderAt();

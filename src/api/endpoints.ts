@@ -4027,6 +4027,8 @@ export type ScrapeRunRow = ScrapeRun & {
   totals: { found: number; new: number; duplicate: number; possibleDuplicate: number; invalid: number; le1k: number };
   durationSeconds: number | null;
 };
+/** A site's latest finished result (runs from the last 30 days). */
+export type ScraperSiteRun = { status: 'done' | 'failed'; error: string | null; finishedAt: string | null };
 export type ScraperStatus = {
   online: boolean;
   lastSeenAt: string | null;
@@ -4035,6 +4037,7 @@ export type ScraperStatus = {
   sizeFillRunning: boolean;
   sizeFillStartedAt: string | null;
   sites?: string[]; // sites the scraper can run (its full-run list); empty until it checks in
+  siteRuns?: Record<string, ScraperSiteRun>; // keyed by the scraper's site id; absent on older backends
   activeRun: ScrapeRunRow | null;
   schedule: ScrapeSchedule;
   nextScheduledAt: string | null;
