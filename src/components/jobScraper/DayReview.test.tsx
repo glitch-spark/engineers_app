@@ -5,7 +5,6 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import DayReview from './DayReview';
 
-// The Jobs page variant (`variant="jobs"`); the scraper variant is covered by DayPage.test.tsx.
 const api = vi.hoisted(() => ({ getScrapeDay: vi.fn(), listDayJobs: vi.fn(), reviewDayJobs: vi.fn(), getScraperSummary: vi.fn(), getScraperSettings: vi.fn(), getDayGroups: vi.fn(), getScrapedJob: vi.fn() }));
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: 'staff' } }) }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
@@ -38,7 +37,7 @@ const onApproved = vi.fn();
 const renderAt = (url = '/jobs/days/2026-12-02') => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
     <MemoryRouter initialEntries={[url]}>
-      <Routes><Route path="/jobs/days/:day" element={<DayReview day="2026-12-02" variant="jobs" onApproved={onApproved} />} /></Routes>
+      <Routes><Route path="/jobs/days/:day" element={<DayReview day="2026-12-02" onApproved={onApproved} />} /></Routes>
     </MemoryRouter>
   </SWRConfig>,
 );
@@ -61,7 +60,7 @@ const menu = (name: string | RegExp) => {
   return screen.getByRole('dialog', { name: typeof name === 'string' ? name.split(':')[0] : undefined });
 };
 
-describe('DayReview (jobs variant) table', () => {
+describe('DayReview table', () => {
   it('has Job / Fit / Posted / Decision columns and none of the old ones', async () => {
     renderAt();
     await screen.findByRole('button', { name: 'Senior Backend Engineer' });
@@ -123,7 +122,7 @@ describe('DayReview (jobs variant) table', () => {
   });
 });
 
-describe('DayReview (jobs variant) grouping', () => {
+describe('DayReview grouping', () => {
   it('a light header row in the same table with Skip all of the undecided', async () => {
     renderAt();
     const header = await screen.findByRole('button', { name: /Acme · 6 jobs/ });
@@ -163,7 +162,7 @@ function stateful() {
   });
 }
 
-describe('DayReview (jobs variant) decided rows stay in place', () => {
+describe('DayReview decided rows stay in place', () => {
   it('an approved row stays on To review with Undo; Undo brings the buttons back', async () => {
     stateful();
     renderAt();
@@ -204,7 +203,7 @@ describe('DayReview (jobs variant) decided rows stay in place', () => {
   });
 });
 
-describe('DayReview (jobs variant) filters', () => {
+describe('DayReview filters', () => {
 
   it('one row: search, then Role / Location / Work mode / Posted / Size / More buttons showing their values', async () => {
     renderAt('/jobs/days/2026-12-02?band=le1k&location=us,worldwide&posted=24h');
@@ -303,7 +302,7 @@ describe('DayReview (jobs variant) filters', () => {
   });
 });
 
-describe('DayReview (jobs variant) panel', () => {
+describe('DayReview panel', () => {
   it('empty state, then the job: description first, Approve / Skip / Next', async () => {
     renderAt();
     await screen.findByRole('button', { name: 'Senior Backend Engineer' });
@@ -319,7 +318,7 @@ describe('DayReview (jobs variant) panel', () => {
   });
 });
 
-describe('DayReview (jobs variant) unsaved edits', () => {
+describe('DayReview unsaved edits', () => {
   it('clicking another row asks "Discard changes?" before the panel switches', async () => {
     renderAt();
     fireEvent.click(await screen.findByRole('button', { name: 'Senior Backend Engineer' }));
@@ -336,7 +335,7 @@ describe('DayReview (jobs variant) unsaved edits', () => {
   });
 });
 
-describe('DayReview (jobs variant) unsaved edits and search', () => {
+describe('DayReview unsaved edits and search', () => {
   it('Cancel on the discard prompt puts the search box back to the URL value; unsaved edits warn on unload', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -356,7 +355,7 @@ describe('DayReview (jobs variant) unsaved edits and search', () => {
   });
 });
 
-describe('DayReview (jobs variant) filter popovers', () => {
+describe('DayReview filter popovers', () => {
   it('Posted closes on a preset pick but stays open for Custom; buttons say they open a popup', async () => {
     renderAt();
     await screen.findByRole('button', { name: 'Senior Backend Engineer' });
@@ -392,7 +391,7 @@ describe('DayReview (jobs variant) filter popovers', () => {
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
         <MemoryRouter initialEntries={['/jobs/days/2026-12-02?location=mars,us']}>
-          <Routes><Route path="/jobs/days/:day" element={<><DayReview day="2026-12-02" variant="jobs" /><Probe /></>} /></Routes>
+          <Routes><Route path="/jobs/days/:day" element={<><DayReview day="2026-12-02" /><Probe /></>} /></Routes>
         </MemoryRouter>
       </SWRConfig>,
     );
@@ -405,7 +404,7 @@ describe('DayReview (jobs variant) filter popovers', () => {
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
         <MemoryRouter initialEntries={['/jobs/days/2026-12-02']}>
-          <Routes><Route path="/jobs/days/:day" element={<DayReview day="2026-12-02" variant="jobs" actions={<button type="button">More actions</button>} />} /></Routes>
+          <Routes><Route path="/jobs/days/:day" element={<DayReview day="2026-12-02" actions={<button type="button">More actions</button>} />} /></Routes>
         </MemoryRouter>
       </SWRConfig>,
     );

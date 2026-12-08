@@ -19,9 +19,9 @@ const at = (path: string) => render(
 );
 
 describe('RoleGuard', () => {
-  it('staff can open /job-scraper', () => {
+  it('staff can open /jobs', () => {
     auth.role = 'staff';
-    at('/job-scraper');
+    at('/jobs');
     expect(screen.getByText('page')).toBeTruthy();
   });
   it('staff is still sent away from /users', () => {

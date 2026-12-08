@@ -2,28 +2,51 @@ import { useState } from 'react';
 import useSWR from 'swr';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { listJobDays } from '../api/endpoints';
+import { useAuth } from '../auth/useAuth';
 import AddJobDialog from '../components/jobs/AddJobDialog';
+import AllJobs from '../components/jobScraper/AllJobs';
+import ScraperControls from '../components/jobScraper/ScraperControls';
 import LoadingSpinner from '../components/LoadingSpinner';
 import PageHeader from '../components/PageHeader';
+import SidePanel from '../components/SidePanel';
+import Tabs from '../components/Tabs';
 import { dayLabel } from '../lib/jobsDay';
 
 const HEADERS = ['Day', 'Scraped', 'To review', 'Needs tailoring', 'Resumes ready', 'Applied', 'Skipped', ''];
 const n = (x: number) => x.toLocaleString('en-US');
+const TABS = [{ key: 'days', label: 'Days' }, { key: 'all', label: 'All jobs' }];
 
-/** `/jobs`: one row per scraped day; steps 2-4 are this user's profiles, step 1 and Skipped are the whole team's. */
+/** `/jobs`: Days (default) or All jobs (`?tab=all`, every stored job; the old Job scraper page redirects here). */
 export default function Jobs() {
-  const { data, error, isLoading } = useSWR(['jobs-days'], () => listJobDays(30));
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [adding, setAdding] = useState(params.get('add') === '1'); // the old /resume (Tailor resume) lands here
+  const [scraper, setScraper] = useState(false);
+  const admin = useAuth().user?.role === 'admin';
   const navigate = useNavigate();
+  const tab = params.get('tab') === 'all' ? 'all' : 'days';
   return (
     <div className="space-y-4">
       <PageHeader title="Jobs" action={<>
         <Link to="/resume/generated" className="btn btn-outline">Resume history</Link>
         <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>+ Add job</button>
+        {admin && <button type="button" className="btn btn-outline" onClick={() => setScraper(true)}>Scraper ⚙</button>}
       </>} />
+      {admin && <SidePanel open={scraper} wide title="Scraper" onClose={() => setScraper(false)}>{scraper && <ScraperControls sites={[]} onBrowse={() => setScraper(false)} />}</SidePanel>}
       {adding && // `today` is resolved by the server in the scraper's timezone; the response names the day to open.
       <AddJobDialog open day="today" onClose={() => setAdding(false)} onAdded={(d) => navigate(`/jobs/days/${d}`)} />}
+      {/* Switching tabs drops the other tab's URL filters. */}
+      <Tabs tabs={TABS} value={tab} onChange={(t) => setParams(t === 'all' ? { tab: 'all' } : {})} ariaLabel="Jobs views" navGap="mb-4">
+        {tab === 'all' ? <AllJobs /> : <DaysTable />}
+      </Tabs>
+    </div>
+  );
+}
+
+/** One row per scraped day; steps 2-4 are this user's profiles, step 1 and Skipped are the whole team's. */
+function DaysTable() {
+  const { data, error, isLoading } = useSWR(['jobs-days'], () => listJobDays(30));
+  return (
+    <>
       {error && !data ? (
         <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load days: {error instanceof Error ? error.message : String(error)}</p>
       ) : isLoading && !data ? (
@@ -58,6 +81,6 @@ export default function Jobs() {
           </table>
         </div>
       )}
-    </div>
+    </>
   );
 }

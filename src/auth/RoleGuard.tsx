@@ -21,7 +21,6 @@ const STAFF_ALLOWED = [
   '/bidders',
   '/bids',
   '/preferences',
-  '/job-scraper',
   '/jobs',
 ];
 

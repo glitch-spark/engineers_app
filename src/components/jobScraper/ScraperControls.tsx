@@ -7,12 +7,12 @@ import LoadingSpinner from '../LoadingSpinner';
 import ScheduleCard from './ScheduleCard';
 import ScraperCard, { OnlineStatus } from './ScraperCard';
 
-/** Run now, schedule and scraper status: cards above the Job scraper tabs, or (`panel`) the Jobs page side panel. */
-export default function ScraperControls({ sites, layout = 'cards' }: { sites: string[]; layout?: 'cards' | 'panel' }) {
+/** Run now, schedule and scraper status: the Jobs page Scraper side panel. `onBrowse`: the All jobs link was followed. */
+export default function ScraperControls({ sites, onBrowse }: { sites: string[]; onBrowse?: () => void }) {
   const { data, error, mutate } = useSWR('job-scraper-status', api.getScraperStatus, {
     refreshInterval: (d) => (d?.activeRun ? 5000 : 30000),
   });
-  const { data: summary } = useSWR(layout === 'panel' ? ['job-scraper-summary', 30] as const : null, () => api.getScraperSummary(30));
+  const { data: summary } = useSWR(['job-scraper-summary', 30] as const, () => api.getScraperSummary(30));
   const isAdmin = useAuth().user?.role === 'admin';
   const { data: settings, mutate: refreshSettings } = useSWR('job-scraper-settings', api.getScraperSettings);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -28,30 +28,14 @@ export default function ScraperControls({ sites, layout = 'cards' }: { sites: st
     <SheetSettingsModal sheet={settings.sheet} serviceAccount={settings.serviceAccount} onClose={() => setSheetOpen(false)}
       onSaved={() => { setSheetOpen(false); void refreshSettings(); }} />
   );
-  if (layout === 'panel') {
-    const links = isAdmin && <button type="button" className="link" disabled={!settings} onClick={() => setSheetOpen(true)}>Sheet settings</button>;
-    return (
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          <OnlineStatus status={data} short /> · <ScheduleCard inline status={data} sites={runnable} onSaved={() => void mutate()} />
-          <span className="text-xs text-muted">· Size fill: {data.sizeFillRunning ? 'running' : 'idle'}</span>
-        </div>
-        <ScraperCard status={data} sites={runnable} onChanged={() => void mutate()} panel={{ counts: summary?.sites ?? [], links }} />
-        {sheetModal}
-      </div>
-    );
-  }
+  const links = isAdmin && <button type="button" className="link" disabled={!settings} onClick={() => setSheetOpen(true)}>Sheet settings</button>;
   return (
-    <div className="mb-6 space-y-4">
-      <div className="grid gap-4 md:grid-cols-2">
-        <ScraperCard status={data} sites={runnable} onChanged={() => void mutate()} />
-        <ScheduleCard status={data} sites={runnable} onSaved={() => void mutate()} />
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+        <OnlineStatus status={data} /> · <ScheduleCard status={data} sites={runnable} onSaved={() => void mutate()} />
+        <span className="text-xs text-muted">· Size fill: {data.sizeFillRunning ? 'running' : 'idle'}</span>
       </div>
-      {isAdmin && (
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn" disabled={!settings} onClick={() => setSheetOpen(true)}>Sheet settings</button>
-        </div>
-      )}
+      <ScraperCard status={data} sites={runnable} onChanged={() => void mutate()} counts={summary?.sites ?? []} links={links} onBrowse={onBrowse} />
       {sheetModal}
     </div>
   );

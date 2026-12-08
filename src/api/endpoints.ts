@@ -3979,7 +3979,7 @@ export type ScraperSummary = {
 };
 
 export function listScrapedJobs(params: ScrapedJobsParams) {
-  return apiFetch<{ jobs: ScrapedJob[]; pagination: Pagination; detailsPending: number }>(`/job-scraper/jobs${qs(params)}`);
+  return apiFetch<{ jobs: DayJob[]; pagination: Pagination; detailsPending: number }>(`/job-scraper/jobs${qs(params)}`);
 }
 
 export function getScraperSummary(days: number) {
@@ -4142,11 +4142,8 @@ export const undoScrapedJobEdit = (id: string, field: JobEditField) =>
 export const setDayCompany = (day: string, body: { from: string; site: string; company: string }) =>
   postJSON<{ updated: number }>(`/job-scraper/days/${encodeURIComponent(day)}/company`, body);
 export interface DayGroup { companyKey: string; company: string; count: number; titles: number; toReview: number }
-export interface DaySite { site: string; new: number; shown: number; approved: number; skipped: number }
 export const getDayGroups = (day: string, params: DayJobsParams) =>
   apiFetch<{ groups: DayGroup[] }>(`/job-scraper/days/${encodeURIComponent(day)}/groups${qs(params)}`);
-export const getDaySites = (day: string) =>
-  apiFetch<{ sites: DaySite[] }>(`/job-scraper/days/${encodeURIComponent(day)}/sites`);
 
 // ---------- evaluations ----------
 

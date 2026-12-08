@@ -14,11 +14,11 @@ vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api
 vi.mock('../components/jobScraper/DayReview', async () => {
   const { useSWRConfig } = await import('swr');
   return {
-    default: ({ day, onApproved, exporting, onExportClose, variant, actions }: { day: string; onApproved?: () => void; exporting?: boolean; onExportClose?: () => void; variant?: string; actions?: ReactNode }) => {
+    default: ({ day, onApproved, exporting, onExportClose, actions }: { day: string; onApproved?: () => void; exporting?: boolean; onExportClose?: () => void; actions?: ReactNode }) => {
       const { mutate } = useSWRConfig();
       return <>
         <div data-testid="filter-row">{actions}</div>
-        <button type="button" data-variant={variant} onClick={() => { void mutate(['job-scraper-day', day]); onApproved?.(); }}>review body {day}</button>
+        <button type="button" onClick={() => { void mutate(['job-scraper-day', day]); onApproved?.(); }}>review body {day}</button>
         {exporting && <button type="button" onClick={onExportClose}>close export</button>}
       </>;
     },
@@ -26,7 +26,7 @@ vi.mock('../components/jobScraper/DayReview', async () => {
 });
 const auth = vi.hoisted(() => ({ role: 'staff' }));
 vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
-vi.mock('../components/jobScraper/ScraperControls', () => ({ default: ({ layout }: { layout?: string }) => <p>scraper controls {layout}</p> }));
+vi.mock('../components/jobScraper/ScraperControls', () => ({ default: () => <p>scraper controls</p> }));
 vi.mock('../components/jobs/StepTable', () => ({ default: ({ step }: { step: string }) => <p>table {step}</p> }));
 vi.mock('../components/jobs/SettingsDrawer', () => ({ default: ({ open }: { open: boolean }) => (open ? <p>drawer open</p> : null) }));
 
@@ -59,17 +59,12 @@ describe('JobsDay', () => {
     auth.role = 'admin';
     renderAt();
     fireEvent.click(await screen.findByRole('button', { name: /Scraper/ }));
-    expect(await screen.findByText('scraper controls panel')).toBeTruthy(); // the panel layout carries the All jobs & Sites link
+    expect(await screen.findByText('scraper controls')).toBeTruthy();
     cleanup();
     auth.role = 'staff';
     renderAt();
     await screen.findByRole('tab', { name: /^Needs tailoring/ });
     expect(screen.queryByRole('button', { name: /Scraper/ })).toBeNull();
-  });
-
-  it('Review uses the Jobs layout of the day review', async () => {
-    renderAt();
-    expect((await screen.findByText('review body 2026-12-07')).getAttribute('data-variant')).toBe('jobs');
   });
 
   it('links to Resume history', async () => {

@@ -45,6 +45,16 @@ describe('phase 2 redirects', () => {
     expect(await at('/resume')).toBe('/jobs?add=1');
   });
 
+  it('/job-scraper (old Job scraper page) -> /jobs?tab=all keeping its filters; ?tab=sites -> /jobs', async () => {
+    expect(await at('/job-scraper')).toBe('/jobs?tab=all');
+    cleanup();
+    expect(await at('/job-scraper?tab=days')).toBe('/jobs?tab=all');
+    cleanup();
+    expect(await at('/job-scraper?tab=all&site=dice&run=r1')).toBe('/jobs?tab=all&site=dice&run=r1');
+    cleanup();
+    expect(await at('/job-scraper?tab=sites&days=14')).toBe('/jobs');
+  });
+
   it('/job-scraper/days/:day -> /jobs/days/:day', async () => {
     expect(await at('/job-scraper/days/2026-12-04')).toBe('/jobs/days/2026-12-04');
   });

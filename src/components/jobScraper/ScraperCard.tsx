@@ -6,12 +6,11 @@ import { notify } from '../../lib/notify';
 import { parseUtc, teamDay } from '../../lib/jobScraperFilters';
 import { groupSites } from '../../lib/scraperSiteGroups';
 import ConfirmDialog from '../ConfirmDialog';
-import MultiSelect from '../MultiSelect';
 import RunDetail from './RunDetail';
 import SiteGroups from './SiteGroups';
 
 /** Green/grey dot with "Online · last check-in" or "Offline since". */
-export function OnlineStatus({ status, short }: { status: api.ScraperStatus; short?: boolean }) {
+export function OnlineStatus({ status }: { status: api.ScraperStatus }) {
   const seen = status.lastSeenAt ? parseUtc(status.lastSeenAt) : null;
   const ago = seen ? Math.max(0, Math.round((Date.now() - seen.getTime()) / 1000)) : null;
   return (
@@ -19,16 +18,16 @@ export function OnlineStatus({ status, short }: { status: api.ScraperStatus; sho
       <span className={`inline-block h-2.5 w-2.5 rounded-full ${status.online ? 'bg-green-500' : 'bg-gray-400'}`} aria-hidden="true" />
       {status.online
         ? <span>Online · last check-in {ago} s ago</span>
-        : <span>Offline{seen ? ` since ${(short ? seen.toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : seen.toLocaleString())}` : ''}</span>}
+        : <span>Offline{seen ? ` since ${seen.toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}</span>}
     </span>
   );
 }
 
-/** `panel`: the Jobs page side panel; sites are ticked in groups (with 30-day `counts`), `links` sit beside the site filter
- *  and ticked sites run from a sticky bar. */
-export default function ScraperCard({ status, sites, onChanged, panel }: {
+/** The Scraper side panel's run controls: sites are ticked in groups (with 30-day `counts`), `links` sit beside the site
+ *  filter and ticked sites run from a sticky bar. `onBrowse`: the All jobs link was followed. */
+export default function ScraperCard({ status, sites, onChanged, counts, links, onBrowse }: {
   status: api.ScraperStatus; sites: string[]; onChanged: () => void;
-  panel?: { counts: api.ScraperSiteSummary[]; links: ReactNode };
+  counts: api.ScraperSiteSummary[]; links: ReactNode; onBrowse?: () => void;
 }) {
   const [ticked, setPicked] = useState<string[]>([]);
   const picked = ticked.filter((id) => sites.includes(id)); // a refreshed site list drops ids the scraper no longer runs
@@ -77,30 +76,13 @@ export default function ScraperCard({ status, sites, onChanged, panel }: {
   const askAll = () => { void mutate(); setConfirmAll(true); };
 
   return (
-    <section className={panel ? 'space-y-3' : 'card p-4 space-y-3'} aria-label="Scraper">
-      {panel ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="btn btn-primary" disabled={disabled} onClick={askAll}>Run all sites</button>
-          <input type="search" className="input ml-auto w-48 text-sm" placeholder="🔍 Filter sites…" aria-label="Filter sites"
-            value={filter} onChange={(e) => setFilter(e.target.value)} />
-          <div className="text-xs">{panel.links}</div>
-        </div>
-      ) : (<>
-        <div className="text-sm"><OnlineStatus status={status} /></div>
-        <div className="text-sm text-muted">Size fill: {status.sizeFillRunning ? 'running' : 'idle'}</div>
-        <div className="flex flex-wrap items-end gap-2">
-          <button type="button" className="btn btn-primary" disabled={disabled} onClick={askAll}>Run now: all sites</button>
-        </div>
-        <div className="flex flex-wrap items-start gap-2">
-          <div className="min-w-[16rem] flex-1">
-            <MultiSelect ariaLabel="Sites to run" placeholder="Pick sites…" value={picked} onChange={setPicked}
-              options={sites.map((s) => ({ value: s, label: s }))} disabled={disabled || !sites.length} />
-          </div>
-          <button type="button" className="btn" disabled={disabled || !picked.length} onClick={() => run(picked)}>
-            {picked.length > 1 ? `Run ${picked.length} sites` : 'Run selected site'}
-          </button>
-        </div>
-      </>)}
+    <section className="space-y-3" aria-label="Scraper">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="btn btn-primary" disabled={disabled} onClick={askAll}>Run all sites</button>
+        <input type="search" className="input ml-auto w-48 text-sm" placeholder="🔍 Filter sites…" aria-label="Filter sites"
+          value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <div className="text-xs">{links}</div>
+      </div>
       {reason && <p className="text-xs text-muted">{reason}</p>}
       {status.activeRun && (
         <div className="flex flex-wrap gap-2">
@@ -108,24 +90,20 @@ export default function ScraperCard({ status, sites, onChanged, panel }: {
           <button type="button" className="btn" disabled={busy || status.activeRun.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>
         </div>
       )}
-      {panel && (
-        <div className="border-t border-black/10 pt-3 dark:border-white/10">
-          <SiteGroups groups={groupSites(sites, panel.counts, status.siteRuns ?? {})} picked={picked} onPicked={setPicked} disabled={disabled} filter={filter} />
-        </div>
-      )}
-      {panel && (
-        <div className={`-mx-4 -mb-4 flex flex-wrap items-center gap-2 border-t border-black/10 px-4 py-3 text-sm dark:border-white/10 ${
-          picked.length ? 'sticky -bottom-4 bg-white dark:bg-zinc-950' : ''}`}>
-          <Link to="/job-scraper?tab=all" className="link">Browse all scraped jobs <span aria-hidden="true">↗</span></Link>
-          {picked.length > 0 && <>
-            <button type="button" className="link ml-auto" onClick={() => setPicked([])}>Clear</button>
-            <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => run(picked)}>
-              <span aria-hidden="true">▶ </span>Run {picked.length} selected
-            </button>
-          </>}
-        </div>
-      )}
-      {view && status.activeRun && <RunDetail runId={status.activeRun.id} onClose={() => setView(false)} onChanged={onChanged} />}
+      <div className="border-t border-black/10 pt-3 dark:border-white/10">
+        <SiteGroups groups={groupSites(sites, counts, status.siteRuns ?? {})} picked={picked} onPicked={setPicked} disabled={disabled} filter={filter} />
+      </div>
+      <div className={`-mx-4 -mb-4 flex flex-wrap items-center gap-2 border-t border-black/10 px-4 py-3 text-sm dark:border-white/10 ${
+        picked.length ? 'sticky -bottom-4 bg-white dark:bg-zinc-950' : ''}`}>
+        <Link to="/jobs?tab=all" className="link" onClick={onBrowse}>Browse all scraped jobs <span aria-hidden="true">↗</span></Link>
+        {picked.length > 0 && <>
+          <button type="button" className="link ml-auto" onClick={() => setPicked([])}>Clear</button>
+          <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => run(picked)}>
+            <span aria-hidden="true">▶ </span>Run {picked.length} selected
+          </button>
+        </>}
+      </div>
+      {view && status.activeRun && <RunDetail runId={status.activeRun.id} onClose={() => setView(false)} onChanged={onChanged} onViewJobs={() => { setView(false); onBrowse?.(); }} />}
       <ConfirmDialog
         open={confirmAll}
         title={done ? 'Re-run all sites?' : 'Run all sites?'}

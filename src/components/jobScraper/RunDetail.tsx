@@ -9,7 +9,8 @@ import LoadingSpinner from '../LoadingSpinner';
 import SidePanel from '../SidePanel';
 import { StatusBadge, fmtDays, isActive, triggerLabel } from './runStatus';
 
-export default function RunDetail({ runId, onClose, onChanged }: { runId: string; onClose: () => void; onChanged: () => void }) {
+/** `onViewJobs`: View jobs (the run's jobs on Jobs › All jobs) was followed. */
+export default function RunDetail({ runId, onClose, onChanged, onViewJobs }: { runId: string; onClose: () => void; onChanged: () => void; onViewJobs?: () => void }) {
   const { data: run, error, mutate } = useSWR(['job-scraper-run', runId] as const, () => api.getScrapeRun(runId), {
     refreshInterval: (d) => (d && isActive(d) ? 5000 : 0),
   });
@@ -41,7 +42,7 @@ export default function RunDetail({ runId, onClose, onChanged }: { runId: string
       onClose={onClose}
       footer={run && (
         <div className="flex items-center justify-between gap-2">
-          <Link className="btn" to={`/job-scraper?tab=all&run=${encodeURIComponent(run.id)}`}>View jobs</Link>
+          <Link className="btn" to={`/jobs?tab=all&run=${encodeURIComponent(run.id)}`} onClick={onViewJobs}>View jobs</Link>
           {active && <button type="button" className="btn" disabled={run.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>}
         </div>
       )}

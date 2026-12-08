@@ -22,7 +22,8 @@ export function keepShown<T>(shown: T[], next: T[], key: (t: T) => string, stays
   return [...out, ...next.filter((t) => !have.has(key(t)))];
 }
 
-const notes = (j: DayJob) => [
+/** The grey line under a job: applied, duplicate, closed, details state, who added or reviewed it. */
+export const jobNotes = (j: DayJob) => [
   j.applied && 'Applied', j.possibleDuplicate && 'Possible duplicate', j.details === 'closed' && 'Closed',
   j.details === 'failed' && 'Details failed', (j.details === 'pending' || j.details === 'fetching') && 'Fetching details',
   j.manual && j.addedBy && `Added by ${j.addedBy}`,
@@ -43,7 +44,7 @@ export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy,
     const label = j.title || j.url;
     const status = decided[j.id] ?? j.review ?? 'new';
     const warning = jobWarning(j);
-    const note = notes(j);
+    const note = jobNotes(j);
     return (
       <tr key={j.id} className={`cursor-pointer align-top ${j.id === selectedId ? 'bg-sky-50 dark:bg-sky-950/40' : ''} ${status === 'skipped' ? 'opacity-60' : ''}`}
         onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button,input,select,textarea,label')) onOpen(j.id); }}>

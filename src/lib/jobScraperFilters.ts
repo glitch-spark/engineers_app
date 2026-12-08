@@ -158,7 +158,7 @@ export function daysLabel(days: number[] = ALL_DAYS): string {
   return parts.join(', ');
 }
 
-// ---------- Day page (`/job-scraper/days/:day`) ----------
+// ---------- Jobs day review (`/jobs/days/:day`) ----------
 
 export type DayKey = JobScraperKey | 'review' | 'posted' | 'workMode' | 'location' | 'seniority' | 'clearance' | 'citizens' | 'group';
 export type DayUrlValues = Record<DayKey, string>;

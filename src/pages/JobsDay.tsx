@@ -65,14 +65,14 @@ export default function JobsDay() {
         {admin && <button type="button" className="btn btn-outline" onClick={() => setScraper(true)}>Scraper ⚙</button>}
         <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>+ Add job</button>
       </>} />
-      {admin && <SidePanel open={scraper} wide title="Scraper" onClose={() => setScraper(false)}>{scraper && <ScraperControls sites={[]} layout="panel" />}</SidePanel>}
+      {admin && <SidePanel open={scraper} wide title="Scraper" onClose={() => setScraper(false)}>{scraper && <ScraperControls sites={[]} />}</SidePanel>}
       {adding && <AddJobDialog open day={day} onClose={() => setAdding(false)} onAdded={() => void approved()} />}
       {syncError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't sync this day: {messageOf(syncError, 'unknown error')}</p>}
       {(infoError || rowsError) && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load this day: {messageOf(infoError ?? rowsError, 'unknown error')}</p>}
       {step === null ? <LoadingSpinner className="p-6" text="Loading..." /> : (
       <StepTabs value={step} counts={counts} onChange={(s) => setParams((p) => { const next = new URLSearchParams(p); next.set('step', s); return next; }, { replace: true })}>
         {step === 'review' ? (
-          <DayReview day={day} variant="jobs" onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)}
+          <DayReview day={day} onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)}
             actions={<ActionMenu label="More actions" className="btn text-sm" items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} />} />
         ) : (
           <div className="space-y-4">

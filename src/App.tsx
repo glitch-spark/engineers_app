@@ -23,7 +23,6 @@ import ResumePromptEval from './pages/ResumePromptEval';
 import Bidders from './pages/Bidders';
 import AccountEdit from './pages/AccountEdit';
 import Preferences from './pages/Preferences';
-import JobScraper from './pages/JobScraper';
 import Jobs from './pages/Jobs';
 import JobsDay from './pages/JobsDay';
 
@@ -62,6 +61,16 @@ function BidReviewRedirect() {
 function LegacyInterviewRedirect() {
   const { id } = useParams<{ id: string }>();
   return <Navigate to={`/interview/${id}`} replace />;
+}
+
+/** The old Job scraper page: its All jobs tab (same filter params) lives on Jobs; the Sites report is in the Scraper panel. */
+function JobScraperRedirect() {
+  const [params] = useSearchParams();
+  if (params.get('tab') === 'sites') return <Navigate to="/jobs" replace />;
+  const next = new URLSearchParams(params);
+  next.delete('days');
+  next.set('tab', 'all');
+  return <Navigate to={`/jobs?${next}`} replace />;
 }
 
 function JobScraperDayRedirect() {
@@ -127,7 +136,7 @@ export default function App() {
       <Route path="/bids/review" element={<BidReviewRedirect />} />
       <Route path="/interview-prep" element={<Navigate to="/dashboard" replace />} />
       <Route path="/preferences" element={<Protected><Preferences /></Protected>} />
-      <Route path="/job-scraper" element={<Protected><JobScraper /></Protected>} />
+      <Route path="/job-scraper" element={<JobScraperRedirect />} />
       <Route path="/job-scraper/days/:day" element={<JobScraperDayRedirect />} />
       <Route path="/jobs" element={<Protected><Jobs /></Protected>} />
       <Route path="/jobs/days/:day" element={<Protected><JobsDay /></Protected>} />
