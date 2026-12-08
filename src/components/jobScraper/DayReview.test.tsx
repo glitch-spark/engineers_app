@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import DayReview from './DayReview';
 
@@ -58,7 +58,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 const menu = (name: string | RegExp) => {
   fireEvent.click(screen.getByRole('button', { name }));
-  return screen.getByRole('group', { name: typeof name === 'string' ? name.split(':')[0] : undefined });
+  return screen.getByRole('dialog', { name: typeof name === 'string' ? name.split(':')[0] : undefined });
 };
 
 describe('DayReview (jobs variant) table', () => {
@@ -187,7 +187,7 @@ describe('DayReview (jobs variant) decided rows stay in place', () => {
     expect(screen.getAllByText('✓ Approved')).toHaveLength(2);
     fireEvent.click(within(menu('Show: To review')).getByRole('radio', { name: /^Approved/ }));
     await waitFor(() => expect(lastParams().review).toBe('approved'));
-    fireEvent.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('radio', { name: /^To review/ }));
+    fireEvent.click(within(menu('Show: Approved')).getByRole('radio', { name: /^To review/ }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Senior Backend Engineer' })).toBeNull());
   });
 
@@ -211,7 +211,7 @@ describe('DayReview (jobs variant) filters', () => {
     await screen.findByRole('button', { name: 'Senior Backend Engineer' });
     expect(screen.getByLabelText('Search').closest('div')!.parentElement!.querySelector('label.sr-only')).toBeTruthy();
     expect(screen.getByLabelText('Search').getAttribute('placeholder')).toBe('Title or company…');
-    for (const name of ['Show: To review', 'Role: Any', 'Location: US +1', 'Work mode: Any', 'Posted: 24 h', 'Size: ≤1k', 'More']) {
+    for (const name of ['Show: To review', 'Role: All SWE', 'Location: US +1', 'Work mode: Any', 'Posted: 24 h', 'Size: ≤1k', 'More']) {
       expect(screen.getByRole('button', { name }).getAttribute('aria-expanded')).toBe('false');
     }
     expect(screen.getByRole('checkbox', { name: 'Group by company' })).toBeTruthy();
@@ -233,13 +233,13 @@ describe('DayReview (jobs variant) filters', () => {
     fireEvent.click(within(g).getByRole('button', { name: 'Clear' }));
     await waitFor(() => expect(lastParams().location).toBeUndefined());
     fireEvent.keyDown(g, { key: 'Escape' });
-    expect(screen.queryByRole('group', { name: 'Location' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Location' })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Location: Any' }));
     g = menu('Size: Any');
     fireEvent.click(within(g).getByRole('checkbox', { name: '5k+' }));
     await waitFor(() => expect(lastParams().size).toBe('gt5k'));
     fireEvent.mouseDown(document.body);
-    expect(screen.queryByRole('group', { name: 'Size' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Size' })).toBeNull();
   });
 
   it('Posted is a radio list; Role and Work mode are checkbox lists', async () => {
@@ -248,7 +248,7 @@ describe('DayReview (jobs variant) filters', () => {
     fireEvent.click(within(menu('Posted: Any')).getByRole('radio', { name: '7 d' }));
     await waitFor(() => expect(lastParams().posted).toBe('7d'));
     expect(screen.getByRole('button', { name: 'Posted: 7 d' })).toBeTruthy();
-    fireEvent.click(within(menu('Role: Any')).getByRole('checkbox', { name: 'Backend' }));
+    fireEvent.click(within(menu('Role: All SWE')).getByRole('checkbox', { name: 'Backend' }));
     await waitFor(() => expect(lastParams().role).toBe('backend'));
     fireEvent.click(within(menu('Work mode: Any')).getByRole('checkbox', { name: 'Remote' }));
     await waitFor(() => expect(lastParams().workMode).toBe('remote'));
@@ -290,7 +290,8 @@ describe('DayReview (jobs variant) filters', () => {
     expect(within(g).getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual(['To review 60', 'Approved 412', 'Skipped 866', 'All 1,338']);
     fireEvent.click(within(g).getByRole('radio', { name: 'Skipped 866' }));
     await waitFor(() => expect(lastParams().review).toBe('skipped'));
-    expect(screen.getByRole('button', { name: 'Show: Skipped' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Show' })).toBeNull();  // a single pick closes the list
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show: Skipped' }));
   });
 
   it('honours ?review= in the URL, and Show alone does not make Clear all appear', async () => {
@@ -315,5 +316,65 @@ describe('DayReview (jobs variant) panel', () => {
     expect(within(panel).getByRole('link', { name: 'Open posting ↗' }).getAttribute('href')).toBe('https://x/j1');
     fireEvent.click(within(panel).getByRole('button', { name: 'Next ›' }));
     expect(await screen.findByRole('heading', { name: 'Platform Engineer', level: 2 })).toBeTruthy();
+  });
+});
+
+describe('DayReview (jobs variant) filter popovers', () => {
+  it('Posted closes on a preset pick but stays open for Custom; buttons say they open a popup', async () => {
+    renderAt();
+    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    expect(screen.getByRole('button', { name: 'Posted: Any' }).getAttribute('aria-haspopup')).toBe('dialog');
+    fireEvent.click(within(menu('Posted: Any')).getByRole('radio', { name: '7 d' }));
+    await waitFor(() => expect(lastParams().posted).toBe('7d'));
+    expect(screen.queryByRole('dialog', { name: 'Posted' })).toBeNull();
+    fireEvent.click(within(menu('Posted: 7 d')).getByRole('radio', { name: 'custom' }));
+    expect(await screen.findByLabelText('Posted from')).toBeTruthy();
+  });
+
+  it('a popover closes when focus tabs out of it', async () => {
+    renderAt();
+    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    const g = menu('Location: Any');
+    fireEvent.blur(within(g).getByRole('checkbox', { name: 'US' }), { relatedTarget: screen.getByLabelText('Search') });
+    expect(screen.queryByRole('dialog', { name: 'Location' })).toBeNull();
+  });
+
+  it('a popover that would run off the right edge is aligned to its button end', async () => {
+    renderAt();
+    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ right: window.innerWidth + 50 } as DOMRect);
+    const g = menu('More');
+    rect.mockRestore();
+    expect(g.className).toContain('right-0');
+    expect(g.className).not.toContain('left-0');
+  });
+
+  it('a pick keeps list values it does not know (old links)', async () => {
+    let search = '';
+    const Probe = () => { search = useLocation().search; return null; };
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <MemoryRouter initialEntries={['/jobs/days/2026-12-02?location=mars,us']}>
+          <Routes><Route path="/jobs/days/:day" element={<><DayReview day="2026-12-02" variant="jobs" /><Probe /></>} /></Routes>
+        </MemoryRouter>
+      </SWRConfig>,
+    );
+    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    fireEvent.click(within(menu('Location: US')).getByRole('checkbox', { name: 'Worldwide' }));
+    await waitFor(() => expect(new URLSearchParams(search).get('location')!.split(',').sort()).toEqual(['mars', 'us', 'worldwide']));
+  });
+
+  it('page actions sit in the filter row, before Group by company', async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <MemoryRouter initialEntries={['/jobs/days/2026-12-02']}>
+          <Routes><Route path="/jobs/days/:day" element={<DayReview day="2026-12-02" variant="jobs" actions={<button type="button">More actions</button>} />} /></Routes>
+        </MemoryRouter>
+      </SWRConfig>,
+    );
+    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    const rowEl = screen.getByRole('button', { name: 'Posted: Any' }).parentElement!.parentElement!;
+    const actions = within(rowEl).getByRole('button', { name: 'More actions' });
+    expect(actions.compareDocumentPosition(within(rowEl).getByRole('checkbox', { name: 'Group by company' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

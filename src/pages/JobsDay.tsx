@@ -75,12 +75,8 @@ export default function JobsDay() {
       {step === null ? <LoadingSpinner className="p-6" text="Loading..." /> : (
       <StepTabs value={step} counts={counts} onChange={(s) => setParams((p) => { const next = new URLSearchParams(p); next.set('step', s); return next; }, { replace: true })}>
         {step === 'review' ? (
-          <div className="space-y-2">
-            <div className="flex justify-end">
-              <ActionMenu label="More actions" className="btn text-sm" items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} />
-            </div>
-            <DayReview day={day} variant="jobs" onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)} />
-          </div>
+          <DayReview day={day} variant="jobs" onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)}
+            actions={<ActionMenu label="More actions" className="btn text-sm" items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} />} />
         ) : (
           <div className="space-y-4">
             {settings && (

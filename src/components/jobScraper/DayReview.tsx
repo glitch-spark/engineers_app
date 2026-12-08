@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useAuth } from '../../auth/useAuth';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
@@ -28,8 +28,10 @@ const DONE_LABEL: Record<api.ReviewStatus, string> = { new: 'back to review', ap
  * One person reviews the day's new jobs for the team: tabs, filters, bulk approve/skip, job panel, export.
  * `variant="jobs"` (the Jobs page) lays the same data and actions out as one Job · Fit · Posted · Decision table.
  */
-export default function DayReview({ day, onApproved, exporting = false, onExportClose, variant = 'scraper' }: {
+export default function DayReview({ day, onApproved, exporting = false, onExportClose, variant = 'scraper', actions }: {
   day: string;
+  /** Jobs variant: page actions (the "More actions" menu) at the end of the filter row, before Group by company. */
+  actions?: ReactNode;
   variant?: 'scraper' | 'jobs';
   onApproved?: () => void;
   /** The page's "Export filtered…" button opens the modal; it lives here because it needs the filters. */
@@ -156,7 +158,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
     <div className="space-y-4">
       {variant === 'jobs' ? (
           <div className="space-y-4">
-            <DayFilters compact show={show} trailing={groupToggle} values={values} patch={patch} sites={summary?.sites.map((s) => s.site) ?? []} />
+            <DayFilters compact show={show} trailing={<>{actions}{groupToggle}</>} values={values} patch={patch} sites={summary?.sites.map((s) => s.site) ?? []} />
             {selected.size > 0 && (
               <BulkBar count={selected.size} onClear={() => setSel({ key: dataKey, ids: new Set() })}>
                 <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => review('approved', [...selected])}>Approve {selected.size}</button>

@@ -23,7 +23,7 @@ export default function StepTabs({ value, counts, onChange, children }: {
   children: ReactNode;
 }) {
   return (
-    <Tabs ariaLabel="Steps" navGap="mb-3" value={value} onChange={(k) => onChange(k as Step)}
+    <Tabs ariaLabel="Steps" navGap="mb-0" value={value} onChange={(k) => onChange(k as Step)}
       tabs={STEPS.map((s) => ({ key: s, label: countLabel(LABEL[s], counts[s], s === value) }))}>
       {children}
     </Tabs>

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { StrictMode } from 'react';
+import { StrictMode, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import JobsDay from './JobsDay';
@@ -14,9 +14,10 @@ vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api
 vi.mock('../components/jobScraper/DayReview', async () => {
   const { useSWRConfig } = await import('swr');
   return {
-    default: ({ day, onApproved, exporting, onExportClose, variant }: { day: string; onApproved?: () => void; exporting?: boolean; onExportClose?: () => void; variant?: string }) => {
+    default: ({ day, onApproved, exporting, onExportClose, variant, actions }: { day: string; onApproved?: () => void; exporting?: boolean; onExportClose?: () => void; variant?: string; actions?: ReactNode }) => {
       const { mutate } = useSWRConfig();
       return <>
+        <div data-testid="filter-row">{actions}</div>
         <button type="button" data-variant={variant} onClick={() => { void mutate(['job-scraper-day', day]); onApproved?.(); }}>review body {day}</button>
         {exporting && <button type="button" onClick={onExportClose}>close export</button>}
       </>;
@@ -127,6 +128,9 @@ describe('JobsDay', () => {
   it('Review has Export filtered… in its overflow menu (the day review export)', async () => {
     renderAt();
     await screen.findByText('review body 2026-12-07');
+    // in the review filter row (no row of its own), and the step tabs sit flush on that row
+    expect(within(screen.getByTestId('filter-row')).getByRole('button', { name: 'More actions' })).toBeTruthy();
+    expect(screen.getByRole('tablist', { name: 'Steps' }).className).toContain('mb-0');
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Export filtered…' }));
     fireEvent.click(await screen.findByText('close export'));

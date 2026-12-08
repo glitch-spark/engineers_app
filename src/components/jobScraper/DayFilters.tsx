@@ -19,30 +19,34 @@ const BUTTON = 'btn-outline !rounded-lg !py-2 !text-[13px] !font-medium inline-f
 const LINK = 'text-[13px] font-medium text-sky-700 hover:underline dark:text-sky-400';
 const ROW = 'flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800';
 
-/** A filter button ("Location: US") opening a small popover; closes on Escape (focus back on the button) and outside click. */
-function Dropdown({ label, value, children }: { label: string; value?: string; children: ReactNode }) {
+/**
+ * A filter button ("Location: US") opening a small popover. Closes on Escape (focus back on the button), outside click,
+ * focus tabbing out, and (`single`) a radio pick other than "custom". Aligns to the button's end if it would overflow.
+ */
+function Dropdown({ label, value, single = false, children }: { label: string; value?: string; single?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [end, setEnd] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open) return setEnd(false);
     const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, [open]);
+  const close = () => { setOpen(false); ref.current?.querySelector('button')?.focus(); };
   return (
-    <div ref={ref} className="relative" onKeyDown={(e) => {
-      if (e.key !== 'Escape' || !open) return;
-      e.stopPropagation();
-      setOpen(false);
-      ref.current?.querySelector('button')?.focus();
-    }}>
-      <button type="button" className={BUTTON} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+    <div ref={ref} className="relative"
+      onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); close(); } }}
+      onBlur={(e) => { if (e.relatedTarget && !ref.current?.contains(e.relatedTarget as Node)) setOpen(false); }}>
+      <button type="button" className={BUTTON} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {value === undefined ? label : <><span className="text-muted">{label}:</span> {value}</>}
         <ChevronDown size={14} aria-hidden />
       </button>
       {open && (
-        <div role="group" aria-label={label}
-          className="absolute left-0 top-full z-30 mt-1 min-w-[12rem] space-y-1 rounded-xl border border-zinc-200 bg-white p-2 shadow-strong dark:border-zinc-700 dark:bg-zinc-900">
+        <div role="dialog" aria-label={label}
+          ref={(el) => { if (el && !end && el.getBoundingClientRect().right > window.innerWidth) setEnd(true); }}
+          onChange={(e) => { const t = e.target as HTMLInputElement; if (single && t.type === 'radio' && t.value !== 'custom') close(); }}
+          className={`absolute ${end ? 'right-0' : 'left-0'} top-full z-30 mt-1 min-w-[12rem] space-y-1 rounded-xl border border-zinc-200 bg-white p-2 shadow-strong dark:border-zinc-700 dark:bg-zinc-900`}>
           {children}
         </div>
       )}
@@ -127,42 +131,43 @@ export default function DayFilters({ values, patch, sites, compact = false, trai
   );
 
   if (compact) {
-    const summary = (key: DayKey, labels: Record<string, string>) => {
+    const summary = (key: DayKey, labels: Record<string, string>, empty: string) => {
       const on = split(values[key]).filter((v) => v in labels);
-      return on.length ? `${labels[on[0]]}${on.length > 1 ? ` +${on.length - 1}` : ''}` : 'Any';
+      return on.length ? `${labels[on[0]]}${on.length > 1 ? ` +${on.length - 1}` : ''}` : empty;
     };
     const checks = (key: DayKey, labels: Record<string, string>) => {
       const on = split(values[key]);
-      const toggle = (v: string, yes: boolean) => patch({ [key]: Object.keys(labels).filter((k) => (k === v ? yes : on.includes(k))).join(',') });
+      // values this list doesn't offer (old links) are kept
+      const toggle = (v: string, yes: boolean) => patch({ [key]: [...on.filter((k) => !(k in labels)), ...Object.keys(labels).filter((k) => (k === v ? yes : on.includes(k)))].join(',') });
       return Object.entries(labels).map(([v, l]) => (
         <label key={v} className={ROW}><input type="checkbox" checked={on.includes(v)} onChange={(e) => toggle(v, e.target.checked)} />{l}</label>
       ));
     };
     const clearOne = (p: Partial<DayUrlValues>) => <button type="button" className={`${LINK} px-2`} onClick={() => patch(p)}>Clear</button>;
-    const list = (key: DayKey, label: string, labels: Record<string, string>) => (
-      <Dropdown label={label} value={summary(key, labels)}>{checks(key, labels)}{clearOne({ [key]: '' })}</Dropdown>
+    const list = (key: DayKey, label: string, labels: Record<string, string>, empty = 'Any') => (
+      <Dropdown label={label} value={summary(key, labels, empty)}>{checks(key, labels)}{clearOne({ [key]: '' })}</Dropdown>
     );
     const on = MORE_KEYS.filter((k) => values[k].trim() !== DAY_URL_DEFAULTS[k]).length;
     return (
       <div className="flex flex-wrap items-center gap-2">
         {search}
         {show && (
-          <Dropdown label="Show" value={show.options.find((o) => o.value === show.value)?.label}>
+          <Dropdown single label="Show" value={show.options.find((o) => o.value === show.value)?.label}>
             {show.options.map((o) => (
               <label key={o.value} className={ROW}>
-                <input type="radio" name={`${id}-show`} checked={show.value === o.value} onChange={() => show.onChange(o.value)} />
+                <input type="radio" name={`${id}-show`} value={o.value} checked={show.value === o.value} onChange={() => show.onChange(o.value)} />
                 {o.label} <span className="ml-auto text-muted">{o.count.toLocaleString('en-US')}</span>
               </label>
             ))}
           </Dropdown>
         )}
-        {list('role', 'Role', ROLE_LABEL)}
+        {list('role', 'Role', ROLE_LABEL, 'All SWE')}
         {list('location', 'Location', LOCATION_LABEL)}
         {list('workMode', 'Work mode', WORK_MODE_LABEL)}
-        <Dropdown label="Posted" value={posted ? POSTED_LABEL[posted] : 'Any'}>
+        <Dropdown single label="Posted" value={posted ? POSTED_LABEL[posted] : 'Any'}>
           {[{ value: '' as const, label: 'Any' }, ...POSTED_OPTIONS].map((o) => (
             <label key={o.value} className={ROW}>
-              <input type="radio" name={`${id}-posted`} checked={(posted ?? '') === o.value} onChange={() => patch({ posted: o.value, from: '', to: '' })} />{o.label}
+              <input type="radio" name={`${id}-posted`} value={o.value} checked={(posted ?? '') === o.value} onChange={() => patch({ posted: o.value, from: '', to: '' })} />{o.label}
             </label>
           ))}
           {posted === 'custom' && (
@@ -186,7 +191,7 @@ export default function DayFilters({ values, patch, sites, compact = false, trai
           </div>
         </Dropdown>
         {dayCanClear(values) && <button type="button" className={LINK} onClick={clear}>Clear all</button>}
-        <span className="ml-auto">{trailing}</span>
+        <span className="ml-auto flex items-center gap-2">{trailing}</span>
       </div>
     );
   }
