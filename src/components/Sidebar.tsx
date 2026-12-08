@@ -16,9 +16,9 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../auth/useAuth';
 
-// Jobs owns /jobs and the pages reached from it: Resume history (/resume/generated) and its Prompts tab (/preferences).
+// Jobs owns /jobs and the page reached from it: Resume history (/resume/generated).
 function isJobsSection(pathname: string) {
-  return ['/jobs', '/resume/generated', '/preferences'].some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  return ['/jobs', '/resume/generated'].some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
 function isPromptTestsActive(pathname: string) {

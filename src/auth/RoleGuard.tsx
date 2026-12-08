@@ -20,7 +20,6 @@ const STAFF_ALLOWED = [
   '/job-applies',
   '/bidders',
   '/bids',
-  '/preferences',
   '/jobs',
 ];
 

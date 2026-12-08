@@ -16,7 +16,7 @@ function Where() {
 vi.mock('./pages/Jobs', () => ({ default: Where }));
 vi.mock('./pages/JobsDay', () => ({ default: Where }));
 vi.mock('./pages/Generated', () => ({ default: Where }));
-vi.mock('./pages/Preferences', () => ({ default: Where }));
+vi.mock('./pages/SharedPrompts', () => ({ default: Where }));
 
 window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never; // the Toaster
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -63,7 +63,11 @@ describe('phase 2 redirects', () => {
     expect(await at('/resume/generated')).toBe('/resume/generated');
   });
 
-  it('/preferences stays: Profiles has no Default prompts tab yet', async () => {
-    expect(await at('/preferences')).toBe('/preferences');
+  it('/preferences (the old Prompts tab) -> Profiles › Shared prompts, reachable by staff', async () => {
+    expect(await at('/preferences')).toBe('/accounts/shared-prompts');
+  });
+
+  it('/accounts/shared-prompts is its own page, not a profile id', async () => {
+    expect(await at('/accounts/shared-prompts')).toBe('/accounts/shared-prompts');
   });
 });

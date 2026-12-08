@@ -48,6 +48,13 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe('Profiles header', () => {
+  it('links to Shared prompts (the global prompts every profile inherits)', async () => {
+    renderPage('/accounts');
+    expect((await screen.findByRole('link', { name: 'Shared prompts' })).getAttribute('href')).toBe('/accounts/shared-prompts');
+  });
+});
+
 describe('Profiles list filters in the URL', () => {
   it('asks for all time, 20 per page and the active profiles by default', async () => {
     renderPage('/accounts');

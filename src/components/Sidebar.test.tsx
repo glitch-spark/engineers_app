@@ -21,12 +21,19 @@ describe('Sidebar', () => {
     }
   });
 
-  it('Jobs stays highlighted on Resume history and Prompts (reached from Jobs)', () => {
+  it('Jobs stays highlighted on Resume history (reached from Jobs)', () => {
     auth.role = 'staff';
-    for (const path of ['/jobs/days/2026-12-07', '/resume/generated', '/preferences']) {
+    for (const path of ['/jobs/days/2026-12-07', '/resume/generated']) {
       render(<MemoryRouter initialEntries={[path]}><Sidebar isCollapsed={false} /></MemoryRouter>);
       expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('aria-current')).toBe('page');
       cleanup();
     }
+  });
+
+  it('Profiles is highlighted on Shared prompts', () => {
+    auth.role = 'staff';
+    render(<MemoryRouter initialEntries={['/accounts/shared-prompts']}><Sidebar isCollapsed={false} /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: 'Profiles' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('aria-current')).toBeNull();
   });
 });

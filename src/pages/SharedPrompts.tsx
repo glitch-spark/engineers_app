@@ -3,15 +3,17 @@ import useSWR from 'swr';
 import { Loader2, Save } from 'lucide-react';
 import * as api from '../api/endpoints';
 import { notify } from '../lib/notify';
-import ResumeTabs from '../components/ResumeTabs';
 import ResumePromptField from '../components/ResumePromptField';
 import PageHeader from '../components/PageHeader';
 
-export default function PreferencesPage() {
+/** Profiles › Shared prompts (`/accounts/shared-prompts`): your global prompts, the defaults every profile inherits. */
+export default function SharedPromptsPage() {
   return (
-    <div className="space-y-6">
-      <PageHeader title="Prompts" />
-      <ResumeTabs />
+    <div className="space-y-6 max-w-5xl">
+      <PageHeader title="Shared prompts" backTo="/accounts" />
+      <p className="text-sm text-muted">
+        Defaults for every one of your profiles. A profile overrides them on its own Prompts tab.
+      </p>
 
       <GlobalPromptsCard />
     </div>
@@ -61,8 +63,7 @@ function GlobalPromptsCard() {
         <div>
           <h2 className="section-title">Resume generating prompt — global</h2>
           <p className="text-xs text-muted mt-1">
-            Default content prompt for every profile. A profile can override this on its Prompts tab;
-            a single generation can override it on the Resume Generator page.
+            Default content prompt for every profile. A profile can override this on its Prompts tab.
           </p>
         </div>
         <ResumePromptField

@@ -22,7 +22,7 @@ import Generated from './pages/Generated';
 import ResumePromptEval from './pages/ResumePromptEval';
 import Bidders from './pages/Bidders';
 import AccountEdit from './pages/AccountEdit';
-import Preferences from './pages/Preferences';
+import SharedPrompts from './pages/SharedPrompts';
 import Jobs from './pages/Jobs';
 import JobsDay from './pages/JobsDay';
 
@@ -110,6 +110,7 @@ export default function App() {
       <Route path="/leaderboard" element={<Navigate to="/dashboard" replace />} />
       <Route path="/accounts" element={<Protected><Accounts /></Protected>} />
       <Route path="/accounts/new" element={<Protected><AccountEdit /></Protected>} />
+      <Route path="/accounts/shared-prompts" element={<Protected><SharedPrompts /></Protected>} />
       <Route path="/accounts/:id" element={<Protected><AccountEdit /></Protected>} />
       <Route path="/transactions" element={<Protected><Transactions /></Protected>} />
       <Route path="/statistics" element={<Protected><Statistics /></Protected>} />
@@ -134,7 +135,8 @@ export default function App() {
       <Route path="/bidders" element={<Protected><Bidders /></Protected>} />
       <Route path="/bids/review" element={<BidReviewRedirect />} />
       <Route path="/interview-prep" element={<Navigate to="/dashboard" replace />} />
-      <Route path="/preferences" element={<Protected><Preferences /></Protected>} />
+      {/* The old Prompts tab of Resume history: global prompts now live under Profiles. */}
+      <Route path="/preferences" element={<Navigate to="/accounts/shared-prompts" replace />} />
       <Route path="/job-scraper" element={<JobScraperRedirect />} />
       <Route path="/job-scraper/days/:day" element={<JobScraperDayRedirect />} />
       <Route path="/jobs" element={<Protected><Jobs /></Protected>} />
