@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+import { StrictMode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { SWRConfig } from 'swr';
+import JobsDay from './JobsDay';
+
+const api = vi.hoisted(() => ({
+  getScrapeDay: vi.fn(), syncJobDay: vi.fn(), listJobRows: vi.fn(), getJobsSettings: vi.fn(), listAccounts: vi.fn(), listResumeModels: vi.fn(),
+}));
+vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
+vi.mock('../components/jobScraper/DayReview', () => ({
+  default: ({ day, onApproved }: { day: string; onApproved?: () => void }) => <button type="button" onClick={onApproved}>review body {day}</button>,
+}));
+vi.mock('../components/jobs/SettingsDrawer', () => ({ default: ({ open }: { open: boolean }) => (open ? <p>drawer open</p> : null) }));
+
+const info = (toReview: number) => ({ day: '2026-12-07', toReview, approved: 1, skipped: 0, newJobs: 5, scrape: null, applied: { people: 0, jobs: 0 }, ai: { readings: 0, costUsd: 0 } });
+const rows = (c: Partial<Record<string, number>> = {}) => ({ runId: 'r1', minMatch: 80, items: [], counts: { ready: 0, tailored: 0, applied: 0, hidden: 0, ...c } });
+
+const renderAt = (url = '/jobs/days/2026-12-07') => render(
+  <StrictMode>
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <MemoryRouter initialEntries={[url]}>
+        <Routes><Route path="/jobs/days/:day" element={<JobsDay />} /><Route path="/jobs" element={<p>days list</p>} /></Routes>
+      </MemoryRouter>
+    </SWRConfig>
+  </StrictMode>,
+);
+const selected = () => screen.getByRole('tab', { selected: true }).textContent;
+
+beforeEach(() => {
+  api.getScrapeDay.mockResolvedValue(info(10));
+  api.syncJobDay.mockResolvedValue({ runId: 'r1', added: 0, status: 'done' });
+  api.listJobRows.mockResolvedValue(rows({ ready: 3 }));
+  api.getJobsSettings.mockResolvedValue({ accountIds: ['a1'], resumeModel: null, minMatch: 80, defaults: { resumeModel: 'haiku' } });
+  api.listAccounts.mockResolvedValue({ accounts: [{ _id: 'a1' }, { _id: 'a2' }] });
+  api.listResumeModels.mockResolvedValue({ models: [{ id: 'haiku', label: 'Claude Haiku 5.5' }] });
+});
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+describe('JobsDay', () => {
+  it('shows title, back link, settings bar with the model label, and step counts', async () => {
+    renderAt();
+    expect(await screen.findByRole('heading', { name: 'Jobs · Mon 7 Dec' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '← All days' }).getAttribute('href')).toBe('/jobs');
+    expect(await screen.findByText('Working as 1 of 2 profiles')).toBeTruthy();
+    expect(screen.getByText('· Resume Claude Haiku 5.5')).toBeTruthy();
+    expect(await screen.findByRole('tab', { name: /2 Needs tailoring.*3/ })).toBeTruthy();
+  });
+
+  it('defaults to Review when there is something to review, else the first step with work', async () => {
+    renderAt();
+    await waitFor(() => expect(selected()).toMatch(/^1 Review/));
+    cleanup();
+    api.getScrapeDay.mockResolvedValue(info(0));
+    renderAt();
+    await waitFor(() => expect(selected()).toMatch(/^2 Needs tailoring/));
+    cleanup();
+    api.listJobRows.mockResolvedValue(rows({ tailored: 2 }));
+    renderAt();
+    await waitFor(() => expect(selected()).toMatch(/^3 Resumes ready/));
+  });
+
+  it('honours ?step= and writes it on tab click', async () => {
+    renderAt('/jobs/days/2026-12-07?step=applied');
+    await waitFor(() => expect(selected()).toMatch(/^4 Applied/));
+    fireEvent.click(screen.getByRole('tab', { name: /1 Review/ }));
+    await waitFor(() => expect(selected()).toMatch(/^1 Review/));
+  });
+
+  it('syncs once per mount (StrictMode) and again after an approve', async () => {
+    renderAt();
+    await waitFor(() => expect(api.syncJobDay).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByText('review body 2026-12-07'));
+    await waitFor(() => expect(api.syncJobDay).toHaveBeenCalledTimes(2));
+    expect(api.syncJobDay).toHaveBeenCalledWith('2026-12-07');
+  });
+
+  it('a day past retention (runId null) still shows Review, and an Applied empty state', async () => {
+    api.syncJobDay.mockResolvedValue({ runId: null, added: 0, status: null });
+    api.listJobRows.mockResolvedValue({ runId: null, minMatch: 80, items: [], counts: { ready: 0, tailored: 0, applied: 0, hidden: 0 } });
+    renderAt();
+    expect(await screen.findByText('review body 2026-12-07')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /4 Applied/ }));
+    expect(await screen.findByText(/Nothing applied yet/)).toBeTruthy();
+  });
+
+  it('Change… opens the settings drawer', async () => {
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Change…' }));
+    expect(screen.getByText('drawer open')).toBeTruthy();
+  });
+});

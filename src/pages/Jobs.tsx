@@ -1,0 +1,53 @@
+import useSWR from 'swr';
+import { Link } from 'react-router-dom';
+import { listJobDays } from '../api/endpoints';
+import LoadingSpinner from '../components/LoadingSpinner';
+import PageHeader from '../components/PageHeader';
+import { dayLabel } from '../lib/jobsDay';
+
+const HEADERS = ['Day', 'Scraped', '1 To review', '2 Needs tailoring', '3 Resumes ready', '4 Applied', 'Skipped', ''];
+const n = (x: number) => x.toLocaleString('en-US');
+
+/** `/jobs`: one row per scraped day; steps 2-4 are this user's profiles, step 1 and Skipped are the whole team's. */
+export default function Jobs() {
+  const { data, error, isLoading } = useSWR(['jobs-days'], () => listJobDays(30));
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Jobs" />
+      {error && !data ? (
+        <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load days: {error instanceof Error ? error.message : String(error)}</p>
+      ) : isLoading && !data ? (
+        <LoadingSpinner className="p-6" text="Loading..." />
+      ) : (
+        <div className="table-wrap">
+          <table className="min-w-full text-sm">
+            <thead className="table-head">
+              <tr>{HEADERS.map((h) => <th key={h || 'open'} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>)}</tr>
+            </thead>
+            <tbody className="row-divider">
+              {!data?.length ? (
+                <tr><td colSpan={HEADERS.length} className="p-6 text-sm text-muted">No days yet. Jobs appear here once a scrape runs.</td></tr>
+              ) : data.map((d) => {
+                const to = `/jobs/days/${d.day}`;
+                return (
+                  <tr key={d.day}>
+                    <td className="px-3 py-2 whitespace-nowrap"><Link className="link font-semibold" to={to}>{dayLabel(d.day)}</Link></td>
+                    <td className="px-3 py-2">{n(d.newJobs)}</td>
+                    <td className={`px-3 py-2 ${d.toReview > 0 ? 'font-semibold text-amber-700 dark:text-amber-400' : ''}`}>{n(d.toReview)}</td>
+                    <td className="px-3 py-2">{n(d.mine.ready)}</td>
+                    <td className="px-3 py-2">{n(d.mine.tailored)}</td>
+                    <td className="px-3 py-2">{n(d.mine.applied)}</td>
+                    <td className="px-3 py-2">{n(d.skipped)}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <Link className={d.toReview > 0 ? 'btn btn-primary' : 'btn'} to={to}>{d.toReview > 0 ? 'Review' : 'Open'}</Link>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
