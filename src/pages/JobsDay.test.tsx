@@ -14,10 +14,10 @@ vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api
 vi.mock('../components/jobScraper/DayReview', async () => {
   const { useSWRConfig } = await import('swr');
   return {
-    default: ({ day, onApproved, exporting, onExportClose }: { day: string; onApproved?: () => void; exporting?: boolean; onExportClose?: () => void }) => {
+    default: ({ day, onApproved, exporting, onExportClose, variant }: { day: string; onApproved?: () => void; exporting?: boolean; onExportClose?: () => void; variant?: string }) => {
       const { mutate } = useSWRConfig();
       return <>
-        <button type="button" onClick={() => { void mutate(['job-scraper-day', day]); onApproved?.(); }}>review body {day}</button>
+        <button type="button" data-variant={variant} onClick={() => { void mutate(['job-scraper-day', day]); onApproved?.(); }}>review body {day}</button>
         {exporting && <button type="button" onClick={onExportClose}>close export</button>}
       </>;
     },
@@ -64,6 +64,11 @@ describe('JobsDay', () => {
     renderAt();
     await screen.findByText('Working as 1 of 2 profiles');
     expect(screen.queryByRole('button', { name: /Scraper/ })).toBeNull();
+  });
+
+  it('Review uses the Jobs layout of the day review', async () => {
+    renderAt();
+    expect((await screen.findByText('review body 2026-12-07')).getAttribute('data-variant')).toBe('jobs');
   });
 
   it('links to Resume history', async () => {

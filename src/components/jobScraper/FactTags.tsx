@@ -1,5 +1,5 @@
 import type { JobFacts } from '../../api/endpoints';
-import { parseUtc } from '../../lib/jobScraperFilters';
+import { ageHours } from './reviewFacts';
 
 const TAG = 'rounded border px-1.5 py-0.5 text-xs whitespace-nowrap';
 const PLAIN = `${TAG} border-zinc-200 dark:border-zinc-700`;
@@ -10,7 +10,7 @@ const WARN = `${TAG} border-amber-300 text-amber-700 dark:border-amber-700 dark:
 const place = (l: string) => (l === l.toUpperCase() ? l : l[0].toUpperCase() + l.slice(1));
 
 function postedAgo(postedAt: string, now: Date) {
-  const hours = Math.max(0, Math.floor((now.getTime() - parseUtc(postedAt).getTime()) / 3_600_000));
+  const hours = ageHours(postedAt, now);
   return hours < 24 ? `posted ${hours} h` : `posted ${Math.floor(hours / 24)} d`;
 }
 

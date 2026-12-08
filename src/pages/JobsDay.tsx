@@ -80,7 +80,7 @@ export default function JobsDay() {
             <div className="flex justify-end">
               <ActionMenu label="More actions" className="btn text-sm" items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} />
             </div>
-            <DayReview day={day} onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)} />
+            <DayReview day={day} variant="jobs" onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)} />
           </div>
         ) : (
           sync?.runId

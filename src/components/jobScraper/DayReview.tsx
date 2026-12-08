@@ -15,6 +15,9 @@ import ExportModal from './ExportModal';
 import FactTags from './FactTags';
 import JobPanel, { stepJob } from './JobPanel';
 import { JobsTable, type ExtraColumn } from './JobsTable';
+import ReviewTable, { ReviewRows, type ReviewRowProps } from './ReviewTable';
+import { APPROVE_SM, SKIP_SM } from './reviewFacts';
+import { countLabel } from '../jobs/StepTabs';
 
 const n = (x: number) => x.toLocaleString('en-US');
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -22,9 +25,13 @@ const REVIEW_PILL: Record<api.ReviewStatus, string> = { new: PILL_PLAIN, approve
 const ACTION = 'rounded px-1.5 text-xs hover:bg-black/10 dark:hover:bg-white/10 disabled:opacity-50';
 const DONE_LABEL: Record<api.ReviewStatus, string> = { new: 'back to review', approved: 'approved', skipped: 'skipped' };
 
-/** One person reviews the day's new jobs for the team: tabs, filters, bulk approve/skip, job panel, export. */
-export default function DayReview({ day, onApproved, exporting = false, onExportClose }: {
+/**
+ * One person reviews the day's new jobs for the team: tabs, filters, bulk approve/skip, job panel, export.
+ * `variant="jobs"` (the Jobs page) lays the same data and actions out as one Job · Fit · Posted · Decision table.
+ */
+export default function DayReview({ day, onApproved, exporting = false, onExportClose, variant = 'scraper' }: {
   day: string;
+  variant?: 'scraper' | 'jobs';
   onApproved?: () => void;
   /** The page's "Export filtered…" button opens the modal; it lives here because it needs the filters. */
   exporting?: boolean;
@@ -112,23 +119,62 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   };
   const factsColumn: ExtraColumn<api.DayJob> = { header: 'Facts', cell: (j) => <FactTags facts={j.facts} postedAt={j.postedAt} /> };
 
-  const tabs = [
-    { key: 'new', label: `To review ${n(info?.toReview ?? 0)}` },
-    { key: 'approved', label: `Approved ${n(info?.approved ?? 0)}` },
-    { key: 'skipped', label: `Skipped ${n(info?.skipped ?? 0)}` },
-    { key: 'all', label: `All ${n(info?.newJobs ?? 0)}` },
+  const TABS: [string, string, number | undefined][] = [
+    ['new', 'To review', info?.toReview], ['approved', 'Approved', info?.approved], ['skipped', 'Skipped', info?.skipped], ['all', 'All', info?.newJobs],
   ];
-  const tab = tabs.some((t) => t.key === values.review) ? values.review : 'new';
+  const tab = TABS.some(([k]) => k === values.review) ? values.review : 'new';
+  const tabs = TABS.map(([key, label, count]) => ({ key, label: variant === 'jobs' ? countLabel(label, count ?? 0, key === tab) : `${label} ${n(count ?? 0)}` }));
+  const panel = (variant: 'scraper' | 'jobs') => openId && (
+    <JobPanel key={openId} id={openId} variant={variant} when={day === teamDay() ? 'today' : `on ${day}`} onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
+      onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={changed} />
+  );
+  const groupToggle = (
+    <label className="flex items-center gap-2 text-sm">
+      <input type="checkbox" checked={grouped} onChange={(e) => patch({ group: e.target.checked ? 'on' : 'off' })} />
+      Group by company
+    </label>
+  );
+  const matching = tab !== 'all' && (
+    <>
+      <button type="button" className={variant === 'jobs' ? 'link text-sm disabled:opacity-50' : 'btn'} disabled={busy || !total} onClick={() => setConfirmAll('skipped')}>Skip all {loaded ? n(total) : '…'} matching</button>
+      <button type="button" className={variant === 'jobs' ? 'link text-sm disabled:opacity-50' : 'btn btn-primary'} disabled={busy || !total} onClick={() => setConfirmAll('approved')}>Approve all {loaded ? n(total) : '…'} matching</button>
+    </>
+  );
+  const pagination = <Pagination info={data?.pagination} onPage={(page) => patch({ page: String(page) })} pageSize={Number(params.limit)}
+    onPageSize={(limit) => patch({ limit: String(limit) })} label="Day jobs pagination" />;
+  const rowProps: ReviewRowProps = { onOpen: setOpenId, selectedId: openId, busy, onReview: (status, ids) => void review(status, ids) };
 
   return (
     <div className="space-y-4">
       <Tabs tabs={tabs} value={tab} onChange={(review) => patch({ review })} ariaLabel="Review status">
+        {variant === 'jobs' ? (
+          <div className="space-y-4">
+            <DayFilters compact trailing={groupToggle} values={values} patch={patch} sites={summary?.sites.map((s) => s.site) ?? []} />
+            {selected.size > 0 && (
+              <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-sm dark:border-sky-800 dark:bg-sky-950/40">
+                <strong>{selected.size} selected</strong>
+                <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => review('approved', [...selected])}>Approve {selected.size}</button>
+                <button type="button" className={SKIP_SM} disabled={busy} onClick={() => review('skipped', [...selected])}>Skip {selected.size}</button>
+                <button type="button" className="ml-auto text-[13px] text-body hover:underline" onClick={() => setSel({ key: dataKey, ids: new Set() })}>Clear</button>
+              </div>
+            )}
+            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
+              <ReviewTable jobs={jobs} loading={isLoading} error={error ? errText(error) : undefined} selected={selected} onSelect={select} {...rowProps}
+                groups={grouped && <CompanyGroups day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(baseParams)} onChanged={changed}
+                  onOpen={setOpenId} selectedId={openId} onIds={setGroupIds} rows={(groupJobs) => <ReviewRows jobs={groupJobs} {...rowProps} />} />} />
+              <div className="lg:sticky lg:top-20">
+                {panel('jobs') || <aside aria-label="Job details" className="panel p-5 text-sm text-body">Click a job to read it here.</aside>}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex flex-wrap gap-4">{matching}</span>
+              {pagination}
+            </div>
+          </div>
+        ) : (
         <div className="space-y-4">
           <DayFilters values={values} patch={patch} sites={summary?.sites.map((s) => s.site) ?? []} />
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={grouped} onChange={(e) => patch({ group: e.target.checked ? 'on' : 'off' })} />
-            Group by company
-          </label>
+          {groupToggle}
           {grouped && <CompanyGroups day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(baseParams)} extraColumns={[factsColumn, reviewColumn]} onChanged={changed}
             onOpen={setOpenId} selectedId={openId} onIds={setGroupIds} />}
           <div className="flex flex-col items-start gap-4 lg:flex-row">
@@ -136,25 +182,19 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
               <JobsTable jobs={jobs} loading={isLoading} error={error ? errText(error) : undefined}
                 selected={selected} onSelect={select} extraColumns={[factsColumn, reviewColumn]} onOpen={setOpenId} selectedId={openId} />
             </div>
-            {openId && <JobPanel key={openId} id={openId} when={day === teamDay() ? 'today' : `on ${day}`} onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
-              onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={changed} />}
+            {panel('scraper')}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="text-muted">{selected.size} selected</span>
             <span className="flex flex-wrap gap-2">
               <button type="button" className="btn" disabled={busy || !selected.size} onClick={() => review('skipped', [...selected])}>Skip</button>
               <button type="button" className="btn" disabled={busy || !selected.size} onClick={() => review('approved', [...selected])}>Approve</button>
-              {tab !== 'all' && (
-                <>
-                  <button type="button" className="btn" disabled={busy || !total} onClick={() => setConfirmAll('skipped')}>Skip all {loaded ? n(total) : '…'} matching</button>
-                  <button type="button" className="btn btn-primary" disabled={busy || !total} onClick={() => setConfirmAll('approved')}>Approve all {loaded ? n(total) : '…'} matching</button>
-                </>
-              )}
+              {matching}
             </span>
           </div>
-          <Pagination info={data?.pagination} onPage={(page) => patch({ page: String(page) })} pageSize={Number(params.limit)}
-            onPageSize={(limit) => patch({ limit: String(limit) })} label="Day jobs pagination" />
+          {pagination}
         </div>
+        )}
       </Tabs>
       {exporting && settings && (
         <ExportModal dayScope={dayScope} sheet={settings.sheet} isAdmin={isAdmin} onSheetSaved={() => refreshSettings()}

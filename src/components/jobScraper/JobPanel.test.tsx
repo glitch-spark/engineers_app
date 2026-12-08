@@ -128,3 +128,55 @@ describe('JobPanel', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 });
+
+describe('JobPanel (jobs variant)', () => {
+  const renderJobs = () => render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <JobPanel id="j1" variant="jobs" onClose={onClose} onMove={onMove} onAdvance={onAdvance} onChanged={onChanged} />
+    </SWRConfig>,
+  );
+
+  it('heading, warning box, description, Approve / Skip / Next and the keys hint', async () => {
+    api.getScrapedJob.mockResolvedValue({ ...DETAIL, role: 'backend', sizeBand: 'gt5k', facts: { workMode: 'remote', locations: [], workAuth: 'citizens_only', clearance: 'none', seniority: null, minYears: null, source: 'rules' } });
+    renderJobs();
+    expect(await screen.findByRole('heading', { name: 'Backend Engineer', level: 2 })).toBeTruthy();
+    expect(screen.getByText('Acme · Remote')).toBeTruthy();
+    expect(screen.getByText(/Backend · Remote · 5k\+ · posted \d+d ago/)).toBeTruthy();
+    expect(screen.getByText('US citizens only')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Description' })).toBeTruthy();
+    expect(screen.getByText('Build things')).toBeTruthy();
+    expect(screen.getByText('Keys: A approve · S skip · J/K next/previous · E edit')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Next ›' }));
+    expect(onMove).toHaveBeenCalledWith(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalledWith('2026-12-02', { status: 'approved', ids: ['j1'] }));
+    await waitFor(() => expect(onAdvance).toHaveBeenCalled());
+  });
+
+  it('Edit details switches to the edit form; Cancel goes back', async () => {
+    renderJobs();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
+    expect(screen.getByLabelText('Company')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Company')).toBeNull();
+  });
+
+  it('edited fields keep their Undo outside the form', async () => {
+    api.getScrapedJob.mockResolvedValue({ ...DETAIL, edits: { title: { by: 'Dana', at: '2026-12-02T06:00:00' } } });
+    api.undoScrapedJobEdit.mockResolvedValue(DETAIL);
+    renderJobs();
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo Title' }));
+    await waitFor(() => expect(api.undoScrapedJobEdit).toHaveBeenCalledWith('j1', 'title'));
+  });
+
+  it('a decided job shows its status and Undo, which does not move on', async () => {
+    api.getScrapedJob.mockResolvedValue({ ...DETAIL, review: 'approved' });
+    renderJobs();
+    expect(await screen.findByText('✓ Approved')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalledWith('2026-12-02', { status: 'new', ids: ['j1'] }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(onAdvance).not.toHaveBeenCalled();
+  });
+});
