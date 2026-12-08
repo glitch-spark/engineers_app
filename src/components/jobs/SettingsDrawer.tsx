@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import SidePanel from '../SidePanel';
-import { getJobsSettings, listAccounts, listResumeModels, putJobsSettings } from '../../api/endpoints';
+import { getJobsSettings, listAccounts, listJobAppliesResumeModels, putJobsSettings } from '../../api/endpoints';
 import { toProfile } from '../jobApplies/ProfilePicker';
 
 const kind = (uploaded: number, template: boolean) =>
@@ -11,7 +11,7 @@ export default function SettingsDrawer({ open, onClose }: { open: boolean; onClo
   const { mutate } = useSWRConfig();
   const { data: settings } = useSWR(open ? ['jobs-settings'] : null, getJobsSettings);
   const { data: accounts } = useSWR(open ? ['jobs-profiles'] : null, () => listAccounts({ limit: 200 }));
-  const { data: models } = useSWR(open ? ['jobs-resume-models'] : null, () => listResumeModels('resume'));
+  const { data: models } = useSWR(open ? ['jobs-resume-models'] : null, () => listJobAppliesResumeModels());
   const profiles = useMemo(() => (accounts?.accounts ?? []).map(toProfile), [accounts]);
 
   const [ids, setIds] = useState<Set<string>>(new Set());

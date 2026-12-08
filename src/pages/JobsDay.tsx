@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import useSWR from 'swr';
-import { getJobsSettings, getScrapeDay, listAccounts, listJobRows, listResumeModels, syncJobDay } from '../api/endpoints';
+import { getJobsSettings, getScrapeDay, listAccounts, listJobRows, listJobAppliesResumeModels, syncJobDay } from '../api/endpoints';
 import ActionMenu from '../components/ActionMenu';
 import AddJobDialog from '../components/jobs/AddJobDialog';
 import { useAuth } from '../auth/useAuth';
@@ -36,7 +36,7 @@ export default function JobsDay() {
   const { data: info, error: infoError } = useSWR(['job-scraper-day', day] as const, () => getScrapeDay(day));
   const { data: settings } = useSWR(['jobs-settings'], getJobsSettings);
   const { data: accounts } = useSWR(['jobs-profiles'], () => listAccounts({ limit: 200 }));
-  const { data: models } = useSWR(['jobs-resume-models'], () => listResumeModels('resume'));
+  const { data: models } = useSWR(['jobs-resume-models'], () => listJobAppliesResumeModels());
 
   const modelId = settings && (settings.resumeModel ?? settings.defaults.resumeModel);
   const counts: Record<Step, number> = { review: info?.toReview ?? 0, ready: rows?.counts.ready ?? 0, tailored: rows?.counts.tailored ?? 0, applied: rows?.counts.applied ?? 0 };

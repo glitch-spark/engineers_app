@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import useSWR, { SWRConfig } from 'swr';
 
-const api = vi.hoisted(() => ({ getJobsSettings: vi.fn(), putJobsSettings: vi.fn(), listAccounts: vi.fn(), listResumeModels: vi.fn() }));
+const api = vi.hoisted(() => ({ getJobsSettings: vi.fn(), putJobsSettings: vi.fn(), listAccounts: vi.fn(), listJobAppliesResumeModels: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 
 import SettingsDrawer from './SettingsDrawer';
@@ -27,7 +27,7 @@ beforeEach(() => {
   api.getJobsSettings.mockResolvedValue(SETTINGS);
   api.putJobsSettings.mockResolvedValue(SETTINGS);
   api.listAccounts.mockResolvedValue({ accounts: ACCOUNTS });
-  api.listResumeModels.mockResolvedValue(MODELS);
+  api.listJobAppliesResumeModels.mockResolvedValue(MODELS);
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -90,7 +90,7 @@ describe('SettingsDrawer', () => {
     expect(await screen.findByText(/Claude A \(default\)/)).toBeTruthy();
     expect(screen.getAllByRole('combobox')).toHaveLength(1);
     expect(screen.getByText("Cover letters and application questions: per job, from the job's panel.")).toBeTruthy();
-    expect(api.listResumeModels).toHaveBeenCalledWith('resume');
+    expect(api.listJobAppliesResumeModels).toHaveBeenCalled();
   });
 });
 

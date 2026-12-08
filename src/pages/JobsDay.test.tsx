@@ -7,7 +7,7 @@ import { SWRConfig } from 'swr';
 import JobsDay from './JobsDay';
 
 const api = vi.hoisted(() => ({
-  getScrapeDay: vi.fn(), addJob: vi.fn(), syncJobDay: vi.fn(), listJobRows: vi.fn(), getJobsSettings: vi.fn(), listAccounts: vi.fn(), listResumeModels: vi.fn(),
+  getScrapeDay: vi.fn(), addJob: vi.fn(), syncJobDay: vi.fn(), listJobRows: vi.fn(), getJobsSettings: vi.fn(), listAccounts: vi.fn(), listJobAppliesResumeModels: vi.fn(),
 }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 // Like the real DayReview, an approve also refreshes the day's info (the To-review count).
@@ -49,7 +49,7 @@ beforeEach(() => {
   api.listJobRows.mockResolvedValue(rows({ ready: 3 }));
   api.getJobsSettings.mockResolvedValue({ accountIds: ['a1'], resumeModel: null, minMatch: 80, defaults: { resumeModel: 'haiku' } });
   api.listAccounts.mockResolvedValue({ accounts: [{ _id: 'a1' }, { _id: 'a2' }] });
-  api.listResumeModels.mockResolvedValue({ models: [{ id: 'haiku', label: 'Claude Haiku 5.5' }] });
+  api.listJobAppliesResumeModels.mockResolvedValue({ models: [{ id: 'haiku', label: 'Claude Haiku 5.5' }] });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
 
