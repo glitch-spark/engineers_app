@@ -1,0 +1,140 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { SWRConfig } from 'swr';
+import StepTable from './StepTable';
+
+const api = vi.hoisted(() => ({ listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn() }));
+const dl = vi.hoisted(() => ({ saveResumes: vi.fn() }));
+vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
+vi.mock('../jobApplies/download', () => dl);
+vi.mock('../jobApplies/ExportSheetDialog', () => ({ default: ({ open, runId }: { open: boolean; runId: string }) => (open ? <p>export dialog {runId}</p> : null) }));
+
+const prof = (name: string, state: string, extra = {}) => ({ accountId: name, name, state, score: 70, file: null, tailoredJobId: null, appliedAt: null, ...extra });
+const job = (id: string, company: string, profiles: unknown[]) => ({ rowId: id, url: `https://x/${id}`, company, title: 'Engineer', location: 'Remote', postedDate: null, companySize: null, checks: [], topScore: 80, origin: 'scrape', hidden: false, profiles });
+const page = (items: unknown[], hidden = 0) => ({ runId: 'r1', minMatch: 80, items, counts: { ready: items.length, tailored: 0, applied: 0, hidden } });
+
+const renderTable = (step: 'ready' | 'tailored' | 'applied' = 'ready', onChanged = vi.fn()) => render(
+  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+    <StepTable day="2026-12-07" runId="r1" step={step} minMatch={80} modelCostUsd={0.05} onChanged={onChanged} />
+  </SWRConfig>,
+);
+const noCoverLetter = () => {
+  for (const [, body] of api.tailorAllJobApplies.mock.calls) expect(body.coverLetter).not.toBe(true);
+  for (const [, body] of dl.saveResumes.mock.calls) expect(JSON.stringify(body)).not.toContain('coverLetter');
+};
+
+beforeEach(() => {
+  api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [prof('Ana', 'needs_tailor')]), job('b', 'Beta', [prof('Raj', 'fixed', { score: 90 })])]));
+  api.tailorAllJobApplies.mockResolvedValue({ queued: 2, skippedCap: 0, skipped: 0 });
+  api.setJobRowHidden.mockResolvedValue({ rowId: 'a', hidden: true });
+});
+afterEach(() => { noCoverLetter(); cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
+
+describe('StepTable', () => {
+  it('shows chips per tab: applied shows only applied profiles', async () => {
+    api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [prof('Ana', 'tailored', { appliedAt: new Date().toISOString() }), prof('Raj', 'tailored')])]));
+    renderTable('applied');
+    expect(await screen.findByText(/✓ Ana applied/)).toBeTruthy();
+    expect(screen.queryByText(/Raj/)).toBeNull();
+    cleanup();
+    renderTable('tailored');
+    expect(await screen.findByText('Raj ✓ tailored')).toBeTruthy();
+    expect(screen.queryByText(/Ana/)).toBeNull();
+  });
+
+  it('shows the empty state per step', async () => {
+    api.listJobRows.mockResolvedValue(page([]));
+    renderTable('tailored');
+    expect(await screen.findByText('No resumes ready yet.')).toBeTruthy();
+  });
+
+  it('Tailor on a row tailors just that row, disabled while tailoring', async () => {
+    api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [prof('Ana', 'needs_tailor')]), job('b', 'Beta', [prof('Raj', 'tailoring')])]));
+    renderTable();
+    fireEvent.click(await screen.findByRole('button', { name: 'Tailor' }));
+    await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a'] }));
+    expect((screen.getByRole('button', { name: 'Tailoring…' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('Tailor selected calls tailorAll with those rowIds', async () => {
+    renderTable();
+    fireEvent.click(await screen.findByLabelText('Select Beta'));
+    fireEvent.click(screen.getByRole('button', { name: 'Tailor 1' }));
+    await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['b'] }));
+  });
+
+  it('Tailor all shows the dry-run count and cost and queues only after confirm', async () => {
+    renderTable();
+    fireEvent.click(await screen.findByRole('button', { name: 'Tailor all 2' }));
+    expect(await screen.findByText('Tailor 2 resumes for 2 jobs · about $0.10')).toBeTruthy();
+    expect(api.tailorAllJobApplies).toHaveBeenCalledTimes(1);
+    expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a', 'b'], dryRun: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, tailor' }));
+    await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledTimes(2));
+    expect(api.tailorAllJobApplies).toHaveBeenLastCalledWith('r1', { rowIds: ['a', 'b'] });
+  });
+
+  it('Download saves the selected rows; Download all saves every row', async () => {
+    renderTable('tailored');
+    fireEvent.click(await screen.findByLabelText('Select Acme'));
+    fireEvent.click(screen.getByRole('button', { name: 'Download 1' }));
+    expect(dl.saveResumes).toHaveBeenCalledWith('r1', { rowIds: ['a'] });
+    fireEvent.click(screen.getByRole('button', { name: 'Download all 2' }));
+    expect(dl.saveResumes).toHaveBeenLastCalledWith('r1', { rowIds: ['a', 'b'] });
+    fireEvent.click(screen.getAllByRole('button', { name: 'PDFs ↓' })[0]);
+    expect(dl.saveResumes).toHaveBeenLastCalledWith('r1', { rowIds: ['a'] });
+  });
+
+  it('Open posting opens the url in a new tab', async () => {
+    renderTable('tailored');
+    const links = await screen.findAllByRole('link', { name: 'Open posting ↗' });
+    expect(links[0].getAttribute('href')).toBe('https://x/a');
+    expect(links[0].getAttribute('target')).toBe('_blank');
+  });
+
+  it('Export to sheet opens the export dialog for the run', async () => {
+    renderTable('tailored');
+    fireEvent.click(await screen.findByLabelText('Select Acme'));
+    fireEvent.click(screen.getByRole('button', { name: 'Export to sheet' }));
+    expect(screen.getByText('export dialog r1')).toBeTruthy();
+  });
+
+  it('Hide for me hides the selected rows, and Hidden lets you unhide', async () => {
+    const onChanged = vi.fn();
+    renderTable('ready', onChanged);
+    fireEvent.click(await screen.findByLabelText('Select Acme'));
+    api.listJobRows.mockResolvedValue(page([job('b', 'Beta', [prof('Raj', 'fixed')])], 1));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide for me' }));
+    await waitFor(() => expect(api.setJobRowHidden).toHaveBeenCalledWith('a', true));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    api.listJobRows.mockResolvedValue({ ...page([{ ...job('a', 'Acme', [prof('Ana', 'needs_tailor')]), hidden: true }]), counts: { ready: 1, tailored: 0, applied: 0, hidden: 1 } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Hidden (1)' }));
+    fireEvent.click(await screen.findByLabelText('Select Acme'));
+    fireEvent.click(screen.getByRole('button', { name: 'Unhide 1' }));
+    await waitFor(() => expect(api.setJobRowHidden).toHaveBeenCalledWith('a', false));
+    expect(api.listJobRows).toHaveBeenCalledWith('2026-12-07', 'hidden', 'r1');
+  });
+
+  it('polls every 5 s while a profile is tailoring and stops when none is', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [prof('Ana', 'tailoring')])]));
+    renderTable();
+    await screen.findByText('Ana · tailoring…');
+    const n = api.listJobRows.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+    expect(api.listJobRows.mock.calls.length).toBeGreaterThan(n);
+    api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [prof('Ana', 'tailored')])]));
+    await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+    await screen.findByText('Ana ✓ tailored');
+    const m = api.listJobRows.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+    expect(api.listJobRows.mock.calls.length).toBe(m);
+  });
+
+  it('shows an error line when the rows fail to load', async () => {
+    api.listJobRows.mockRejectedValue(new Error('nope'));
+    renderTable();
+    expect(await screen.findByText(/Couldn't load jobs: nope/)).toBeTruthy();
+  });
+});

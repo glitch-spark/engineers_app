@@ -7,15 +7,11 @@ import PageHeader from '../components/PageHeader';
 import DayReview from '../components/jobScraper/DayReview';
 import SettingsBar from '../components/jobs/SettingsBar';
 import SettingsDrawer from '../components/jobs/SettingsDrawer';
+import StepTable from '../components/jobs/StepTable';
 import StepTabs, { STEPS, type Step } from '../components/jobs/StepTabs';
-import { notify } from '../lib/notify';
+import { messageOf, notify } from '../lib/notify';
 import { dayLabel } from '../lib/jobsDay';
 
-const EMPTY: Record<Exclude<Step, 'review'>, string> = {
-  ready: 'Nothing needs tailoring right now.',
-  tailored: 'No resumes ready yet.',
-  applied: 'Nothing applied yet. Jobs show up here once Bid Track records an application.',
-};
 const NO_REVALIDATE = { revalidateOnFocus: false, revalidateOnReconnect: false } as const;
 
 /** `/jobs/days/:day`: settings summary plus the four steps; Review is the scraper's day review. */
@@ -26,8 +22,8 @@ export default function JobsDay() {
 
   // Opening the day appends this user's rows; the SWR key also keeps a StrictMode double mount to one call.
   const { data: sync, error: syncError, mutate: resync } = useSWR(['jobs-sync', day], () => syncJobDay(day), NO_REVALIDATE);
-  const { data: rows, mutate: refreshRows } = useSWR(sync ? ['jobs-rows', day] : null, () => listJobRows(day, 'ready', sync?.runId ?? undefined), NO_REVALIDATE);
-  const { data: info } = useSWR(['job-scraper-day', day] as const, () => getScrapeDay(day));
+  const { data: rows, error: rowsError, mutate: refreshRows } = useSWR(sync ? ['jobs-rows', day] : null, () => listJobRows(day, 'ready', sync?.runId ?? undefined), NO_REVALIDATE);
+  const { data: info, error: infoError } = useSWR(['job-scraper-day', day] as const, () => getScrapeDay(day));
   const { data: settings } = useSWR(['jobs-settings'], getJobsSettings);
   const { data: accounts } = useSWR(['jobs-profiles'], () => listAccounts({ limit: 200 }));
   const { data: models } = useSWR(['jobs-resume-models'], () => listResumeModels('resume'));
@@ -38,7 +34,7 @@ export default function JobsDay() {
   // the last job must not pull the reviewer off Review.
   const asked = STEPS.find((s) => s === params.get('step'));
   const [picked, setPicked] = useState<{ day: string; step: Step } | null>(null);
-  const ready = !!info && (!!rows || !!syncError);
+  const ready = (!!info || !!infoError) && (!!rows || !!syncError || !!rowsError);
   if (!asked && ready && picked?.day !== day) setPicked({ day, step: STEPS.slice(0, 3).find((s) => counts[s] > 0) ?? 'review' });
   const step = asked ?? (picked?.day === day ? picked.step : null);
 
@@ -59,11 +55,15 @@ export default function JobsDay() {
         <SettingsBar settings={settings} profileCount={accounts?.accounts.length ?? 0}
           modelLabel={models?.models.find((m) => m.id === modelId)?.label ?? modelId} onChange={() => setDrawer(true)} />
       )}
-      {syncError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't sync this day: {syncError instanceof Error ? syncError.message : String(syncError)}</p>}
+      {syncError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't sync this day: {messageOf(syncError, 'unknown error')}</p>}
+      {(infoError || rowsError) && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load this day: {messageOf(infoError ?? rowsError, 'unknown error')}</p>}
       {step === null ? <LoadingSpinner className="p-6" text="Loading..." /> : (
       <StepTabs value={step} counts={counts} onChange={(s) => setParams((p) => { const next = new URLSearchParams(p); next.set('step', s); return next; }, { replace: true })}>
         {step === 'review' ? <DayReview day={day} onApproved={() => void approved()} /> : (
-          <p className="text-sm text-muted">{counts[step] ? `${counts[step]} jobs` : EMPTY[step]}</p>
+          sync?.runId
+            ? <StepTable key={step} day={day} runId={sync.runId} step={step} minMatch={rows?.minMatch ?? settings?.minMatch ?? 80}
+                modelCostUsd={models?.models.find((m) => m.id === modelId)?.estCostUsd ?? null} onChanged={() => void refreshRows()} />
+            : <p className="text-sm text-muted">No jobs to show: this day is past retention.</p>
         )}
       </StepTabs>
       )}

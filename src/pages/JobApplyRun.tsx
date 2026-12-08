@@ -20,6 +20,7 @@ import RunSummary from '../components/jobApplies/RunSummary';
 import StepTrack, { type Step } from '../components/jobApplies/StepTrack';
 import ScreeningReport from '../components/jobApplies/ScreeningReport';
 import SourceLine from '../components/jobApplies/SourceLine';
+import { saveResumes as saveResumesTo } from '../components/jobApplies/download';
 import ExportSheetDialog from '../components/jobApplies/ExportSheetDialog';
 import JobInfoPanel from '../components/jobApplies/JobInfoPanel';
 import { useRunRefresh } from '../components/jobApplies/useRunRefresh';
@@ -416,17 +417,11 @@ export default function JobApplyRun() {
     [tailor],
   );
 
-  /** Same download as the Resume page: <Profile>/<Company>/Resume.pdf into a picked folder, else one zip. */
   const saveResumes = useCallback(
     async (body: api.JobApplyDownloadRequest) => {
       setDownloadingPicked(true);
       try {
-        const { downloaded, skipped } = await api.downloadJobApplyResumes(runId, body);
-        const left = skipped ? ` · ${skipped} skipped: need tailoring` : '';
-        if (downloaded) notify.success(`Downloaded ${downloaded} resume${downloaded === 1 ? '' : 's'}${left}`);
-        else notify.info(`No resume to download${left}`);
-      } catch (err) {
-        notify.error(err, 'Could not download the resumes');
+        await saveResumesTo(runId, body);
       } finally {
         setDownloadingPicked(false);
       }

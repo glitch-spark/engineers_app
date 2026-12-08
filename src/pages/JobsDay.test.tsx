@@ -20,6 +20,7 @@ vi.mock('../components/jobScraper/DayReview', async () => {
     },
   };
 });
+vi.mock('../components/jobs/StepTable', () => ({ default: ({ step }: { step: string }) => <p>table {step}</p> }));
 vi.mock('../components/jobs/SettingsDrawer', () => ({ default: ({ open }: { open: boolean }) => (open ? <p>drawer open</p> : null) }));
 
 const info = (toReview: number) => ({ day: '2026-12-07', toReview, approved: 1, skipped: 0, newJobs: 5, scrape: null, applied: { people: 0, jobs: 0 }, ai: { readings: 0, costUsd: 0 } });
@@ -98,6 +99,19 @@ describe('JobsDay', () => {
     expect(await screen.findByText('review body 2026-12-07')).toBeTruthy();
   });
 
+  it.each([['getScrapeDay'], ['listJobRows']])('clears the spinner and shows the error when %s fails', async (fn) => {
+    api[fn as 'getScrapeDay'].mockRejectedValue(new Error('down'));
+    renderAt();
+    expect(await screen.findByText(/Couldn't load this day: down/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Loading...')).toBeNull());
+    expect(screen.getByRole('tab', { selected: true })).toBeTruthy();
+  });
+
+  it('renders the step table for steps 2 to 4', async () => {
+    renderAt('/jobs/days/2026-12-07?step=tailored');
+    expect(await screen.findByText('table tailored')).toBeTruthy();
+  });
+
   it('honours ?step= and writes it on tab click', async () => {
     renderAt('/jobs/days/2026-12-07?step=applied');
     await waitFor(() => expect(selected()).toMatch(/^4 Applied/));
@@ -119,7 +133,7 @@ describe('JobsDay', () => {
     renderAt();
     expect(await screen.findByText('review body 2026-12-07')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: /4 Applied/ }));
-    expect(await screen.findByText(/Nothing applied yet/)).toBeTruthy();
+    expect(await screen.findByText(/past retention/)).toBeTruthy();
   });
 
   it('Change… opens the settings drawer', async () => {
