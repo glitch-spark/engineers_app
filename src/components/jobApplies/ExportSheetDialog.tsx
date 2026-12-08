@@ -26,12 +26,12 @@ type Check =
 
 const s = (n: number) => (n === 1 ? '' : 's');
 
-async function preview(mode: 'apply' | 'checks', runId: string, sheetUrl?: string): Promise<Preview> {
+async function preview(mode: 'apply' | 'checks', runId: string, sheetUrl?: string, scope?: api.JobApplyExportScope): Promise<Preview> {
   if (mode === 'checks') {
     const r = await api.exportJobApplyChecks(runId, { sheetUrl, dryRun: true });
     return { sheetUrl: r.sheetUrl, sheetTitle: r.sheetTitle, serviceAccount: r.serviceAccount, checks: { tab: r.tab, jobs: r.jobs } };
   }
-  const r = await api.exportJobApplySheet(runId, { sheetUrl, dryRun: true });
+  const r = await api.exportJobApplySheet(runId, { sheetUrl, dryRun: true, ...scope });
   return { sheetUrl: r.sheetUrl, sheetTitle: r.sheetTitle, serviceAccount: r.serviceAccount, apply: r };
 }
 
@@ -67,13 +67,17 @@ export default function ExportSheetDialog({
   onClose,
   onExported,
   mode = 'apply',
+  scope,
 }: {
   open: boolean;
   runId: string;
   onClose: () => void;
   onExported: () => void;
   mode?: 'apply' | 'checks';
+  /** Export only these jobs and profiles (apply mode); omitted = the run's suggested jobs. */
+  scope?: api.JobApplyExportScope;
 }) {
+  const scopeKey = JSON.stringify(scope ?? null);
   const inputId = useId();
   const [sheetUrl, setSheetUrl] = useState('');
   const [check, setCheck] = useState<Check>({ state: 'idle' });
@@ -84,7 +88,7 @@ export default function ExportSheetDialog({
     if (!open) return;
     let cancelled = false;
     setCheck({ state: 'checking' });
-    preview(mode, runId)
+    preview(mode, runId, undefined, scope)
       .then((result) => {
         if (cancelled) return;
         setSheetUrl(result.sheetUrl);
@@ -98,7 +102,9 @@ export default function ExportSheetDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, runId, mode]);
+    // scope is tracked by scopeKey
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, runId, mode, scopeKey]);
 
   // Re-check when the link changes (debounced).
   const trimmed = sheetUrl.trim();
@@ -111,7 +117,7 @@ export default function ExportSheetDialog({
     let cancelled = false;
     setCheck({ state: 'checking' });
     const timer = window.setTimeout(() => {
-      preview(mode, runId, trimmed)
+      preview(mode, runId, trimmed, scope)
         .then((result) => !cancelled && setCheck({ state: 'ok', result }))
         .catch((err) => !cancelled && setCheck({ state: 'error', message: err instanceof Error ? err.message : 'Could not check the sheet' }));
     }, 600);
@@ -121,7 +127,7 @@ export default function ExportSheetDialog({
     };
     // check is read only to skip a re-check of the link we just verified
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, trimmed, runId, mode]);
+  }, [open, trimmed, runId, mode, scopeKey]);
 
   const exportNow = async () => {
     setSaving(true);
@@ -130,7 +136,7 @@ export default function ExportSheetDialog({
         const res = await api.exportJobApplyChecks(runId, { sheetUrl: trimmed });
         exportedToast(`Wrote ${res.jobs} job${s(res.jobs)} to “${res.tab}”`, res.sheetUrl);
       } else {
-        const res = await api.exportJobApplySheet(runId, { sheetUrl: trimmed });
+        const res = await api.exportJobApplySheet(runId, { sheetUrl: trimmed, ...scope });
         exportedToast(
           `Added ${res.added} row${s(res.added)} to “${res.tab}”` +
             (res.waiting ? ` · ${res.waiting} wait for tailoring: export again when they’re ready` : ''),

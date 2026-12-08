@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({ listJobRows: vi.fn(), setJobRowHidden: vi.fn(), 
 const dl = vi.hoisted(() => ({ saveResumes: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 vi.mock('../jobApplies/download', () => dl);
-vi.mock('../jobApplies/ExportSheetDialog', () => ({ default: ({ open, runId }: { open: boolean; runId: string }) => (open ? <p>export dialog {runId}</p> : null) }));
+vi.mock('../jobApplies/ExportSheetDialog', () => ({ default: ({ open, runId, scope }: { open: boolean; runId: string; scope?: unknown }) => (open ? <p>export dialog {runId} {JSON.stringify(scope)}</p> : null) }));
 
 const prof = (name: string, state: string, extra = {}) => ({ accountId: name, name, state, score: 70, file: null, tailoredJobId: null, appliedAt: null, ...extra });
 const job = (id: string, company: string, profiles: unknown[]) => ({ rowId: id, url: `https://x/${id}`, company, title: 'Engineer', location: 'Remote', postedDate: null, companySize: null, checks: [], topScore: 80, origin: 'scrape', hidden: false, profiles });
@@ -79,11 +79,11 @@ describe('StepTable', () => {
     renderTable('tailored');
     fireEvent.click(await screen.findByLabelText('Select Acme'));
     fireEvent.click(screen.getByRole('button', { name: 'Download 1' }));
-    expect(dl.saveResumes).toHaveBeenCalledWith('r1', { rowIds: ['a'] });
+    expect(dl.saveResumes).toHaveBeenCalledWith('r1', { rowProfiles: { a: ['Ana'] } });
     fireEvent.click(screen.getByRole('button', { name: 'Download all 2' }));
-    expect(dl.saveResumes).toHaveBeenLastCalledWith('r1', { rowIds: ['a', 'b'] });
-    fireEvent.click(screen.getAllByRole('button', { name: 'PDFs ↓' })[0]);
-    expect(dl.saveResumes).toHaveBeenLastCalledWith('r1', { rowIds: ['a'] });
+    expect(dl.saveResumes).toHaveBeenLastCalledWith('r1', { rowProfiles: { a: ['Ana'], b: ['Raj'] } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'PDFs ↓' })[1]);
+    expect(dl.saveResumes).toHaveBeenLastCalledWith('r1', { rowProfiles: { b: ['Raj'] } });
   });
 
   it('Open posting opens the url in a new tab', async () => {
@@ -97,7 +97,20 @@ describe('StepTable', () => {
     renderTable('tailored');
     fireEvent.click(await screen.findByLabelText('Select Acme'));
     fireEvent.click(screen.getByRole('button', { name: 'Export to sheet' }));
-    expect(screen.getByText('export dialog r1')).toBeTruthy();
+    expect(screen.getByText('export dialog r1 {"rowProfiles":{"a":["Ana"]},"appliedOnly":false}')).toBeTruthy();
+  });
+
+  it('Applied downloads and exports only the applied profiles of each row', async () => {
+    const at = new Date().toISOString();
+    api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [prof('Ana', 'tailored', { appliedAt: at }), prof('Raj', 'tailored')]), job('b', 'Beta', [prof('Raj', 'tailored', { appliedAt: at })])]));
+    renderTable('applied');
+    fireEvent.click(await screen.findByRole('button', { name: 'Download all 2' }));
+    expect(dl.saveResumes).toHaveBeenLastCalledWith('r1', { rowProfiles: { a: ['Ana'], b: ['Raj'] } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'PDFs ↓' })[0]);
+    expect(dl.saveResumes).toHaveBeenLastCalledWith('r1', { rowProfiles: { a: ['Ana'] } });
+    fireEvent.click(screen.getByLabelText('Select Beta'));
+    fireEvent.click(screen.getByRole('button', { name: 'Export to sheet' }));
+    expect(screen.getByText('export dialog r1 {"rowProfiles":{"b":["Raj"]},"appliedOnly":true}')).toBeTruthy();
   });
 
   it('Hide for me hides the selected rows, and Hidden lets you unhide', async () => {

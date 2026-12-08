@@ -3099,6 +3099,8 @@ export interface JobApplyDownloadRequest {
   rowIds?: string[];
   /** Only this profile's resumes on those jobs. */
   accountId?: string;
+  /** rowId -> the profiles to take on that job (also selects the row). */
+  rowProfiles?: Record<string, string[]>;
   /** Tailored resumes picked by hand. */
   tailoredJobIds?: string[];
   /** Exactly these files (a single download). */
@@ -3246,7 +3248,14 @@ export const exportJobApplyChecks = (runId: string, body: { sheetUrl?: string; d
  * Job URL, Download Resume, Match Score, Band) to today's "Apply · <date>" tab of the shared Google Sheet. Without `sheetUrl` the last one
  * used is reused; `dryRun` only counts and checks access.
  */
-export const exportJobApplySheet = (runId: string, body: { sheetUrl?: string; dryRun?: boolean } = {}) =>
+export interface JobApplyExportScope {
+  /** rowId -> the profiles to export on that job; only these jobs are exported, whatever their view. */
+  rowProfiles?: Record<string, string[]>;
+  /** Re-export what was applied (only applied profiles) instead of what is still to apply. */
+  appliedOnly?: boolean;
+}
+
+export const exportJobApplySheet = (runId: string, body: { sheetUrl?: string; dryRun?: boolean } & JobApplyExportScope = {}) =>
   postJSON<JobApplyExportResult>(`/job-applies/runs/${runId}/export-sheet`, body, { timeoutMs: 120_000 });
 
 // ---------- bidders ----------

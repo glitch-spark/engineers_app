@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import useSWR from 'swr';
-import { listJobRows, setJobRowHidden, tailorAllJobApplies, type JobRowItem, type JobsStep } from '../../api/endpoints';
+import { listJobRows, type JobApplyExportScope, setJobRowHidden, tailorAllJobApplies, type JobRowItem, type JobsStep } from '../../api/endpoints';
 import ConfirmDialog from '../ConfirmDialog';
 import ExportSheetDialog from '../jobApplies/ExportSheetDialog';
 import { saveResumes } from '../jobApplies/download';
@@ -36,7 +36,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const view: JobsStep = showHidden ? 'hidden' : step;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState<{ rowIds: string[]; queued: number } | null>(null);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<JobApplyExportScope | null>(null);
   const [busy, setBusy] = useState(false);
 
   const { data, error, mutate } = useSWR(['jobs-table', day, view, runId], () => listJobRows(day, view, runId), {
@@ -81,8 +81,11 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   }
 
   const toggle = (id: string) => setSelected((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const download = (rowIds: string[]) => void saveResumes(runId, { rowIds });
   const profilesFor = (r: JobRowItem) => (step === 'applied' ? r.profiles.filter((p) => p.appliedAt) : r.profiles.filter((p) => !p.appliedAt));
+  // Per job, only the profiles this tab shows: applied ones on Applied, the rest on Resumes ready.
+  const rowProfiles = (rowIds: string[]) => Object.fromEntries(items.filter((r) => rowIds.includes(r.rowId)).map((r) => [r.rowId, profilesFor(r).map((p) => p.accountId)]));
+  const download = (rowIds: string[]) => void saveResumes(runId, { rowProfiles: rowProfiles(rowIds) });
+  const openExport = () => { const scope = { rowProfiles: rowProfiles(picked), appliedOnly: step === 'applied' }; setExporting(scope); };
   const btn = 'btn text-sm';
 
   return (
@@ -99,7 +102,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
             <>
               {step !== 'applied' && <button type="button" className={btn} disabled={busy || !picked.length} onClick={() => void hide(picked, true)}>Hide for me</button>}
               {step === 'ready' && <button type="button" className={btn} disabled={busy || !picked.length} onClick={() => void tailor(picked)}>Tailor {picked.length}</button>}
-              {step !== 'ready' && <button type="button" className={btn} disabled={!picked.length} onClick={() => setExporting(true)}>Export to sheet</button>}
+              {step !== 'ready' && <button type="button" className={btn} disabled={!picked.length} onClick={openExport}>Export to sheet</button>}
               {step !== 'ready' && <button type="button" className={btn} disabled={!picked.length} onClick={() => download(picked)}>Download {picked.length}</button>}
               {step === 'ready' && <button type="button" className="btn btn-primary text-sm" disabled={busy || !ids.length} onClick={() => void askTailorAll()}>Tailor all {ids.length}</button>}
               {step !== 'ready' && <button type="button" className="btn btn-primary text-sm" disabled={!ids.length} onClick={() => download(ids)}>Download all {ids.length}</button>}
@@ -145,7 +148,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
         body={confirm && `Tailor ${confirm.queued} resume${s(confirm.queued)} for ${confirm.rowIds.length} job${s(confirm.rowIds.length)}${modelCostUsd == null ? '' : ` · about ${formatUsd(modelCostUsd * confirm.queued)}`}`}
         onCancel={() => setConfirm(null)}
         onConfirm={() => { const c = confirm; setConfirm(null); if (c) void tailor(c.rowIds); }} />
-      <ExportSheetDialog open={exporting} runId={runId} onClose={() => setExporting(false)} onExported={() => { void mutate(); onChanged(); }} />
+      <ExportSheetDialog open={!!exporting} scope={exporting ?? undefined} runId={runId} onClose={() => setExporting(null)} onExported={() => { void mutate(); onChanged(); }} />
     </div>
   );
 }
