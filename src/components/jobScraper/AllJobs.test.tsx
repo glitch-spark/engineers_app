@@ -2,9 +2,10 @@
 import { act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import AllJobs from './AllJobs';
+import { useDiscardGuard } from './useDiscardGuard';
 
 const api = vi.hoisted(() => ({
   listScrapedJobs: vi.fn(), getScraperSettings: vi.fn(), getScraperSummary: vi.fn(), retryJobDetails: vi.fn(), getScrapedJob: vi.fn(),
@@ -28,9 +29,12 @@ const settings = (sheetUrl: string) => ({ schedule: {}, serviceAccount: 'sa@x', 
 
 let search = '';
 function Probe() { search = useLocation().search; return null; }
+function Page() { const d = useDiscardGuard(); return <><AllJobs discard={d} />{d.dialog}<Probe /></>; } // the Jobs page owns the guard
 const renderTab = (url = '/jobs?tab=all') => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-    <MemoryRouter initialEntries={[url]}><AllJobs /><Probe /></MemoryRouter>
+    <MemoryRouter initialEntries={[url]}>
+      <Routes><Route path="/jobs" element={<Page />} /><Route path="/jobs/days/:day" element={<p>day page</p>} /></Routes>
+    </MemoryRouter>
   </SWRConfig>,
 );
 const last = () => api.listScrapedJobs.mock.calls.at(-1)![0] as Record<string, unknown>;
@@ -98,6 +102,17 @@ describe('AllJobs table', () => {
     expect(await screen.findByRole('dialog', { name: 'Discard changes?' })).toBeTruthy();
   });
 
+  it('unsaved panel edits: the Day link asks first; Discard follows it', async () => {
+    api.listScrapedJobs.mockResolvedValue(page([job('j1', 'Senior Backend Engineer')]));
+    api.getScrapedJob.mockResolvedValue({ ...job('j1', 'Senior Backend Engineer'), description: 'About', edits: {}, suspectCompany: false, site: 'dice', sameCompanyToday: 1 });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Senior Backend Engineer' }));
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
+    fireEvent.click(screen.getByRole('link', { name: 'Mon 7 Dec' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('day page')).toBeTruthy();
+  });
+
   it('Retry on failed details calls the api and refetches', async () => {
     api.listScrapedJobs.mockResolvedValue(page([job('j1', '', { details: 'failed', detailsError: 'x' })]));
     api.retryJobDetails.mockResolvedValue({ id: 'j1', details: 'pending' });
@@ -133,6 +148,15 @@ describe('AllJobs filters (same query as the old All jobs tab)', () => {
     renderTab();
     fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'backend' } });
     await waitFor(() => expect(last()).toEqual(expect.objectContaining({ q: 'backend' })), { timeout: 3000 });
+  });
+
+  it('Location dropdown (day review labels) sends location', async () => {
+    renderTab();
+    fireEvent.click(within(menu('Location')).getByLabelText('US'));
+    fireEvent.click(within(menu('Location')).getByLabelText('Worldwide'));
+    await waitFor(() => expect(last()).toEqual(expect.objectContaining({ location: 'us,worldwide' })));
+    expect(screen.getByRole('button', { name: /^Location: US \+1/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Clear all' })).toBeTruthy();
   });
 
   it('Site, Role, Size and Posted dropdowns map to site / role / size / postedFrom-To', async () => {

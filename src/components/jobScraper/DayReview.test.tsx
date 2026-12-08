@@ -4,6 +4,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import DayReview from './DayReview';
+import { useDiscardGuard } from './useDiscardGuard';
+
+/** The page owns the unsaved-edits guard and renders its dialog. */
+function Review(props: Omit<Parameters<typeof DayReview>[0], 'discard'>) {
+  const d = useDiscardGuard();
+  return <><DayReview {...props} discard={d} />{d.dialog}</>;
+}
 
 const api = vi.hoisted(() => ({ getScrapeDay: vi.fn(), listDayJobs: vi.fn(), reviewDayJobs: vi.fn(), getScraperSummary: vi.fn(), getScraperSettings: vi.fn(), getDayGroups: vi.fn(), getScrapedJob: vi.fn() }));
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: 'staff' } }) }));
@@ -37,7 +44,7 @@ const onApproved = vi.fn();
 const renderAt = (url = '/jobs/days/2026-12-02') => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
     <MemoryRouter initialEntries={[url]}>
-      <Routes><Route path="/jobs/days/:day" element={<DayReview day="2026-12-02" onApproved={onApproved} />} /></Routes>
+      <Routes><Route path="/jobs/days/:day" element={<Review day="2026-12-02" onApproved={onApproved} />} /></Routes>
     </MemoryRouter>
   </SWRConfig>,
 );
@@ -391,7 +398,7 @@ describe('DayReview filter popovers', () => {
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
         <MemoryRouter initialEntries={['/jobs/days/2026-12-02?location=mars,us']}>
-          <Routes><Route path="/jobs/days/:day" element={<><DayReview day="2026-12-02" /><Probe /></>} /></Routes>
+          <Routes><Route path="/jobs/days/:day" element={<><Review day="2026-12-02" /><Probe /></>} /></Routes>
         </MemoryRouter>
       </SWRConfig>,
     );
@@ -404,7 +411,7 @@ describe('DayReview filter popovers', () => {
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
         <MemoryRouter initialEntries={['/jobs/days/2026-12-02']}>
-          <Routes><Route path="/jobs/days/:day" element={<DayReview day="2026-12-02" actions={<button type="button">More actions</button>} />} /></Routes>
+          <Routes><Route path="/jobs/days/:day" element={<Review day="2026-12-02" actions={<button type="button">More actions</button>} />} /></Routes>
         </MemoryRouter>
       </SWRConfig>,
     );

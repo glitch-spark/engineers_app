@@ -54,6 +54,15 @@ describe('jobScraperFilters', () => {
     expect(jobScraperExportBody(parseJobScraperValues(v({ nonswe: 'show' })), 'scraped').nonswe).toBe('show');
   });
 
+  it('location: unknown values dropped; list param comma-joined, export body an array; a filter for Clear', () => {
+    const f = parseJobScraperValues(v({ location: 'us,mars,worldwide' }));
+    expect(f.location).toEqual(['us', 'worldwide']);
+    expect(jobScraperListParams(f).location).toBe('us,worldwide');
+    expect('location' in jobScraperListParams(parseJobScraperValues(v()))).toBe(false);
+    expect(jobScraperExportBody(f, 'scraped').location).toEqual(['us', 'worldwide']);
+    expect(jobScraperCanClear(v({ location: 'us' }))).toBe(true);
+  });
+
   it('closed filter maps to api param', () => {
     expect(jobScraperListParams(parseJobScraperValues(v({ closed: 'show' }))).closed).toBe('show');
     expect('closed' in jobScraperListParams(parseJobScraperValues(v({ closed: 'junk' })))).toBe(false);

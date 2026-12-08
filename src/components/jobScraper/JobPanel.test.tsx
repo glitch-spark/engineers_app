@@ -46,7 +46,7 @@ describe('JobPanel', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('while editing only Esc works (it cancels the edit); Undo is disabled; repeats and open dialogs are ignored', async () => {
+  it('repeats and open dialogs are ignored; Undo is disabled while there are unsaved edits', async () => {
     api.getScrapedJob.mockResolvedValue({ ...DETAIL, edits: { title: { by: 'Dana', at: '2026-12-02T06:00:00' } } });
     renderPanel();
     await screen.findByText(/edited by Dana/);
@@ -57,22 +57,8 @@ describe('JobPanel', () => {
     fireEvent.keyDown(window, { key: 'j' });
     expect(onMove).not.toHaveBeenCalled();
     dialog.remove();
-    fireEvent.keyDown(window, { key: 'e' });
+    fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'Other' } });
     expect((screen.getByRole('button', { name: 'Undo Title' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.keyDown(window, { key: 'j' });
-    fireEvent.keyDown(window, { key: 'a' });
-    expect(onMove).not.toHaveBeenCalled();
-    expect(api.reviewDayJobs).not.toHaveBeenCalled();
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it('never loads a missing description', async () => {
-    api.getScrapedJob.mockResolvedValue({ ...DETAIL, description: '' });
-    renderPanel();
-    await screen.findByText('Backend Engineer');
-    expect(api.fetchScrapedJobDescription).not.toHaveBeenCalled();
   });
 
   it('says "1 job" for a single job', async () => {
@@ -81,11 +67,10 @@ describe('JobPanel', () => {
     await screen.findByRole('button', { name: 'Fix company for all 1 job from himalayas today' });
   });
 
-  it('E edits; Save sends only changed fields', async () => {
+  it('Save sends only changed fields', async () => {
     api.updateScrapedJob.mockResolvedValue({ ...DETAIL, company: 'Acme Inc', edits: { company: { by: 'Dana', at: new Date().toISOString() } } });
     renderPanel();
     await screen.findByText('Backend Engineer');
-    fireEvent.keyDown(window, { key: 'e' });
     fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'Acme Inc' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.updateScrapedJob).toHaveBeenCalledWith('j1', { company: 'Acme Inc' }));
@@ -96,18 +81,16 @@ describe('JobPanel', () => {
   it('keys are ignored while typing', async () => {
     renderPanel();
     await screen.findByText('Backend Engineer');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     fireEvent.keyDown(screen.getByLabelText('Description'), { key: 'a' });
     fireEvent.keyDown(screen.getByLabelText('Description'), { key: 'j' });
     expect(api.reviewDayJobs).not.toHaveBeenCalled();
     expect(onMove).not.toHaveBeenCalled();
   });
 
-  it('a failed save shows the server message and stays in edit mode', async () => {
+  it('a failed save shows the server message and keeps the edits', async () => {
     api.updateScrapedJob.mockRejectedValue(new Error('That link belongs to another job'));
     renderPanel();
     await screen.findByText('Backend Engineer');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     fireEvent.change(screen.getByLabelText('Link'), { target: { value: 'https://x/other' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect((await screen.findByRole('alert')).textContent).toContain('That link belongs to another job');
@@ -136,10 +119,10 @@ describe('JobPanel', () => {
   });
 });
 
-describe('JobPanel (jobs variant)', () => {
+describe('JobPanel layout and description', () => {
   const renderJobs = () => render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <JobPanel id="j1" variant="jobs" onClose={onClose} onMove={onMove} onAdvance={onAdvance} onChanged={onChanged} />
+      <JobPanel id="j1" onClose={onClose} onMove={onMove} onAdvance={onAdvance} onChanged={onChanged} />
     </SWRConfig>,
   );
 
@@ -273,7 +256,7 @@ describe('JobPanel (jobs variant)', () => {
     const onDirty = vi.fn();
     const { unmount } = render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-        <JobPanel id="j1" variant="jobs" onClose={onClose} onMove={onMove} onAdvance={onAdvance} onChanged={onChanged} onDirty={onDirty} />
+        <JobPanel id="j1" onClose={onClose} onMove={onMove} onAdvance={onAdvance} onChanged={onChanged} onDirty={onDirty} />
       </SWRConfig>,
     );
     await screen.findByLabelText('Company');
@@ -281,13 +264,6 @@ describe('JobPanel (jobs variant)', () => {
     expect(onDirty).toHaveBeenLastCalledWith(true);
     unmount();
     expect(onDirty).toHaveBeenLastCalledWith(false);
-  });
-
-  it('scraper variant still opens in the read view', async () => {
-    renderPanel();
-    await screen.findByText('Backend Engineer');
-    expect(screen.queryByLabelText('Company')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy();
   });
 
   it('a closed posting says so', async () => {

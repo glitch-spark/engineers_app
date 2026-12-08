@@ -1,10 +1,10 @@
-import { useId, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import { useAuth } from '../../auth/useAuth';
 import {
-  JOB_SCRAPER_CLEAR_KEYS, JOB_SCRAPER_URL_DEFAULTS, ROLE_LABEL, SIZE_BAND_LABEL,
+  JOB_SCRAPER_CLEAR_KEYS, JOB_SCRAPER_URL_DEFAULTS, LOCATION_LABEL, ROLE_LABEL, SIZE_BAND_LABEL,
   jobScraperCanClear, jobScraperListParams, parseJobScraperValues, parseUtc,
 } from '../../lib/jobScraperFilters';
 import { dayLabel } from '../../lib/jobsDay';
@@ -20,7 +20,7 @@ import ExportModal from './ExportModal';
 import JobPanel, { stepJob } from './JobPanel';
 import { jobNotes } from './ReviewTable';
 import { DECIDED, jobFit, jobWarning, postedAge } from './reviewFacts';
-import { useDiscardGuard } from './useDiscardGuard';
+import type { DiscardGuard } from './useDiscardGuard';
 
 const URL_DEFAULTS = { ...JOB_SCRAPER_URL_DEFAULTS, show: '' };
 type Values = typeof URL_DEFAULTS;
@@ -32,13 +32,18 @@ const status = (j: api.DayJob) => (j.applied ? { text: 'Applied', className: 'fo
   : j.review === 'approved' || j.review === 'skipped' ? { ...DECIDED[j.review], text: j.review === 'approved' ? 'Approved' : 'Skipped' }
   : { text: 'To review', className: 'text-body' });
 
-/** Jobs page "All jobs" tab: every stored job (the old Job scraper All jobs filters, sort, export and paging) in the review table style. */
-export default function AllJobs() {
+/**
+ * Jobs page "All jobs" tab: every stored job (the old Job scraper All jobs filters, sort, export and paging) in the review
+ * table style. `discard`: the page's unsaved-edits guard (it also guards the page's tabs and Add job).
+ */
+export default function AllJobs({ discard }: { discard: DiscardGuard }) {
   const id = useId();
   const isAdmin = useAuth().user?.role === 'admin';
   const { mutate } = useSWRConfig();
   const [values, rawPatch] = useUrlFilters(URL_DEFAULTS);
-  const { guard, patch, onDirty, filtersKey, dialog } = useDiscardGuard<Values>(rawPatch);
+  const { guard, onDirty, filtersKey, link } = discard;
+  const patch = useCallback((p: Partial<Values>) => guard(() => rawPatch(p), true), [guard, rawPatch]);
+  const navigate = useNavigate();
   const filters = useMemo(() => parseJobScraperValues(values), [values]);
   const showAll = values.show === 'all';
   const params = useMemo(() => ({ ...jobScraperListParams(filters), ...(showAll ? { show: 'all' as const } : {}) }), [filters, showAll]);
@@ -82,7 +87,7 @@ export default function AllJobs() {
     <label key={v} className={ROW}><input type="radio" name={`${id}-${name}`} value={v} checked={value === v} onChange={() => set(v)} />{l}</label>
   ));
   const clearOne = (p: Partial<Values>) => <button type="button" className={`${LINK} px-2`} onClick={() => patch(p)}>Clear</button>;
-  const list = (key: 'role' | 'band', label: string, labels: Record<string, string>) => (
+  const list = (key: 'role' | 'band' | 'location', label: string, labels: Record<string, string>) => (
     <Dropdown label={label} value={listSummary(values[key], labels, 'Any')}>
       <CheckList raw={values[key]} labels={labels} set={(v) => patch({ [key]: v })} />{clearOne({ [key]: '' })}
     </Dropdown>
@@ -104,6 +109,7 @@ export default function AllJobs() {
           <div className="max-h-72 overflow-auto">{radios('site', filters.site, [['', 'All sites'], ...siteList.map((s): [string, string] => [s, s])], (site) => patch({ site }))}</div>
         </Dropdown>
         {list('role', 'Role', ROLE_LABEL)}
+        {list('location', 'Location', LOCATION_LABEL)}
         {list('band', 'Size', SIZE_BAND_LABEL)}
         <Dropdown label="Posted" value={posted}>
           <div className="flex flex-col gap-1 px-2">
@@ -185,7 +191,7 @@ export default function AllJobs() {
                         {warning && <div className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">{warning}</div>}
                       </td>
                       <td className="px-2 py-3 text-[13px] text-muted">{postedAge(j.postedAt) || '—'}</td>
-                      <td className="whitespace-nowrap px-2 py-3 text-[13px]"><Link className="link" to={`/jobs/days/${j.day}`}>{dayLabel(j.day)}</Link></td>
+                      <td className="whitespace-nowrap px-2 py-3 text-[13px]"><Link className="link" to={`/jobs/days/${j.day}`} onClick={link(() => navigate(`/jobs/days/${j.day}`))}>{dayLabel(j.day)}</Link></td>
                       <td className={`whitespace-nowrap py-3 pl-2 pr-4 text-[13px] ${s.className}`}>{s.text}</td>
                     </tr>
                   );
@@ -196,7 +202,7 @@ export default function AllJobs() {
         )}
         <div className="lg:sticky lg:top-20">
           {openId ? (
-            <JobPanel key={openId} id={openId} variant="jobs" when="that day" onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
+            <JobPanel key={openId} id={openId} when="that day" onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
               onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onDirty={onDirty} onChanged={() => {
                 void mutate((k) => Array.isArray(k) && (k[0] === 'job-scraper-jobs' || k[0] === 'job-scraper-job'));
                 void mutate('job-scraper-days');
@@ -213,7 +219,6 @@ export default function AllJobs() {
           onClose={() => { setExporting(false); void refreshSettings(); }}
           onExported={() => { void refreshSettings(); refreshList(); }} />
       )}
-      {dialog}
     </div>
   );
 }

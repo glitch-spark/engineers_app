@@ -5,6 +5,7 @@ import { listJobDays } from '../api/endpoints';
 import { useAuth } from '../auth/useAuth';
 import AddJobDialog from '../components/jobs/AddJobDialog';
 import AllJobs from '../components/jobScraper/AllJobs';
+import { useDiscardGuard } from '../components/jobScraper/useDiscardGuard';
 import ScraperControls from '../components/jobScraper/ScraperControls';
 import LoadingSpinner from '../components/LoadingSpinner';
 import PageHeader from '../components/PageHeader';
@@ -24,6 +25,7 @@ export default function Jobs() {
   const admin = useAuth().user?.role === 'admin';
   const navigate = useNavigate();
   const tab = params.get('tab') === 'all' ? 'all' : 'days';
+  const discard = useDiscardGuard(); // All jobs' open job may have unsaved edits
   return (
     <div className="space-y-4">
       <PageHeader title="Jobs" action={<>
@@ -33,11 +35,12 @@ export default function Jobs() {
       </>} />
       {admin && <SidePanel open={scraper} wide title="Scraper" onClose={() => setScraper(false)}>{scraper && <ScraperControls sites={[]} onBrowse={() => setScraper(false)} />}</SidePanel>}
       {adding && // `today` is resolved by the server in the scraper's timezone; the response names the day to open.
-      <AddJobDialog open day="today" onClose={() => setAdding(false)} onAdded={(d) => navigate(`/jobs/days/${d}`)} />}
+      <AddJobDialog open day="today" onClose={() => setAdding(false)} onAdded={(d) => discard.guard(() => navigate(`/jobs/days/${d}`))} />}
       {/* Switching tabs drops the other tab's URL filters. */}
-      <Tabs tabs={TABS} value={tab} onChange={(t) => setParams(t === 'all' ? { tab: 'all' } : {})} ariaLabel="Jobs views" navGap="mb-4">
-        {tab === 'all' ? <AllJobs /> : <DaysTable />}
+      <Tabs tabs={TABS} value={tab} onChange={(t) => discard.guard(() => setParams(t === 'all' ? { tab: 'all' } : {}))} ariaLabel="Jobs views" navGap="mb-4">
+        {tab === 'all' ? <AllJobs discard={discard} /> : <DaysTable />}
       </Tabs>
+      {discard.dialog}
     </div>
   );
 }

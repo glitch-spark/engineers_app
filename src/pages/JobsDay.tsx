@@ -8,6 +8,7 @@ import { useAuth } from '../auth/useAuth';
 import LoadingSpinner from '../components/LoadingSpinner';
 import PageHeader from '../components/PageHeader';
 import DayReview from '../components/jobScraper/DayReview';
+import { useDiscardGuard } from '../components/jobScraper/useDiscardGuard';
 import ScraperControls from '../components/jobScraper/ScraperControls';
 import SidePanel from '../components/SidePanel';
 import SettingsBar from '../components/jobs/SettingsBar';
@@ -28,6 +29,7 @@ export default function JobsDay() {
   const [scraper, setScraper] = useState(false);
   const [exporting, setExporting] = useState(false);
   const admin = useAuth().user?.role === 'admin';
+  const discard = useDiscardGuard(); // Review's open job may have unsaved edits
 
   // Opening the day appends this user's rows; the SWR key also keeps a StrictMode double mount to one call.
   const { data: sync, error: syncError, mutate: resync } = useSWR(['jobs-sync', day], () => syncJobDay(day), NO_REVALIDATE);
@@ -70,9 +72,9 @@ export default function JobsDay() {
       {syncError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't sync this day: {messageOf(syncError, 'unknown error')}</p>}
       {(infoError || rowsError) && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load this day: {messageOf(infoError ?? rowsError, 'unknown error')}</p>}
       {step === null ? <LoadingSpinner className="p-6" text="Loading..." /> : (
-      <StepTabs value={step} counts={counts} onChange={(s) => setParams((p) => { const next = new URLSearchParams(p); next.set('step', s); return next; }, { replace: true })}>
+      <StepTabs value={step} counts={counts} onChange={(s) => discard.guard(() => setParams((p) => { const next = new URLSearchParams(p); next.set('step', s); return next; }, { replace: true }))}>
         {step === 'review' ? (
-          <DayReview day={day} onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)}
+          <DayReview day={day} discard={discard} onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)}
             actions={<ActionMenu label="More actions" className="btn text-sm" items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} />} />
         ) : (
           <div className="space-y-4">
@@ -88,6 +90,7 @@ export default function JobsDay() {
         )}
       </StepTabs>
       )}
+      {discard.dialog}
       <SettingsDrawer open={drawer} onClose={() => setDrawer(false)} />
     </div>
   );

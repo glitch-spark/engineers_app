@@ -8,13 +8,14 @@ import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../components/Pagination';
 import type { ExportBody, ScrapedJobsParams, ScrapedRole, SizeBand } from '../api/endpoints';
 
 export type JobScraperKey =
-  | 'site' | 'band' | 'role' | 'from' | 'to' | 'exported' | 'source' | 'dup' | 'q' | 'run' | 'closed' | 'nonswe' | 'sort' | 'page' | 'limit';
+  | 'site' | 'band' | 'role' | 'location' | 'from' | 'to' | 'exported' | 'source' | 'dup' | 'q' | 'run' | 'closed' | 'nonswe' | 'sort' | 'page' | 'limit';
 export type JobScraperUrlValues = Record<JobScraperKey, string>;
 
 export const JOB_SCRAPER_URL_DEFAULTS: JobScraperUrlValues = {
   site: '',
   band: '',
   role: '',
+  location: '',
   from: '',
   to: '',
   exported: '',
@@ -53,6 +54,7 @@ export type JobScraperFilters = {
   site: string;
   band: SizeBand[];
   role: ScrapedRole[];
+  location: (keyof typeof LOCATION_LABEL)[];
   from: string;
   to: string;
   exported: '' | 'yes' | 'no';
@@ -85,6 +87,7 @@ export function parseJobScraperValues(values: JobScraperUrlValues): JobScraperFi
     site: values.site.trim(),
     band: pickList(values.band, SIZE_BAND_LABEL),
     role: pickList(values.role, ROLE_LABEL),
+    location: pickList(values.location, LOCATION_LABEL),
     from: DATE_RE.test(values.from) ? values.from : '',
     to: DATE_RE.test(values.to) ? values.to : '',
     exported: pickOne(values.exported, ['', 'yes', 'no'] as const, ''),
@@ -106,6 +109,7 @@ export function jobScraperListParams(f: JobScraperFilters): ScrapedJobsParams {
   if (f.site) p.site = f.site;
   if (f.band.length) p.size = f.band.join(',');
   if (f.role.length) p.role = f.role.join(',');
+  if (f.location.length) p.location = f.location.join(',');
   if (f.from) p.postedFrom = f.from;
   if (f.to) p.postedTo = f.to;
   if (f.exported) p.exported = f.exported;
@@ -119,10 +123,11 @@ export function jobScraperListParams(f: JobScraperFilters): ScrapedJobsParams {
 
 /** `POST /job-scraper/export` body: same filters as the list, lists as arrays, no paging. */
 export function jobScraperExportBody(f: JobScraperFilters, target: ExportBody['target'], dryRun?: boolean, tab?: string): ExportBody {
-  const { page: _p, limit: _l, size, role, ...rest } = jobScraperListParams(f);
+  const { page: _p, limit: _l, size, role, location, ...rest } = jobScraperListParams(f);
   const body: ExportBody = { ...rest, target };
   if (size) body.size = f.band;
   if (role) body.role = f.role;
+  if (location) body.location = f.location;
   if (tab) body.tab = tab;
   if (dryRun) body.dryRun = true;
   return body;
@@ -135,7 +140,7 @@ export function jobScraperCanClear(values: JobScraperUrlValues): boolean {
 
 /** What Clear puts back. */
 export const JOB_SCRAPER_CLEAR_KEYS: JobScraperKey[] = [
-  'site', 'band', 'role', 'from', 'to', 'exported', 'source', 'dup', 'q', 'run', 'closed', 'nonswe',
+  'site', 'band', 'role', 'location', 'from', 'to', 'exported', 'source', 'dup', 'q', 'run', 'closed', 'nonswe',
 ];
 
 /** Backend timestamps are naive UTC (no "Z"); parse them as UTC. */
@@ -195,7 +200,6 @@ export function dayJobsParams(v: DayUrlValues): Record<string, string> {
   if (posted) p.posted = posted;
   const lists: [string, string[]][] = [
     ['workMode', pickList(v.workMode, WORK_MODE_LABEL)],
-    ['location', pickList(v.location, LOCATION_LABEL)],
     ['seniority', pickList(v.seniority, SENIORITY_LABEL)],
   ];
   for (const [k, l] of lists) if (l.length) p[k] = l.join(',');

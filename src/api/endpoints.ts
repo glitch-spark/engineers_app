@@ -3951,6 +3951,8 @@ export type ScrapedJobsParams = {
   site?: string;
   size?: string;
   role?: string;
+  /** Comma-joined us / worldwide / americas / other / not_stated (from the job facts). */
+  location?: string;
   postedFrom?: string;
   postedTo?: string;
   exported?: 'yes' | 'no';
@@ -4054,7 +4056,7 @@ export const saveSheetSettings = (sheet: Partial<SheetSettings>) => putJSON<Scra
 
 /** `POST /job-scraper/export`: the jobs-list filters as JSON (lists are arrays), plus the target tab. */
 export type ExportBody = {
-  site?: string; size?: string[]; role?: string[]; postedFrom?: string; postedTo?: string;
+  site?: string; size?: string[]; role?: string[]; location?: string[]; postedFrom?: string; postedTo?: string;
   exported?: 'yes' | 'no'; source?: 'scraped' | 'manual'; run?: string; dup?: string; q?: string; sort?: string;
   closed?: 'show'; nonswe?: 'show';
   target: 'day' | 'scraped';

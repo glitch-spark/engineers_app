@@ -1,25 +1,32 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type MouseEvent } from 'react';
 import ConfirmDialog from '../ConfirmDialog';
 import { useUnsavedGuard } from '../profiles/recordFields';
 
 /**
- * A list with the Jobs JobPanel beside it: while the panel has unsaved edits (`onDirty`), `guard(fn)` and `patch` (the URL
- * filters) ask "Discard changes?" first; the page also warns on unload. Render `dialog`. `filtersKey` changes when a filter
- * change is cancelled: key the filter row with it so a debounced search box shows the URL's value again.
+ * A page with the Jobs JobPanel on it: while the panel has unsaved edits (`onDirty`), `guard(fn)` asks "Discard changes?"
+ * before running `fn`; the page also warns on unload. The page owns it (so its own tabs and links can be guarded too) and
+ * renders `dialog`. `guard(fn, true)` marks a filter change: Cancel then bumps `filtersKey`, so a filter row keyed with it
+ * shows the URL's value again (a debounced search box). `link` guards a router `<Link>` click (a new-tab click is let through).
  */
-export function useDiscardGuard<T>(rawPatch: (p: Partial<T>) => void) {
+export function useDiscardGuard() {
   const dirtyRef = useRef(false);
   const [dirty, setDirty] = useState(false);
   useUnsavedGuard(dirty);
   const [leaving, setLeaving] = useState<{ fn: () => void; filter?: boolean } | null>(null);
   const [filtersKey, setFiltersKey] = useState(0);
-  const guard = (fn: () => void) => (dirtyRef.current ? setLeaving({ fn }) : fn());
-  const patch = useCallback((p: Partial<T>) => (dirtyRef.current ? setLeaving({ fn: () => rawPatch(p), filter: true }) : rawPatch(p)), [rawPatch]);
-  const onDirty = (d: boolean) => { dirtyRef.current = d; setDirty(d); };
+  const guard = useCallback((fn: () => void, filter = false) => (dirtyRef.current ? setLeaving({ fn, filter }) : fn()), []);
+  const onDirty = useCallback((d: boolean) => { dirtyRef.current = d; setDirty(d); }, []);
+  const link = (go: () => void) => (e: MouseEvent) => {
+    if (!dirtyRef.current || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    setLeaving({ fn: go });
+  };
   const dialog = (
     <ConfirmDialog open={!!leaving} title="Discard changes?" body="You have unsaved edits to the open job." confirmLabel="Discard" tone="default"
       onCancel={() => { if (leaving?.filter) setFiltersKey((k) => k + 1); setLeaving(null); }}
       onConfirm={() => { const l = leaving; setLeaving(null); onDirty(false); l?.fn(); }} />
   );
-  return { guard, patch, onDirty, filtersKey, dialog };
+  return { guard, onDirty, link, filtersKey, dialog };
 }
+
+export type DiscardGuard = ReturnType<typeof useDiscardGuard>;

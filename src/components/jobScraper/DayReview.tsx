@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useAuth } from '../../auth/useAuth';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
@@ -13,15 +13,17 @@ import ExportModal from './ExportModal';
 import JobPanel, { stepJob } from './JobPanel';
 import ReviewTable, { BulkBar, ReviewRows, type ReviewRowProps } from './ReviewTable';
 import { APPROVE_SM, SKIP_SM } from './reviewFacts';
-import { useDiscardGuard } from './useDiscardGuard';
+import type { DiscardGuard } from './useDiscardGuard';
 
 const n = (x: number) => x.toLocaleString('en-US');
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const DONE_LABEL: Record<api.ReviewStatus, string> = { new: 'back to review', approved: 'approved', skipped: 'skipped' };
 
 /** One person reviews the day's new jobs for the team: filters, one Job · Fit · Posted · Decision table, bulk approve/skip, job panel, export. */
-export default function DayReview({ day, onApproved, exporting = false, onExportClose, actions }: {
+export default function DayReview({ day, onApproved, exporting = false, onExportClose, actions, discard }: {
   day: string;
+  /** The page's unsaved-edits guard (it renders the dialog and guards its own tabs too). */
+  discard: DiscardGuard;
   /** Page actions (the "More actions" menu) at the end of the filter row, before Group by company. */
   actions?: ReactNode;
   onApproved?: () => void;
@@ -32,7 +34,8 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   const { mutate } = useSWRConfig();
   const [values, rawPatch] = useUrlFilters(DAY_URL_DEFAULTS);
   // Panel with unsaved edits: ask before anything that would drop it (another row, filter, tab, page).
-  const { guard, patch, onDirty, filtersKey, dialog } = useDiscardGuard(rawPatch);
+  const { guard, onDirty, filtersKey } = discard;
+  const patch: typeof rawPatch = useCallback((p) => guard(() => rawPatch(p), true), [guard, rawPatch]);
   const baseParams = useMemo(() => dayJobsParams(values), [values]);
   const grouped = values.group !== 'off';
   const params = useMemo(() => (grouped ? { ...baseParams, groups: 'hide' } : baseParams), [baseParams, grouped]);
@@ -110,7 +113,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   const tab = TABS.some(([k]) => k === values.review) ? values.review : 'new';
   const show = { value: tab, onChange: (review: string) => patch({ review }), options: TABS.map(([value, label, count]) => ({ value, label, count: count ?? 0 })) };
   const panel = openId && (
-    <JobPanel key={openId} id={openId} variant="jobs" when={day === teamDay() ? 'today' : `on ${day}`} onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
+    <JobPanel key={openId} id={openId} when={day === teamDay() ? 'today' : `on ${day}`} onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
       onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={changed} onReviewed={(id, status) => mark([id], status)}
       onDirty={onDirty} />
   );
@@ -156,7 +159,6 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
           onClose={() => { onExportClose?.(); void refreshSettings(); }}
           onExported={() => { void refreshSettings(); void mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-day-jobs' && k[1] === day); }} />
       )}
-      {dialog}
       <ConfirmDialog
         open={confirmAll !== null}
         title={confirmAll === 'approved' ? 'Approve every matching job?' : 'Skip every matching job?'}

@@ -9,7 +9,9 @@ const api = vi.hoisted(() => ({ listJobDays: vi.fn(), addJob: vi.fn() }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const auth = vi.hoisted(() => ({ role: 'staff' }));
 vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
-vi.mock('../components/jobScraper/AllJobs', () => ({ default: () => <p>All jobs list</p> }));
+vi.mock('../components/jobScraper/AllJobs', () => ({
+  default: ({ discard }: { discard: { onDirty: (d: boolean) => void } }) => <><p>All jobs list</p><button type="button" onClick={() => discard.onDirty(true)}>edit the open job</button></>,
+}));
 vi.mock('../components/jobScraper/ScraperControls', () => ({
   default: ({ onBrowse }: { onBrowse?: () => void }) => <button type="button" onClick={onBrowse}>Browse all scraped jobs</button>,
 }));
@@ -87,6 +89,22 @@ describe('Jobs tabs', () => {
     renderPage('/jobs?tab=all');
     expect(await screen.findByText('All jobs list')).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'All jobs' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('unsaved panel edits: the Days tab and Add job → the new day ask "Discard changes?" first', async () => {
+    api.addJob.mockResolvedValue({ rowId: 'r1', runId: 'run1', day: '2026-12-08' });
+    renderPage('/jobs?tab=all');
+    fireEvent.click(await screen.findByRole('button', { name: 'edit the open job' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Days' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('All jobs list')).toBeTruthy();
+    expect(search).toBe('?tab=all');
+    fireEvent.click(screen.getByRole('button', { name: '+ Add job' }));
+    fireEvent.change(screen.getByLabelText(/Job link/), { target: { value: 'https://x/a' } });
+    fireEvent.change(screen.getByLabelText(/Description/), { target: { value: 'Text' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Discard' }));
+    expect((await screen.findByTestId('where')).textContent).toBe('/jobs/days/2026-12-08');
   });
 
   it('Scraper ⚙ is admin only; Browse all scraped jobs closes the panel', async () => {

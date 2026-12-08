@@ -14,9 +14,10 @@ vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api
 vi.mock('../components/jobScraper/DayReview', async () => {
   const { useSWRConfig } = await import('swr');
   return {
-    default: ({ day, onApproved, exporting, onExportClose, actions }: { day: string; onApproved?: () => void; exporting?: boolean; onExportClose?: () => void; actions?: ReactNode }) => {
+    default: ({ day, onApproved, exporting, onExportClose, actions, discard }: { day: string; onApproved?: () => void; exporting?: boolean; onExportClose?: () => void; actions?: ReactNode; discard: { onDirty: (d: boolean) => void } }) => {
       const { mutate } = useSWRConfig();
       return <>
+        <button type="button" onClick={() => discard.onDirty(true)}>edit the open job</button>
         <div data-testid="filter-row">{actions}</div>
         <button type="button" onClick={() => { void mutate(['job-scraper-day', day]); onApproved?.(); }}>review body {day}</button>
         {exporting && <button type="button" onClick={onExportClose}>close export</button>}
@@ -186,6 +187,16 @@ describe('JobsDay', () => {
     await waitFor(() => expect(selected()).toMatch(/^Applied/));
     fireEvent.click(screen.getByRole('tab', { name: /^Review/ }));
     await waitFor(() => expect(selected()).toMatch(/^Review/));
+  });
+
+  it('unsaved panel edits on Review: a step tab asks "Discard changes?" first', async () => {
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: 'edit the open job' }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Needs tailoring/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Discard changes?' });
+    expect(selected()).toMatch(/^Review/);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(selected()).toMatch(/^Needs tailoring/));
   });
 
   it('syncs once per mount (StrictMode) and again after an approve', async () => {
