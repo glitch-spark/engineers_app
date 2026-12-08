@@ -26,6 +26,7 @@ export default function ImportSheetDialog({ day, onClose, onImported }: { day: s
   const [error, setError] = useState('');
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const latest = useRef(0); // only the newest preview request may update state
 
   const source: JobSheetSource | null = file ? { file } : sheetUrl.trim() ? { sheetUrl: sheetUrl.trim() } : null;
 
@@ -33,17 +34,25 @@ export default function ImportSheetDialog({ day, onClose, onImported }: { day: s
     setError('');
     setPreview(null);
     setBusy(true);
+    const id = ++latest.current;
     try {
-      setPreview(await previewJobSheet(src));
+      const res = await previewJobSheet(src);
+      if (id === latest.current) setPreview(res);
     } catch (e) {
-      setError(messageOf(e, 'Could not read the sheet'));
+      if (id === latest.current) setError(messageOf(e, 'Could not read the sheet'));
     } finally {
-      setBusy(false);
+      if (id === latest.current) setBusy(false);
     }
   }
 
   const pick = (f: File | null | undefined) => {
-    if (!f) return;
+    if (!f || busy) return;
+    if (!/\.(xlsx|csv)$/i.test(f.name)) {
+      setFile(null);
+      setPreview(null);
+      setError('Use a .xlsx or .csv file.');
+      return;
+    }
     setFile(f);
     setSheetUrl('');
     void run({ file: f });

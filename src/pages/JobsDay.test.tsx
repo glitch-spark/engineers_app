@@ -276,6 +276,25 @@ describe('JobsDay', () => {
     await waitFor(() => expect(api.previewJobSheet).toHaveBeenCalledWith({ file: g }));
   });
 
+  it('a wrong file type shows a message and does not preview', async () => {
+    await openImport();
+    fireEvent.change(screen.getByTestId('sheet-file'), { target: { files: [new File(['x'], 'cv.pdf')] } });
+    expect((await screen.findByRole('alert')).textContent).toBe('Use a .xlsx or .csv file.');
+    expect(api.previewJobSheet).not.toHaveBeenCalled();
+  });
+
+  it('a drop while a preview is in flight is ignored', async () => {
+    let done!: (v: unknown) => void;
+    api.previewJobSheet.mockReturnValue(new Promise((r) => { done = r; }));
+    await openImport();
+    fireEvent.change(screen.getByTestId('sheet-file'), { target: { files: [csv()] } });
+    await waitFor(() => expect(api.previewJobSheet).toHaveBeenCalledTimes(1));
+    fireEvent.drop(screen.getByText(/jobs\.csv/).closest('label')!, { dataTransfer: { files: [new File(['x'], 'b.xlsx')] } });
+    expect(api.previewJobSheet).toHaveBeenCalledTimes(1);
+    done({ title: 'T', total: 1, withDescription: 0, urlOnly: 1 });
+    expect(await screen.findByText('1 new')).toBeTruthy();
+  });
+
   it('Download template saves a CSV with Company, Link, Description', async () => {
     const make = vi.fn(() => 'blob:x');
     URL.createObjectURL = make; URL.revokeObjectURL = vi.fn();
