@@ -1,6 +1,7 @@
 import type { ScraperSiteRun } from '../api/endpoints';
 
 export const OTHER = 'Other / low volume';
+export const UNAVAILABLE = 'Not available to run';
 
 const GROUPS: [string, string[]][] = [
   ['Large job boards', ['jobright', 'builtin', 'wearedevelopers', 'dice', 'linkedin', 'tealhq', 'levelsfyi', 'hiringcafe', 'simplify',
@@ -20,11 +21,12 @@ const ALIASES: Record<string, string> = {
 };
 const canonical = (site: string) => ALIASES[site] ?? site;
 
-/** One shown site: `ids` are the scraper's runnable ids behind it (empty: it can't be run). */
+/** One shown site: `ids` are the scraper's runnable ids behind it (empty: it can't be run, so it sits in UNAVAILABLE). */
 export type SiteRow = { name: string; ids: string[]; count: number; run: ScraperSiteRun | null };
 export type SiteGroup = { name: string; sites: SiteRow[]; count: number };
 
-/** Runnable sites plus sites with jobs, merged by alias, grouped (fixed order, Other last) and sorted by count. */
+/** Runnable sites plus sites with jobs, merged by alias, grouped (fixed order, Other, then UNAVAILABLE for sites the
+ *  scraper doesn't offer) and sorted by count. */
 export function groupSites(runnable: string[], counts: { site: string; seen: number }[], runs: Record<string, ScraperSiteRun>): SiteGroup[] {
   const rows = new Map<string, SiteRow>();
   const row = (site: string) => {
@@ -39,9 +41,10 @@ export function groupSites(runnable: string[], counts: { site: string; seen: num
     if (!it.run || (r.finishedAt ?? '') > (it.run.finishedAt ?? '')) it.run = r;
   }
   rows.delete('manual'); // hand-added jobs, not a scrape site
-  return [...GROUPS.map(([g]) => g), OTHER]
+  const groupOf = (r: SiteRow) => (r.ids.length ? GROUP_OF.get(r.name) ?? OTHER : UNAVAILABLE);
+  return [...GROUPS.map(([g]) => g), OTHER, UNAVAILABLE]
     .map((name) => {
-      const sites = [...rows.values()].filter((r) => (GROUP_OF.get(r.name) ?? OTHER) === name)
+      const sites = [...rows.values()].filter((r) => groupOf(r) === name)
         .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
       return { name, sites, count: sites.reduce((n, s) => n + s.count, 0) };
     })

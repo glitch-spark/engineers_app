@@ -311,9 +311,9 @@ describe('DayReview (jobs variant) panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Senior Backend Engineer' }));
     const panel = await screen.findByRole('complementary', { name: 'Job details' });
     expect(await within(panel).findByRole('heading', { name: 'Senior Backend Engineer', level: 2 })).toBeTruthy();
-    expect(within(panel).getByText('About the role')).toBeTruthy();
-    expect(within(panel).queryByLabelText('Company')).toBeNull();
-    expect(within(panel).getByRole('link', { name: 'Open posting ↗' }).getAttribute('href')).toBe('https://x/j1');
+    expect((within(panel).getByLabelText('Description') as HTMLTextAreaElement).value).toBe('About the role');
+    expect(within(panel).getByLabelText('Company')).toBeTruthy();
+    expect(within(panel).getByRole('link', { name: 'Open ↗' }).getAttribute('href')).toBe('https://x/j1');
     fireEvent.click(within(panel).getByRole('button', { name: 'Next ›' }));
     expect(await screen.findByRole('heading', { name: 'Platform Engineer', level: 2 })).toBeTruthy();
   });

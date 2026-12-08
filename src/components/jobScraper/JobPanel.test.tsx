@@ -150,9 +150,8 @@ describe('JobPanel (jobs variant)', () => {
     expect(screen.getByText('Acme · Remote')).toBeTruthy();
     expect(screen.getByText(/Backend · Remote · 5k\+ · posted \d+d ago/)).toBeTruthy();
     expect(screen.getByText('US citizens only')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Description' })).toBeTruthy();
-    expect(screen.getByText('Build things')).toBeTruthy();
-    expect(screen.getByText('Keys: A approve · S skip · J/K next/previous · E edit')).toBeTruthy();
+    expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('Build things');
+    expect(screen.getByText('Keys: A approve · S skip · J/K next/previous')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Next ›' }));
     expect(onMove).toHaveBeenCalledWith(1);
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
@@ -160,12 +159,67 @@ describe('JobPanel (jobs variant)', () => {
     await waitFor(() => expect(onAdvance).toHaveBeenCalled());
   });
 
-  it('Edit details switches to the edit form; Cancel goes back', async () => {
+  const typeIn = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  it('opens straight in the edit form, no Save/Cancel until something changes', async () => {
     renderJobs();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
-    expect(screen.getByLabelText('Company')).toBeTruthy();
+    expect(((await screen.findByLabelText('Company')) as HTMLInputElement).value).toBe('Acme');
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Backend Engineer');
+    expect((screen.getByLabelText('Posted date') as HTMLInputElement).value).toBe('2026-12-02');
+    expect(screen.queryByRole('button', { name: 'Edit details' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'Open ↗' })).toHaveLength(1);
+    typeIn('Company', 'Acme Inc');
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByLabelText('Company')).toBeNull();
+    expect((screen.getByLabelText('Company') as HTMLInputElement).value).toBe('Acme');
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('typing in a field does not fire shortcuts; Esc blurs the field and keeps the panel open', async () => {
+    renderJobs();
+    const company = (await screen.findByLabelText('Company')) as HTMLInputElement;
+    company.focus();
+    for (const key of ['a', 's', 'j', 'k', 'e']) fireEvent.keyDown(company, { key });
+    expect(api.reviewDayJobs).not.toHaveBeenCalled();
+    expect(onMove).not.toHaveBeenCalled();
+    fireEvent.keyDown(company, { key: 'Escape' });
+    expect(document.activeElement).not.toBe(company);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('Approve with unsaved edits saves first, then approves', async () => {
+    api.updateScrapedJob.mockResolvedValue({ ...DETAIL, company: 'Acme Inc' });
+    renderJobs();
+    await screen.findByLabelText('Company');
+    typeIn('Company', 'Acme Inc');
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(onAdvance).toHaveBeenCalled());
+    expect(api.updateScrapedJob).toHaveBeenCalledWith('j1', { company: 'Acme Inc' });
+    expect(api.updateScrapedJob.mock.invocationCallOrder[0]).toBeLessThan(api.reviewDayJobs.mock.invocationCallOrder[0]);
+  });
+
+  it('a failed save shows the error and does not approve', async () => {
+    api.updateScrapedJob.mockRejectedValue(new Error('That link belongs to another job'));
+    renderJobs();
+    await screen.findByLabelText('Company');
+    typeIn('Link', 'https://x/other');
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('That link belongs to another job');
+    expect(api.reviewDayJobs).not.toHaveBeenCalled();
+    expect(onAdvance).not.toHaveBeenCalled();
+  });
+
+  it('Next with unsaved edits asks "Discard changes?"', async () => {
+    renderJobs();
+    await screen.findByLabelText('Company');
+    typeIn('Company', 'Acme Inc');
+    fireEvent.click(screen.getByRole('button', { name: 'Next ›' }));
+    expect(onMove).not.toHaveBeenCalled();
+    expect(screen.getByText('Discard changes?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(onMove).toHaveBeenCalledWith(1);
   });
 
   it('edited fields keep their Undo outside the form', async () => {
@@ -176,19 +230,36 @@ describe('JobPanel (jobs variant)', () => {
     await waitFor(() => expect(api.undoScrapedJobEdit).toHaveBeenCalledWith('j1', 'title'));
   });
 
-  it('no stored description: loads it once, shows it and puts it in the edit form', async () => {
+  it('no stored description: loads it once and fills the untouched field', async () => {
     api.getScrapedJob.mockResolvedValue({ ...DETAIL, description: '' });
     let done: (v: unknown) => void = () => {};
     api.fetchScrapedJobDescription.mockReturnValue(new Promise((r) => { done = r; }));
     renderJobs();
     expect(await screen.findByText('Loading description…')).toBeTruthy();
     done({ description: 'Fetched text', status: 'ok' });
-    expect(await screen.findByText('Fetched text')).toBeTruthy();
+    await waitFor(() => expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('Fetched text'));
     expect(api.fetchScrapedJobDescription).toHaveBeenCalledTimes(1);
     expect(api.fetchScrapedJobDescription).toHaveBeenCalledWith('j1');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit details' }));
-    expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('Fetched text');
-    expect(api.fetchScrapedJobDescription).toHaveBeenCalledTimes(1);
+  });
+
+  it('a fetched description does not overwrite what the user typed', async () => {
+    api.getScrapedJob.mockResolvedValue({ ...DETAIL, description: '' });
+    let done: (v: unknown) => void = () => {};
+    api.fetchScrapedJobDescription.mockReturnValue(new Promise((r) => { done = r; }));
+    renderJobs();
+    await screen.findByText('Loading description…');
+    typeIn('Description', 'My own text');
+    done({ description: 'Fetched text', status: 'ok' });
+    await waitFor(() => expect(api.getScrapedJob).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 20));
+    expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('My own text');
+  });
+
+  it('scraper variant still opens in the read view', async () => {
+    renderPanel();
+    await screen.findByText('Backend Engineer');
+    expect(screen.queryByLabelText('Company')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy();
   });
 
   it('a closed posting says so', async () => {
@@ -203,7 +274,7 @@ describe('JobPanel (jobs variant)', () => {
     api.fetchScrapedJobDescription.mockResolvedValueOnce({ description: '', status: 'failed', reason: 'timed out' });
     renderJobs();
     expect(await screen.findByText(/Couldn't load the description/)).toBeTruthy();
-    expect(screen.getAllByRole('link', { name: 'Open posting ↗' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'Open posting ↗' })).toHaveLength(1);
     api.fetchScrapedJobDescription.mockResolvedValueOnce({ description: 'Second try', status: 'ok' });
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Second try')).toBeTruthy();
