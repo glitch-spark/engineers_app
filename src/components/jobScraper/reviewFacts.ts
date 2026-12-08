@@ -17,7 +17,7 @@ export function postedAge(postedAt: string | null, now = new Date()) {
 export function jobFit({ role, sizeBand, facts }: Facts) {
   const seniority = facts?.seniority && (SENIORITY_LABEL[facts.seniority as keyof typeof SENIORITY_LABEL] ?? facts.seniority);
   const mode = facts?.workMode && facts.workMode !== 'unknown' ? WORK_MODE_LABEL[facts.workMode] : '';
-  return [ROLE_LABEL[role], seniority, mode, sizeBand !== 'unknown' && SIZE_BAND_LABEL[sizeBand]].filter(Boolean).join(' · ');
+  return [role !== 'unknown' && ROLE_LABEL[role], seniority, mode, sizeBand !== 'unknown' && SIZE_BAND_LABEL[sizeBand]].filter(Boolean).join(' · ');
 }
 
 /** The amber line: what the old fact tags flagged (clearance, work authorization) plus a non-engineering role. */

@@ -3920,7 +3920,7 @@ export const getTiming = (
 export type SizeBand = 'le1k' | '1k_5k' | 'gt5k' | 'unknown';
 export type ScrapedRole =
   | 'backend' | 'fullstack' | 'frontend' | 'mobile' | 'ml_ai'
-  | 'data' | 'devops_sre' | 'other_swe' | 'non_swe';
+  | 'data' | 'devops_sre' | 'other_swe' | 'non_swe' | 'unknown';
 
 export type ScrapedJob = {
   id: string;

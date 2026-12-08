@@ -46,6 +46,7 @@ export const ROLE_LABEL: Record<ScrapedRole, string> = {
   devops_sre: 'DevOps/SRE',
   other_swe: 'Other SWE',
   non_swe: 'Not SWE',
+  unknown: 'Unknown',
 };
 
 export type JobScraperFilters = {
