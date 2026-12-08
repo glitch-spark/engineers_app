@@ -36,10 +36,10 @@ const tableCounts = vi.hoisted(() => ({ value: { ready: 5, tailored: 4, ready_to
 vi.mock('../components/jobs/StepTable', async () => {
   const { useEffect } = await import('react');
   return {
-    default: ({ step, leading, ...p }: { step: string; day: string; profile: string; leading?: ReactNode; dayLink?: (d: string) => { to: string }; onCounts?: (c: unknown) => void; discard?: { onDirty: (d: boolean) => void } }) => {
+    default: ({ step, leading, ...p }: { step: string; day: string; profile: string; leading?: ReactNode; onCounts?: (c: unknown) => void; discard?: { onDirty: (d: boolean) => void } }) => {
       const { onCounts } = p;
       useEffect(() => { onCounts?.(tableCounts.value); }, [onCounts]);
-      return <>{leading}<button type="button" onClick={() => p.discard?.onDirty(true)}>panel edit</button><p>table {step}</p><p data-testid="table-props">{JSON.stringify({ day: p.day, profile: p.profile, dayHref: p.dayLink?.('2026-12-05').to })}</p></>;
+      return <>{leading}<button type="button" onClick={() => p.discard?.onDirty(true)}>panel edit</button><p>table {step}</p><p data-testid="table-props">{JSON.stringify({ day: p.day, profile: p.profile })}</p></>;
     },
   };
 });
@@ -182,7 +182,7 @@ describe('Jobs pipeline', () => {
   it('steps 2-5 are one day\'s, counts come from the table, and ?step=&day= is linkable', async () => {
     renderAt('/jobs?step=ready&day=2026-12-06');
     expect(await screen.findByText('table ready')).toBeTruthy();
-    expect(props()).toEqual({ day: '2026-12-06', profile: '', dayHref: '/jobs?step=ready&day=2026-12-05' });
+    expect(props()).toEqual({ day: '2026-12-06', profile: '' });
     await waitFor(() => expect(screen.getByRole('tab', { name: /^To tailor 5/ })).toBeTruthy());
     expect(screen.getByRole('tab', { name: /^To prepare 4/ })).toBeTruthy();
     expect(screen.getByRole('tab', { name: /^To apply 2/ })).toBeTruthy();

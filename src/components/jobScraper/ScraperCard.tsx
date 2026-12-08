@@ -78,7 +78,7 @@ export default function ScraperCard({ status, sites, onChanged, counts, links, c
       {status.activeRun && (
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn" onClick={() => setView(true)}>View run</button>
-          {canRun && <button type="button" className="btn" disabled={busy || status.activeRun.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>}
+          {canRun && <button type="button" className="btn-outline text-red-600 dark:text-red-400" disabled={busy || status.activeRun.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>}
         </div>
       )}
       <div className="border-t border-black/10 pt-3 dark:border-white/10">

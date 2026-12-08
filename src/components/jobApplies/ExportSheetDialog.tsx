@@ -29,7 +29,7 @@ const s = (n: number) => (n === 1 ? '' : 's');
 const COUNTS = ['ready', 'readyTemplate', 'readyTailored', 'added', 'waiting', 'needsTailoring', 'tailoring', 'alreadyExported', 'noFile'] as const;
 
 /**
- * Apply rows of jobs from several runs (the Jobs page's All days scope): each run exports its own jobs of the scope,
+ * Apply rows of jobs from several runs: each run exports its own jobs of the scope,
  * one after the other into the same tab; the counts add up. A run that fails doesn't stop the others (`failed`);
  * throws when every run failed.
  */

@@ -6,7 +6,7 @@ export async function saveResumes(runId: string, body: api.JobApplyDownloadReque
   return saveResumesAcross([{ runId, body }]);
 }
 
-/** The same for jobs of several runs (the Jobs page's All days scope), with one toast. */
+/** The same for jobs of several runs, with one toast. */
 export async function saveResumesAcross(parts: { runId: string; body: api.JobApplyDownloadRequest }[]): Promise<void> {
   try {
     const { downloaded, skipped } = await api.downloadJobApplyResumesAcross(parts);

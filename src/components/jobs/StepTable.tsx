@@ -1,12 +1,10 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
 import useSWR from 'swr';
 import {
-  cancelJobApplyTailoring, getResumeJob, listAllJobRows, listJobRows, retryJobApplyRun, type JobApplyExportScope, setJobRowHidden,
+  cancelJobApplyTailoring, getResumeJob, listJobRows, retryJobApplyRun, type JobApplyExportScope, setJobRowHidden,
   setJobRowsReady, tailorAllJobApplies, type JobRowItem, type JobRowsResult, type JobsStep,
 } from '../../api/endpoints';
 import { answersText } from '../interview/ApplicationQuestions';
-import Pagination from '../Pagination';
 import ActionMenu from '../ActionMenu';
 import ConfirmDialog from '../ConfirmDialog';
 import ExportSheetDialog from '../jobApplies/ExportSheetDialog';
@@ -48,18 +46,14 @@ async function settle<T>(calls: Promise<T>[]) {
 const partial = (r: { failed: number; total: number; reason: unknown }, verb: string) =>
   r.failed > 0 && !!notify.error(null, `${verb} ${r.total - r.failed} of ${r.total} runs · ${r.failed} failed: ${messageOf(r.reason, 'unknown error')}`);
 
-const PAGE = 50; // All days scope
-const POLL_CAP = 10 * 60_000; // All days: stop polling a run that looks stuck
-
 /**
- * Steps 2 to 4 of a day, or of every day still kept (`day` "all": paged, with a Day column; each job's actions go to
- * its own day's run). Jobs with per-profile chips, row and bulk actions. Tailoring is the only AI action here and
+ * Steps 2 to 4 of a day. Jobs with per-profile chips, row and bulk actions. Tailoring is the only AI action here and
  * never asks for cover letters.
  */
-export default function StepTable({ day, runId, step, minMatch, modelCostUsd, onChanged, onCounts, profile = '', leading, dayLink, discard, filtered = !!profile, onClearFilters }: {
-  /** A day, or "all". */
+export default function StepTable({ day, runId, step, minMatch, modelCostUsd, onChanged, onCounts, profile = '', leading, discard, filtered = !!profile, onClearFilters }: {
+  /** The day. */
   day: string;
-  /** The day's run (a day); in All days each job carries its own. */
+  /** The day's run; else each job carries its own. */
   runId?: string;
   /** The API's step: `tailored` is To prepare; `ready_to_apply` lists one item per marked profile × job. */
   step: Exclude<JobsStep, 'hidden'>;
@@ -67,14 +61,12 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   profile?: string;
   /** The profile filter's control, shown at the left of the toolbar. */
   leading?: ReactNode;
-  /** All days: a job's Day link, which sets the Day filter (its click goes through the page's discard guard). */
-  dayLink?: (day: string) => { to: string; onClick: (e: MouseEvent) => void };
   minMatch: number;
   /** Typical cost of tailoring one resume with the chosen model; null when unknown. */
   modelCostUsd: number | null;
   /** Counts on the tabs may have moved. */
   onChanged: () => void;
-  /** Each response's counts (All days takes the tab pills from here). */
+  /** Each response's counts (the tab pills take them from here). */
   onCounts?: (counts: Record<JobsStep, number>) => void;
   /** The page's unsaved-changes guard: the panel reports its unsaved work; another row, page or Hidden asks first. */
   discard?: DiscardGuard;
@@ -90,25 +82,13 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<{ rowId: string; runId?: string; accountId?: string } | null>(null);
   const openId = open?.rowId ?? null;
-  const [pageNo, setPageNo] = useState(1);
-  const all = day === 'all';
-  const [stuck, setStuck] = useState(false); // All days: a page run kept scoring past POLL_CAP
 
-  const { data, error, mutate } = useSWR<JobRowsResult>(['jobs-table', day, view, runId, profile, all ? pageNo : 0],
-    () => (all ? listAllJobRows(view, { profile, page: pageNo, limit: PAGE }) : listJobRows(day, view, runId, { profile })), {
+  const { data, error, mutate } = useSWR<JobRowsResult>(['jobs-table', day, view, runId, profile],
+    () => listJobRows(day, view, runId, { profile }), {
     revalidateOnFocus: false,
-    refreshInterval: (d) => (d?.items.some(isTailoring) ? 5000 : stuck ? 0 : scoringPoll(d?.runStatus)),
+    refreshInterval: (d) => (d?.items.some(isTailoring) ? 5000 : scoringPoll(d?.runStatus)),
   });
-  // All days: the server says "running" only for runs of this page's jobs; stop after POLL_CAP and say so.
-  const scoring = all && scoringPoll(data?.runStatus) > 0;
-  useEffect(() => {
-    if (!scoring) return setStuck(false);
-    const t = window.setTimeout(() => setStuck(true), POLL_CAP);
-    return () => window.clearTimeout(t);
-  }, [scoring]);
   useEffect(() => { if (data) onCounts?.(data.counts); }, [data, onCounts]);
-  // An action emptied the last page: go back one.
-  useEffect(() => { if (all && data && !data.items.length && pageNo > 1) setPageNo((p) => p - 1); }, [all, data, pageNo]);
   const items = data?.items ?? [];
   // To apply lists one item per marked profile × job; selection and keys are per item there.
   const perProfile = step === 'ready_to_apply' && !showHidden;
@@ -130,8 +110,6 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
     return [...m];
   };
   const runs = runId ? [runId] : [...new Set(items.map((r) => r.runId).filter((r): r is string => !!r))];
-  // All days lists one page at a time: say so when there's more than this page.
-  const onPage = all && (data?.pagination?.total ?? 0) > items.length ? ' on this page' : '';
   const sum = <T extends object>(rs: T[], k: keyof T) => rs.reduce((n, r) => n + (Number(r[k]) || 0), 0);
   const guard = (fn: () => void) => (discard ? discard.guard(fn) : fn());
   // Another job asks first; the same job at another profile keeps the panel (and its edits), so nothing to ask.
@@ -213,10 +191,6 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
     if (partial(r, 'Undid')) return;
     notify.success(`Moved ${its.length} back to To prepare`);
   }, 'Could not undo');
-  const dayCell = (r: JobRowItem) => {
-    const l = r.day ? dayLink?.(r.day) : undefined;
-    return r.day && (l ? <Link className="link" to={l.to} onClick={l.onClick}>{r.day}</Link> : r.day);
-  };
   /**
    * Copy what applying needs (the item's resume record): its cover letter or its answers. Safari only allows a
    * clipboard write in the click itself, so the text goes in as a promise (ClipboardItem); writeText where missing.
@@ -265,13 +239,13 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
         {live && (
           <>
             {step === 'ready' && <ActionMenu label="More actions" className={SKIP_SM} items={[
-              { label: `Cancel tailoring${onPage && ' for days on this page'}`, onSelect: () => void run(async () => {
+              { label: `Cancel tailoring`, onSelect: () => void run(async () => {
                 const r = await settle(runs.map((id) => cancelJobApplyTailoring(id)));
                 if (partial(r, 'Cancelled')) return;
                 const cancelled = sum(r.ok, 'cancelled');
                 notify.success(cancelled ? `Cancelled ${cancelled} queued resume${s(cancelled)}` : 'Nothing was waiting in the queue');
               }, 'Could not cancel tailoring') },
-              { label: `Retry failed${onPage && ' for days on this page'}`, onSelect: () => void run(async () => {
+              { label: `Retry failed`, onSelect: () => void run(async () => {
                 const r = await settle(runs.map((id) => retryJobApplyRun(id)));
                 if (partial(r, 'Retried')) return;
                 const reset = sum(r.ok, 'reset');
@@ -279,9 +253,9 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
               }, 'Could not retry') },
             ]} />}
             {step === 'ready'
-              ? <button type="button" className={APPROVE_SM} disabled={busy || !ids.length} onClick={() => void askTailorAll()}>{onPage ? `Tailor ${ids.length}${onPage}` : `Tailor all ${ids.length}`}</button>
+              ? <button type="button" className={APPROVE_SM} disabled={busy || !ids.length} onClick={() => void askTailorAll()}>Tailor all {ids.length}</button>
               : <button type="button" className={step === 'tailored' ? SKIP_SM : APPROVE_SM} disabled={!total} onClick={() => download(items)}>
-                {onPage ? `Download ${total} ${unit(total)}${onPage}` : `Download all ${total} ${unit(total)}`}
+                Download all {total} {unit(total)}
               </button>}
           </>
         )}
@@ -316,7 +290,6 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
                 <th className="w-[70px] px-2 py-2.5">Match</th>
                 <th className="w-[70px] px-2 py-2.5">Posted</th>
                 {perProfile ? <><th className="px-2 py-2.5">Profile</th><th className="px-2 py-2.5">Resume</th></> : <th className="px-2 py-2.5">Resume per profile</th>}
-                {all && <th className="w-[90px] px-2 py-2.5">Day</th>}
                 <th className="py-2.5 pl-2 pr-4 text-right"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -349,7 +322,6 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
                     ) : (
                       <td className="px-2 py-3"><ProfileChips profiles={live ? profilesFor(r) : r.profiles} minMatch={minMatch} onPick={(accountId) => openRow({ rowId: r.rowId, runId: r.runId, accountId })} /></td>
                     )}
-                    {all && <td className="whitespace-nowrap px-2 py-3 text-[13px]">{dayCell(r)}</td>}
                     <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right">
                       {p ? (
                         <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
@@ -379,9 +351,6 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
           </table>
         )}
       </div>
-      {stuck && <p role="status" className="text-[13px] text-muted">Still scoring some of these days — refresh the page to check again.</p>}
-      {/* The open panel stays across pages (it loads its own job), so a page change loses nothing: no prompt. */}
-      {all && <Pagination label="Jobs pages" info={data?.pagination} onPage={(p) => { setPageNo(p); clear(); }} />}
       <ConfirmDialog open={!!confirm} tone="default" title="Tailor all" confirmLabel="Yes, tailor" busy={busy}
         body={confirm && `Tailor ${confirm.queued} resume${s(confirm.queued)} for ${confirm.rowIds.length} job${s(confirm.rowIds.length)}${modelCostUsd == null ? '' : ` · about ${formatUsd(modelCostUsd * confirm.queued)}`}${confirm.cap ? ` · ${confirm.cap} not queued (daily limit)` : ''}`}
         onCancel={() => setConfirm(null)}

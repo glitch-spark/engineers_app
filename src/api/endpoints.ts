@@ -3126,7 +3126,7 @@ export async function downloadJobApplyResumes(
 }
 
 /**
- * The same download for jobs of several runs (the Jobs page's All days scope) into one folder. A `<Profile>/<Company>`
+ * The same download for jobs of several runs into one folder. A `<Profile>/<Company>`
  * folder another run already uses gets " (2)"; without folder access each run is its own zip.
  */
 export async function downloadJobApplyResumesAcross(
@@ -4362,22 +4362,17 @@ export interface JobRowsFilter {
   profile?: string;
 }
 
-/** One step's jobs and every step's counts: a day's (with its `runId`) or All days' (paged). */
+/** One step's jobs and every step's counts: a day's (with its `runId`). */
 export interface JobRowsResult {
   runId?: string | null;
   runStatus?: string | null;
   minMatch: number;
   items: JobRowItem[];
   counts: Record<JobsStep, number>;
-  pagination?: Pagination;
 }
 
 export const listJobRows = (day: string, step: JobsStep, runId?: string, filter: JobRowsFilter = {}) =>
   apiFetch<JobRowsResult & { runId: string | null }>(`/jobs/days/${day}/rows${qs({ step, runId, ...filter })}`);
-
-/** Steps 2-5 of the Jobs page across every day still kept (30 days), paged; each item carries its runId and day. */
-export const listAllJobRows = (step: JobsStep, params: JobRowsFilter & { page?: number; limit?: number } = {}) =>
-  apiFetch<JobRowsResult & { pagination: Pagination }>(`/jobs/rows${qs({ step, ...params })}`);
 
 /** One job with ALL the caller's selected profiles (the side panel); the table's rows list only the tab's. */
 export const getJobRow = (rowId: string) => apiFetch<JobRowItem>(`/jobs/rows/${rowId}`);

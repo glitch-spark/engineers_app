@@ -42,7 +42,7 @@ export default function RunDetail({ runId, onClose, onChanged }: { runId: string
       onClose={onClose}
       footer={run && (
         <div className="flex items-center justify-end gap-2">
-          {active && isAdmin && <button type="button" className="btn" disabled={run.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>}
+          {active && isAdmin && <button type="button" className="btn-outline text-red-600 dark:text-red-400" disabled={run.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>}
         </div>
       )}
     >

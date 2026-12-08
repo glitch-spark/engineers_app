@@ -105,7 +105,7 @@ export default function Jobs() {
   }
 
   if (params.get('tab') !== null || raw === 'all-jobs') return <Navigate to="/jobs" replace />; // the old Days / All jobs tabs: the days list
-  if (rawStep && rawStep !== 'review' && !dayParam) return <Navigate to="/jobs" replace />; // a table step is always one day's (the old All days scope)
+  if (rawStep && rawStep !== 'review' && !dayParam) return <Navigate to="/jobs" replace />;
   if (raw && LEGACY_STEP[raw]) { // old step names
     const next = new URLSearchParams(params);
     next.set('step', LEGACY_STEP[raw]);
@@ -162,7 +162,6 @@ export default function Jobs() {
             )}
             <StepTable key={tableKey} day={filterDay} step={API_STEP[step]} minMatch={settings?.minMatch ?? 80} profile={profile} leading={filters}
               discard={discard} filtered={!!profile} onClearFilters={clearFilters}
-              dayLink={(d) => ({ to: `/jobs?step=${step}&day=${d}`, onClick: discard.link(() => setParams({ step, day: d })) })}
               modelCostUsd={models?.models.find((m) => m.id === modelId)?.estCostUsd ?? null}
               onChanged={() => void mutate((k) => Array.isArray(k) && k[0] === 'jobs-days')} onCounts={onCounts} />
           </div>
