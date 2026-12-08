@@ -2122,6 +2122,8 @@ export function enqueueResumeJob(body: {
 }
 
 export function listResumeJobs(params?: {
+  /** Only resumes not tied to a Jobs-page run (the day page's "Older resumes"). */
+  older?: boolean;
   accountId?: string;
   company?: string;
   q?: string;
@@ -3120,7 +3122,28 @@ export async function downloadJobApplyResumes(
   runId: string,
   body: JobApplyDownloadRequest,
 ): Promise<{ downloaded: number; skipped: number }> {
-  const plan = await postJSON<{ files: JobApplyDownloadFile[]; skipped: number }>(`/job-applies/runs/${runId}/download-files`, body);
+  return downloadJobApplyResumesAcross([{ runId, body }]);
+}
+
+/**
+ * The same download for jobs of several runs (the Jobs page's All days scope) into one folder. A `<Profile>/<Company>`
+ * folder another run already uses gets " (2)"; without folder access each run is its own zip.
+ */
+export async function downloadJobApplyResumesAcross(
+  parts: { runId: string; body: JobApplyDownloadRequest }[],
+): Promise<{ downloaded: number; skipped: number }> {
+  const plans = await Promise.all(parts.map((p) =>
+    postJSON<{ files: JobApplyDownloadFile[]; skipped: number }>(`/job-applies/runs/${p.runId}/download-files`, p.body)));
+  const taken = new Set<string>();
+  const plan = {
+    skipped: plans.reduce((n, p) => n + p.skipped, 0),
+    files: plans.flatMap((p) => p.files.map((f) => {
+      let folder = f.folder;
+      for (let k = 2; taken.has(folder); k++) folder = `${f.folder} (${k})`;
+      taken.add(folder);
+      return { ...f, folder };
+    })),
+  };
   if (!plan.files.length) return { downloaded: 0, skipped: plan.skipped };
   const token = getToken();
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
@@ -3173,18 +3196,21 @@ export async function downloadJobApplyResumes(
     }
   }
 
-  // Fallback: one zip with the same folders.
-  const res = await fetch(`${BASE_URL}/job-applies/runs/${runId}/download-zip`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    let message = `HTTP ${res.status}`;
-    try { const data = await res.json(); message = data.error || data.detail || message; } catch { /* ignore */ }
-    throw new Error(message);
+  // Fallback: one zip with the same folders (per run).
+  for (const [i, { runId, body }] of parts.entries()) {
+    if (!plans[i].files.length) continue;
+    const res = await fetch(`${BASE_URL}/job-applies/runs/${runId}/download-zip`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      let message = `HTTP ${res.status}`;
+      try { const data = await res.json(); message = data.error || data.detail || message; } catch { /* ignore */ }
+      throw new Error(message);
+    }
+    _saveBlob(await res.blob(), _filenameFromCD(res.headers.get('Content-Disposition'), 'resumes.zip'));
   }
-  _saveBlob(await res.blob(), _filenameFromCD(res.headers.get('Content-Disposition'), 'resumes.zip'));
   return { downloaded: plan.files.length, skipped: plan.skipped };
 }
 
@@ -4295,6 +4321,9 @@ export interface JobProfileItem {
 
 export interface JobRowItem {
   rowId: string;
+  /** The job's Jobs-page run (actions go to it) and that run's day. */
+  runId?: string;
+  day?: string | null;
   url: string;
   company: string;
   title: string;
@@ -4318,9 +4347,28 @@ export const listJobDays = (limit = 30) => apiFetch<JobDay[]>(`/jobs/days?limit=
 export const syncJobDay = (day: string) =>
   postJSON<{ runId: string | null; added: number; status: string | null }>(`/jobs/days/${day}/sync`, {});
 
-export const listJobRows = (day: string, step: JobsStep, runId?: string) =>
-  apiFetch<{ runId: string | null; runStatus?: string | null; minMatch: number; items: JobRowItem[]; counts: Record<JobsStep, number> }>(
-    `/jobs/days/${day}/rows?step=${step}${runId ? `&runId=${encodeURIComponent(runId)}` : ''}`);
+/** Search (job title or company) and profile filters of a step's list; they narrow the counts too. */
+export interface JobRowsFilter {
+  q?: string;
+  profile?: string;
+}
+
+/** One step's jobs and every step's counts: a day's (with its `runId`) or All days' (paged). */
+export interface JobRowsResult {
+  runId?: string | null;
+  runStatus?: string | null;
+  minMatch: number;
+  items: JobRowItem[];
+  counts: Record<JobsStep, number>;
+  pagination?: Pagination;
+}
+
+export const listJobRows = (day: string, step: JobsStep, runId?: string, filter: JobRowsFilter = {}) =>
+  apiFetch<JobRowsResult & { runId: string | null }>(`/jobs/days/${day}/rows${qs({ step, runId, ...filter })}`);
+
+/** The day page's All days scope: one step across every day still kept (30 days), paged; each item carries its runId and day. */
+export const listAllJobRows = (step: JobsStep, params: JobRowsFilter & { page?: number; limit?: number } = {}) =>
+  apiFetch<JobRowsResult & { pagination: Pagination }>(`/jobs/rows${qs({ step, ...params })}`);
 
 /** One job with ALL the caller's selected profiles (the side panel); the table's rows list only the tab's. */
 export const getJobRow = (rowId: string) => apiFetch<JobRowItem>(`/jobs/rows/${rowId}`);

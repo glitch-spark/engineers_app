@@ -5,6 +5,7 @@ import type { ResumeJob, ScreeningPair } from '../../api/endpoints';
 import ModelSelect from '../ModelSelect';
 import { useModelChoice } from '../../lib/useModelChoice';
 import { notify } from '../../lib/notify';
+import { numberQuestions, splitQuestions } from '../../lib/splitQuestions';
 
 function shortModelName(model?: string | null): string {
   if (!model) return '';
@@ -47,56 +48,27 @@ export function LlmProviderBadge({
   );
 }
 
-function ScreeningPairsBlock({ pairs }: { pairs: ScreeningPair[] }) {
-  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
-  const normalized = normalizeScreeningPairs(pairs);
-
-  async function copyAnswer(index: number, answer: string) {
-    try {
-      await navigator.clipboard.writeText(answer);
-      setCopiedIndex(index);
-      notify.success('Answer copied');
-      window.setTimeout(() => setCopiedIndex((i) => (i === index ? null : i)), 1200);
-    } catch {
-      notify.error('Failed to copy');
-    }
+async function copy(text: string, done: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    notify.success(done);
+  } catch {
+    notify.error('Failed to copy');
   }
+}
 
+function ScreeningPairsBlock({ pairs }: { pairs: ScreeningPair[] }) {
   return (
-    <ol className="space-y-3">
-      {normalized.map((p, i) => {
-        const answer = p.answer;
-        const copied = copiedIndex === i;
-        return (
-          <li key={i}>
-            <button
-              type="button"
-              onClick={() => copyAnswer(i, answer)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  copyAnswer(i, answer);
-                }
-              }}
-              className={
-                'panel w-full text-left p-3 cursor-pointer transition-colors ' +
-                'hover:bg-zinc-50 dark:hover:bg-zinc-800/60 ' +
-                'focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-600 dark:focus-visible:ring-sky-400 ' +
-                (copied ? 'ring-1 ring-green-400/60 dark:ring-green-600/50' : '')
-              }
-              title="Click to copy answer"
-            >
-              {/* No aria-label: it would replace the question/answer text as the button's name. */}
-              <span className="sr-only">Copy answer. </span>
-              <p className="text-sm font-medium text-strong whitespace-pre-wrap mb-1.5">
-                <span className="text-faint mr-2">{i + 1}.</span>
-                {p.question}
-              </p>
-              <p className="text-sm text-body whitespace-pre-wrap leading-relaxed">{answer}</p>
-            </button>
-          </li>
-        );
-      })}
+    <ol aria-label="Answers" className="space-y-2">
+      {pairs.map((p, i) => (
+        <li key={i} className="panel p-3 space-y-1">
+          <p className="text-sm font-medium text-strong whitespace-pre-wrap">{p.question}</p>
+          <p className="text-sm text-body whitespace-pre-wrap leading-relaxed">{p.answer}</p>
+          <button type="button" className="link text-xs font-semibold" aria-label={`Copy answer ${i + 1}`} onClick={() => void copy(p.answer, 'Answer copied')}>
+            Copy
+          </button>
+        </li>
+      ))}
     </ol>
   );
 }
@@ -232,23 +204,6 @@ function unwrapScreeningAnswer(raw: string, index = 0): string {
     i += 1;
   }
   return decodeAnswerEscapes(text);
-}
-
-/**
- * Split a multi-question textarea by numbered prefixes ("1.", "2)", "3:").
- * Supports multi-line questions: everything between two prefixes is one
- * question. Unnumbered text becomes a single question.
- */
-function parseNumberedQuestions(text: string): string[] {
-  const raw = text.trim();
-  if (!raw) return [];
-  // Split on a number-prefix that sits at start of a line.
-  const chunks = raw.split(/(?:^|\n)\s*(?=\d+\s*[.)\]:]\s)/g);
-  const stripped = chunks
-    .map((s) => s.replace(/^\s*\d+\s*[.)\]:]\s*/, '').trim())
-    .filter(Boolean);
-  // No numbered prefixes found → whole input is one question.
-  return stripped.length ? stripped : [raw];
 }
 
 /** Cover letter for one tailored resume: written only when its button is pressed. */
@@ -405,40 +360,51 @@ export function CoverLetterSection({ job, onChanged }: { job: ResumeJob; onChang
   );
 }
 
-/** The saved screening answers of one tailored resume. */
+/** The saved screening answers of one tailored resume, each under its question. */
 export function AnswersSection({ job }: { job: ResumeJob }) {
-  const pairs = job.screeningPairs || [];
+  const pairs = normalizeScreeningPairs(job.screeningPairs || []);
   return (
     <section>
-      <h3 className="card-title mb-2">Answers ({pairs.length})</h3>
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <h3 className="card-title">Answers ({pairs.length})</h3>
+        {pairs.length > 0 && (
+          <button type="button" className="link text-xs font-semibold"
+            onClick={() => void copy(pairs.map((p) => `${p.question}\n${p.answer}`).join('\n\n'), 'All answers copied')}>
+            Copy all answers
+          </button>
+        )}
+      </div>
       {pairs.length > 0 ? (
         <ScreeningPairsBlock pairs={pairs} />
       ) : (
-        <p className="text-xs text-faint italic">No questions asked yet. Add one below.</p>
+        <p className="text-xs text-faint italic">No questions asked yet. Add them below.</p>
       )}
     </section>
   );
 }
 
-/** Ask screening questions for one tailored resume: answered only when Ask is pressed. */
+const MAX_QUESTIONS = 10; // per request (the ask endpoint's limit)
+
+/**
+ * Paste an application's questions all at once: they're split (numbered, bulleted or one per line) and listed to
+ * check, then answered in one request when "Answer N questions" is pressed.
+ */
 export function AskForm({ job, onChanged }: { job: ResumeJob; onChanged: () => void }) {
   const titleId = useId();
   const [text, setText] = useState('');
   const [asking, setAsking] = useState(false);
   const screeningModel = useModelChoice('screening');
+  const questions = splitQuestions(text);
+  const n = questions.length;
+  const s = n === 1 ? '' : 's';
 
   async function ask() {
-    const questions = parseNumberedQuestions(text);
-    if (questions.length === 0) {
-      notify.warn('Type at least one question. Number them (1. ... 2. ...) for multiple.');
-      return;
-    }
     setAsking(true);
     try {
       // '' (model list unavailable) is omitted so the server picks its default.
       await api.askResumeJobScreening(job._id, questions, screeningModel.value || undefined);
       setText('');
-      notify.success(`Answered ${questions.length} question${questions.length === 1 ? '' : 's'}`);
+      notify.success(`Answered ${n} question${s}`);
       onChanged();
     } catch (err) {
       notify.error(err, 'Failed to get answers');
@@ -448,23 +414,39 @@ export function AskForm({ job, onChanged }: { job: ResumeJob; onChanged: () => v
   }
 
   return (
-    <>
-    <label htmlFor={`${titleId}-ask`} className="block text-xs text-muted">Ask screening questions — number them (<code>1.</code>, <code>2.</code>) for multiple. Unnumbered = one question.</label>
-    <textarea
-      id={`${titleId}-ask`}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      rows={3}
-      placeholder={'e.g.\n1. Why are you a fit for this role?\n2. Tell me about a recent challenging project.\n3. Where do you see yourself in 5 years?'}
-      className="input w-full text-sm"
-    />
-    <ModelSelect label="Screening model" choice={screeningModel} />
-    <div className="flex justify-end">
-      <button type="button" className="btn" onClick={ask} disabled={asking || !text.trim()}>
-        {asking ? <><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Asking...</> : 'Ask'}
-      </button>
+    <div className="space-y-2">
+      <label htmlFor={`${titleId}-ask`} className="block text-xs font-medium text-muted">Paste the questions</label>
+      <textarea
+        id={`${titleId}-ask`}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={4}
+        placeholder="Paste all the questions at once — one per line, numbered, bulleted, or copied straight from the application form."
+        className="input w-full text-sm"
+      />
+      <p className="text-xs text-muted">
+        {n ? `${n} question${s} found — check them below, remove any that aren’t questions.` : 'Tip: paste several questions at once; we split them for you.'}
+      </p>
+      {n > 0 && (
+        <ol aria-label="Questions found" className="space-y-1.5">
+          {questions.map((q, i) => (
+            <li key={i} className="flex items-start gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-[13px] dark:border-zinc-700 dark:bg-zinc-900/60">
+              <span className="shrink-0 font-semibold text-muted">{i + 1}.</span>
+              <span className="flex-1 text-body">{q}</span>
+              <button type="button" className="shrink-0 px-0.5 text-base leading-none text-muted hover:text-strong" aria-label={`Remove question ${i + 1}`}
+                onClick={() => setText(numberQuestions(questions.filter((_, j) => j !== i)))}>×</button>
+            </li>
+          ))}
+        </ol>
+      )}
+      {n > MAX_QUESTIONS && <p className="text-xs text-amber-700 dark:text-amber-400">Up to {MAX_QUESTIONS} questions at a time: remove some, or answer them in two goes.</p>}
+      <ModelSelect label="Answer with" choice={screeningModel} disabled={asking} />
+      <div className="flex justify-end">
+        <button type="button" className="btn-success" onClick={() => void ask()} disabled={asking || n === 0 || n > MAX_QUESTIONS}>
+          {asking ? <><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Answering...</> : n ? `Answer ${n} question${s}` : 'Answer questions'}
+        </button>
+      </div>
     </div>
-    </>
   );
 }
 

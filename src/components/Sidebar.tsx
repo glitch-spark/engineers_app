@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../auth/useAuth';
 
-// Jobs owns /jobs and the page reached from it: Resume history (/resume/generated).
+// Jobs owns /jobs and the page reached from it: the full older-resumes list (/resume/generated).
 function isJobsSection(pathname: string) {
   return ['/jobs', '/resume/generated'].some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }

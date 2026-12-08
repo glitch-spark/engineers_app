@@ -26,12 +26,27 @@ type Check =
 
 const s = (n: number) => (n === 1 ? '' : 's');
 
-async function preview(mode: 'apply' | 'checks', runId: string, sheetUrl?: string, scope?: api.JobApplyExportScope): Promise<Preview> {
+const COUNTS = ['ready', 'readyTemplate', 'readyTailored', 'added', 'waiting', 'needsTailoring', 'tailoring', 'alreadyExported', 'noFile'] as const;
+
+/**
+ * Apply rows of jobs from several runs (the Jobs page's All days scope): each run exports its own jobs of the scope,
+ * one after the other into the same tab; the counts add up.
+ */
+async function exportRuns(runIds: string[], body: Parameters<typeof api.exportJobApplySheet>[1]): Promise<api.JobApplyExportResult> {
+  let out: api.JobApplyExportResult | null = null;
+  for (const id of runIds) {
+    const r = await api.exportJobApplySheet(id, body);
+    out = out ? { ...r, ...Object.fromEntries(COUNTS.map((k) => [k, (out![k] ?? 0) + (r[k] ?? 0)])) } : r;
+  }
+  return out!;
+}
+
+async function preview(mode: 'apply' | 'checks', runIds: string[], sheetUrl?: string, scope?: api.JobApplyExportScope): Promise<Preview> {
   if (mode === 'checks') {
-    const r = await api.exportJobApplyChecks(runId, { sheetUrl, dryRun: true });
+    const r = await api.exportJobApplyChecks(runIds[0], { sheetUrl, dryRun: true });
     return { sheetUrl: r.sheetUrl, sheetTitle: r.sheetTitle, serviceAccount: r.serviceAccount, checks: { tab: r.tab, jobs: r.jobs } };
   }
-  const r = await api.exportJobApplySheet(runId, { sheetUrl, dryRun: true, ...scope });
+  const r = await exportRuns(runIds, { sheetUrl, dryRun: true, ...scope });
   return { sheetUrl: r.sheetUrl, sheetTitle: r.sheetTitle, serviceAccount: r.serviceAccount, apply: r };
 }
 
@@ -70,7 +85,8 @@ export default function ExportSheetDialog({
   scope,
 }: {
   open: boolean;
-  runId: string;
+  /** Several runs (apply mode only): each exports its own jobs of `scope`. */
+  runId: string | string[];
   onClose: () => void;
   onExported: () => void;
   mode?: 'apply' | 'checks';
@@ -78,6 +94,8 @@ export default function ExportSheetDialog({
   scope?: api.JobApplyExportScope;
 }) {
   const scopeKey = JSON.stringify(scope ?? null);
+  const runIds = typeof runId === 'string' ? [runId] : runId;
+  const runKey = runIds.join(',');
   const inputId = useId();
   const [sheetUrl, setSheetUrl] = useState('');
   const [check, setCheck] = useState<Check>({ state: 'idle' });
@@ -88,7 +106,7 @@ export default function ExportSheetDialog({
     if (!open) return;
     let cancelled = false;
     setCheck({ state: 'checking' });
-    preview(mode, runId, undefined, scope)
+    preview(mode, runIds, undefined, scope)
       .then((result) => {
         if (cancelled) return;
         setSheetUrl(result.sheetUrl);
@@ -104,7 +122,7 @@ export default function ExportSheetDialog({
     };
     // scope is tracked by scopeKey
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, runId, mode, scopeKey]);
+  }, [open, runKey, mode, scopeKey]);
 
   // Re-check when the link changes (debounced).
   const trimmed = sheetUrl.trim();
@@ -117,7 +135,7 @@ export default function ExportSheetDialog({
     let cancelled = false;
     setCheck({ state: 'checking' });
     const timer = window.setTimeout(() => {
-      preview(mode, runId, trimmed, scope)
+      preview(mode, runIds, trimmed, scope)
         .then((result) => !cancelled && setCheck({ state: 'ok', result }))
         .catch((err) => !cancelled && setCheck({ state: 'error', message: err instanceof Error ? err.message : 'Could not check the sheet' }));
     }, 600);
@@ -127,16 +145,16 @@ export default function ExportSheetDialog({
     };
     // check is read only to skip a re-check of the link we just verified
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, trimmed, runId, mode, scopeKey]);
+  }, [open, trimmed, runKey, mode, scopeKey]);
 
   const exportNow = async () => {
     setSaving(true);
     try {
       if (mode === 'checks') {
-        const res = await api.exportJobApplyChecks(runId, { sheetUrl: trimmed });
+        const res = await api.exportJobApplyChecks(runIds[0], { sheetUrl: trimmed });
         exportedToast(`Wrote ${res.jobs} job${s(res.jobs)} to “${res.tab}”`, res.sheetUrl);
       } else {
-        const res = await api.exportJobApplySheet(runId, { sheetUrl: trimmed, ...scope });
+        const res = await exportRuns(runIds, { sheetUrl: trimmed, ...scope });
         exportedToast(
           `Added ${res.added} row${s(res.added)} to “${res.tab}”` +
             (res.waiting ? ` · ${res.waiting} wait for tailoring: export again when they’re ready` : ''),

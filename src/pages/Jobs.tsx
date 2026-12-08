@@ -26,7 +26,6 @@ export default function Jobs() {
   return (
     <div className="space-y-4">
       <PageHeader title="Jobs" action={<>
-        <Link to="/resume/generated" className="btn btn-outline">Resume history</Link>
         {admin && <button type="button" className="btn btn-outline" onClick={() => setScraper(true)}>Scraper ⚙</button>}
       </>} />
       {admin && <SidePanel open={scraper} wide title="Scraper" onClose={() => setScraper(false)}>{scraper && <ScraperControls sites={[]} onBrowse={() => setScraper(false)} />}</SidePanel>}

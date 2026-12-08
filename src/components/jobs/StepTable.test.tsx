@@ -2,14 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SWRConfig } from 'swr';
+import { MemoryRouter } from 'react-router-dom';
 import StepTable from './StepTable';
 import { notify } from '../../lib/notify';
 
-const api = vi.hoisted(() => ({ listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn(), getJobApplyRow: vi.fn(), getJobRow: vi.fn(), cancelJobApplyTailoring: vi.fn(), retryJobApplyRun: vi.fn() }));
-const dl = vi.hoisted(() => ({ saveResumes: vi.fn() }));
+const api = vi.hoisted(() => ({ listAllJobRows: vi.fn(), listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn(), getJobApplyRow: vi.fn(), getJobRow: vi.fn(), cancelJobApplyTailoring: vi.fn(), retryJobApplyRun: vi.fn() }));
+const dl = vi.hoisted(() => ({ saveResumesAcross: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 vi.mock('../jobApplies/download', () => dl);
-vi.mock('../jobApplies/ExportSheetDialog', () => ({ default: ({ open, runId, scope }: { open: boolean; runId: string; scope?: unknown }) => (open ? <p>export dialog {runId} {JSON.stringify(scope)}</p> : null) }));
+vi.mock('../jobApplies/ExportSheetDialog', () => ({ default: ({ open, runId, scope }: { open: boolean; runId: string[]; scope?: unknown }) => (open ? <p>export dialog {runId.join('+')} {JSON.stringify(scope)}</p> : null) }));
 
 const prof = (name: string, state: string, extra = {}) => ({ accountId: name, name, state, score: 70, file: null, tailoredJobId: null, appliedAt: null, ...extra });
 const job = (id: string, company: string, profiles: unknown[]) => ({ rowId: id, url: `https://x/${id}`, company, title: 'Engineer', location: 'Remote', postedDate: null, companySize: null, checks: [], topScore: 80, origin: 'scrape', hidden: false, profiles });
@@ -22,7 +23,7 @@ const renderTable = (step: 'ready' | 'tailored' | 'applied' = 'ready', onChanged
 );
 const noCoverLetter = () => {
   for (const [, body] of api.tailorAllJobApplies.mock.calls) expect(body.coverLetter).not.toBe(true);
-  for (const [, body] of dl.saveResumes.mock.calls) expect(JSON.stringify(body)).not.toContain('coverLetter');
+  for (const [parts] of dl.saveResumesAcross.mock.calls) expect(JSON.stringify(parts)).not.toContain('coverLetter');
 };
 
 beforeEach(() => {
@@ -94,11 +95,11 @@ describe('StepTable', () => {
     renderTable('tailored');
     fireEvent.click(await screen.findByLabelText('Select Acme'));
     fireEvent.click(screen.getByRole('button', { name: 'Download 1' }));
-    expect(dl.saveResumes).toHaveBeenCalledWith('r1', { rowProfiles: { a: ['Ana'] } });
+    expect(dl.saveResumesAcross).toHaveBeenCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Ana'] } } }]);
     fireEvent.click(screen.getByRole('button', { name: 'Download all 2' }));
-    expect(dl.saveResumes).toHaveBeenLastCalledWith('r1', { rowProfiles: { a: ['Ana'], b: ['Raj'] } });
+    expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Ana'], b: ['Raj'] } } }]);
     fireEvent.click(screen.getAllByRole('button', { name: 'PDFs ↓' })[1]);
-    expect(dl.saveResumes).toHaveBeenLastCalledWith('r1', { rowProfiles: { b: ['Raj'] } });
+    expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { b: ['Raj'] } } }]);
   });
 
   it('Open posting opens the url in a new tab', async () => {
@@ -120,9 +121,9 @@ describe('StepTable', () => {
     api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [prof('Ana', 'tailored', { appliedAt: at }), prof('Raj', 'tailored')]), job('b', 'Beta', [prof('Raj', 'tailored', { appliedAt: at })])]));
     renderTable('applied');
     fireEvent.click(await screen.findByRole('button', { name: 'Download all 2' }));
-    expect(dl.saveResumes).toHaveBeenLastCalledWith('r1', { rowProfiles: { a: ['Ana'], b: ['Raj'] } });
+    expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Ana'], b: ['Raj'] } } }]);
     fireEvent.click(screen.getAllByRole('button', { name: 'PDFs ↓' })[0]);
-    expect(dl.saveResumes).toHaveBeenLastCalledWith('r1', { rowProfiles: { a: ['Ana'] } });
+    expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Ana'] } } }]);
     fireEvent.click(screen.getByLabelText('Select Beta'));
     fireEvent.click(screen.getByRole('button', { name: 'Export to sheet' }));
     expect(screen.getByText('export dialog r1 {"rowProfiles":{"b":["Raj"]},"appliedOnly":true}')).toBeTruthy();
@@ -141,7 +142,7 @@ describe('StepTable', () => {
     fireEvent.click(await screen.findByLabelText('Select Acme'));
     fireEvent.click(screen.getByRole('button', { name: 'Unhide 1' }));
     await waitFor(() => expect(api.setJobRowHidden).toHaveBeenCalledWith('a', false));
-    expect(api.listJobRows).toHaveBeenCalledWith('2026-12-07', 'hidden', 'r1');
+    expect(api.listJobRows).toHaveBeenCalledWith('2026-12-07', 'hidden', 'r1', { q: '', profile: '' });
   });
 
   it('polls every 5 s while a profile is tailoring and stops when none is', async () => {
@@ -255,5 +256,76 @@ describe('StepTable', () => {
     api.listJobRows.mockRejectedValue(new Error('nope'));
     renderTable();
     expect(await screen.findByText(/Couldn't load jobs: nope/)).toBeTruthy();
+  });
+
+  describe('All days', () => {
+    const at = (j: object, runId: string, day: string) => ({ ...j, runId, day });
+    const allPage = (items: unknown[], p = { page: 1, totalPages: 1 }) => ({
+      minMatch: 80, runStatus: 'done', items, counts: { ready: items.length, tailored: 0, applied: 0, hidden: 0 },
+      pagination: { ...p, limit: 50, total: items.length, hasNext: p.page < p.totalPages, hasPrev: p.page > 1 },
+    });
+    const renderAll = (step: 'ready' | 'tailored' = 'ready', dayLink = vi.fn(() => vi.fn())) => {
+      render(
+        <MemoryRouter>
+          <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+            <StepTable day="all" step={step} minMatch={80} modelCostUsd={0.05} onChanged={vi.fn()} q="acme" profile="Ana" dayLink={dayLink} />
+          </SWRConfig>
+        </MemoryRouter>,
+      );
+      return dayLink;
+    };
+    beforeEach(() => {
+      api.listAllJobRows.mockResolvedValue(allPage([
+        at(job('a', 'Acme', [prof('Ana', 'needs_tailor')]), 'r1', '2026-12-07'),
+        at(job('b', 'Beta', [prof('Ana', 'tailored', { tailoredJobId: 't' })]), 'r2', '2026-12-05'),
+      ]));
+    });
+
+    it('lists every day with the filters, and a Day column whose link goes through the page guard', async () => {
+      const dayLink = renderAll();
+      const link = await screen.findByRole('link', { name: 'Sat 5 Dec' });
+      expect(link.getAttribute('href')).toBe('/jobs/days/2026-12-05');
+      expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('Day');
+      expect(api.listAllJobRows).toHaveBeenCalledWith('ready', { q: 'acme', profile: 'Ana', page: 1, limit: 50 });
+      expect(api.listJobRows).not.toHaveBeenCalled();
+      expect(dayLink).toHaveBeenCalledWith('2026-12-05');
+    });
+
+    it("Tailor all, Download and Export go to each job's own run", async () => {
+      renderAll();
+      fireEvent.click(await screen.findByRole('button', { name: 'Tailor all 2' }));
+      await screen.findByText('Tailor 4 resumes for 2 jobs · about $0.20'); // 2 per run in the mock
+      expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a'], dryRun: true });
+      expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r2', { rowIds: ['b'], dryRun: true });
+      fireEvent.click(screen.getByRole('button', { name: 'Yes, tailor' }));
+      await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r2', { rowIds: ['b'] }));
+      cleanup();
+      renderAll('tailored');
+      fireEvent.click(await screen.findByRole('button', { name: 'Download all 2' }));
+      expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([
+        { runId: 'r1', body: { rowProfiles: { a: ['Ana'] } } }, { runId: 'r2', body: { rowProfiles: { b: ['Ana'] } } },
+      ]);
+      fireEvent.click(screen.getByLabelText('Select all'));
+      fireEvent.click(screen.getByRole('button', { name: 'Export to sheet' }));
+      expect(screen.getByText('export dialog r1+r2 {"rowProfiles":{"a":["Ana"],"b":["Ana"]},"appliedOnly":false}')).toBeTruthy();
+    });
+
+    it("Cancel tailoring covers the listed days' runs", async () => {
+      api.cancelJobApplyTailoring.mockResolvedValue({ cancelled: 1 });
+      renderAll();
+      await screen.findByText('Acme · Remote');
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Cancel tailoring' }));
+      await waitFor(() => expect(api.cancelJobApplyTailoring).toHaveBeenCalledTimes(2));
+      expect(api.cancelJobApplyTailoring.mock.calls.map((c) => c[0])).toEqual(['r1', 'r2']);
+    });
+
+    it('pages', async () => {
+      api.listAllJobRows.mockResolvedValue(allPage([at(job('a', 'Acme', []), 'r1', '2026-12-07')], { page: 1, totalPages: 2 }));
+      renderAll();
+      await screen.findByText('Acme · Remote');
+      fireEvent.click(screen.getAllByRole('button', { name: /Next/ })[0]);
+      await waitFor(() => expect(api.listAllJobRows).toHaveBeenLastCalledWith('ready', { q: 'acme', profile: 'Ana', page: 2, limit: 50 }));
+    });
   });
 });

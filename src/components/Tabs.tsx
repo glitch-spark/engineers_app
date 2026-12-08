@@ -4,6 +4,9 @@ export type TabDef = {
   key: string;
   label: ReactNode;
   hidden?: boolean;
+  /** Shown but not selectable; `title` says why. */
+  disabled?: boolean;
+  title?: string;
 };
 
 type TabsProps = {
@@ -20,6 +23,7 @@ type TabsProps = {
 
 export default function Tabs({ tabs, value, onChange, children, className, ariaLabel, navGap = 'mb-6' }: TabsProps) {
   const visible = tabs.filter((t) => !t.hidden);
+  const usable = visible.filter((t) => !t.disabled); // arrow keys skip disabled tabs
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const baseId = useId();
   const tabId = (key: string) => `${baseId}-tab-${key}`;
@@ -32,9 +36,9 @@ export default function Tabs({ tabs, value, onChange, children, className, ariaL
   }
 
   function focusByOffset(currentKey: string, offset: number) {
-    const idx = visible.findIndex((t) => t.key === currentKey);
+    const idx = usable.findIndex((t) => t.key === currentKey);
     if (idx < 0) return;
-    focusTab(visible[(idx + offset + visible.length) % visible.length]);
+    focusTab(usable[(idx + offset + usable.length) % usable.length]);
   }
 
   return (
@@ -55,6 +59,8 @@ export default function Tabs({ tabs, value, onChange, children, className, ariaL
               aria-selected={active}
               aria-controls={panelId}
               tabIndex={active ? 0 : -1}
+              disabled={t.disabled}
+              title={t.title}
               onClick={() => onChange(t.key)}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowRight') {
@@ -65,10 +71,10 @@ export default function Tabs({ tabs, value, onChange, children, className, ariaL
                   focusByOffset(t.key, -1);
                 } else if (e.key === 'Home') {
                   e.preventDefault();
-                  focusTab(visible[0]);
+                  focusTab(usable[0]);
                 } else if (e.key === 'End') {
                   e.preventDefault();
-                  focusTab(visible[visible.length - 1]);
+                  focusTab(usable[usable.length - 1]);
                 }
               }}
               className={`tab-nav-link ${active ? 'tab-nav-link-active' : 'tab-nav-link-inactive'}`}

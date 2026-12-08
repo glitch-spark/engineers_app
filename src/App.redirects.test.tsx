@@ -59,7 +59,7 @@ describe('phase 2 redirects', () => {
     expect(await at('/job-scraper/days/2026-12-04')).toBe('/jobs/days/2026-12-04');
   });
 
-  it('/resume/generated stays as Resume history (header link on Jobs)', async () => {
+  it('/resume/generated keeps working (the full list behind Jobs › More › Older resumes)', async () => {
     expect(await at('/resume/generated')).toBe('/resume/generated');
   });
 

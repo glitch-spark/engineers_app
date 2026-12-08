@@ -1,16 +1,18 @@
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
+import { Link } from 'react-router-dom';
 import useSWR from 'swr';
 import {
-  cancelJobApplyTailoring, listJobRows, retryJobApplyRun, type JobApplyExportScope, setJobRowHidden, tailorAllJobApplies, type JobRowItem, type JobsStep,
+  cancelJobApplyTailoring, listAllJobRows, listJobRows, retryJobApplyRun, type JobApplyExportScope, setJobRowHidden, tailorAllJobApplies, type JobRowItem, type JobRowsResult, type JobsStep,
 } from '../../api/endpoints';
+import Pagination from '../Pagination';
 import ActionMenu from '../ActionMenu';
 import ConfirmDialog from '../ConfirmDialog';
 import ExportSheetDialog from '../jobApplies/ExportSheetDialog';
-import { saveResumes } from '../jobApplies/download';
+import { saveResumesAcross } from '../jobApplies/download';
 import { formatUsd } from '../../lib/modelCost';
 import { notify, messageOf } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
-import { scoringPoll } from '../../lib/jobsDay';
+import { dayLabel, scoringPoll } from '../../lib/jobsDay';
 import { BulkBar } from '../jobScraper/ReviewTable';
 import { APPROVE_SM, SKIP_SM, checksWarning, postedAge } from '../jobScraper/reviewFacts';
 import ProfileChips from './ProfileChips';
@@ -27,14 +29,24 @@ const s = (n: number) => (n === 1 ? '' : 's');
 // Same words as Job Applies when the daily generation cap leaves nothing to queue.
 const capped = (n: number) => `Daily limit reached · ${n} not queued`;
 
+const PAGE = 50; // All days scope
+
 /**
- * Steps 2 to 4 of a day: jobs with per-profile chips, row and bulk actions. Tailoring is the only AI action here
- * and never asks for cover letters.
+ * Steps 2 to 4 of a day, or of every day still kept (`day` "all": paged, with a Day column; each job's actions go to
+ * its own day's run). Jobs with per-profile chips, row and bulk actions. Tailoring is the only AI action here and
+ * never asks for cover letters.
  */
-export default function StepTable({ day, runId, step, minMatch, modelCostUsd, onChanged }: {
+export default function StepTable({ day, runId, step, minMatch, modelCostUsd, onChanged, q = '', profile = '', dayLink }: {
+  /** A day, or "all". */
   day: string;
-  runId: string;
+  /** The day's run (a day); in All days each job carries its own. */
+  runId?: string;
   step: 'ready' | 'tailored' | 'applied';
+  /** Search (job title or company) and profile filters. */
+  q?: string;
+  profile?: string;
+  /** All days: the click handler of a job's Day link (the page's discard guard). */
+  dayLink?: (day: string) => (e: MouseEvent) => void;
   minMatch: number;
   /** Typical cost of tailoring one resume with the chosen model; null when unknown. */
   modelCostUsd: number | null;
@@ -45,11 +57,15 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const view: JobsStep = showHidden ? 'hidden' : step;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState<{ rowIds: string[]; queued: number; cap: number } | null>(null);
-  const [exporting, setExporting] = useState<JobApplyExportScope | null>(null);
+  const [exporting, setExporting] = useState<{ scope: JobApplyExportScope; runIds: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ rowId: string; runId?: string } | null>(null);
+  const openId = open?.rowId ?? null;
+  const [pageNo, setPageNo] = useState(1);
+  const all = day === 'all';
 
-  const { data, error, mutate } = useSWR(['jobs-table', day, view, runId], () => listJobRows(day, view, runId), {
+  const { data, error, mutate } = useSWR<JobRowsResult>(['jobs-table', day, view, runId, q, profile, all ? pageNo : 0],
+    () => (all ? listAllJobRows(view, { q, profile, page: pageNo, limit: PAGE }) : listJobRows(day, view, runId, { q, profile })), {
     revalidateOnFocus: false,
     refreshInterval: (d) => (d?.items.some(isTailoring) ? 5000 : scoringPoll(d?.runStatus)),
   });
@@ -57,6 +73,19 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const ids = items.map((r) => r.rowId);
   const picked = ids.filter((id) => selected.has(id));
   const hiddenCount = data?.counts.hidden ?? 0;
+  const runOf = new Map(items.map((r) => [r.rowId, r.runId ?? runId]));
+  if (open && !runOf.has(open.rowId)) runOf.set(open.rowId, open.runId ?? runId); // the panel's job may have left the tab
+  /** The rows grouped by their run: [runId, rowIds][]. */
+  const byRun = (rowIds: string[]) => {
+    const m = new Map<string, string[]>();
+    for (const id of rowIds) {
+      const r = runOf.get(id);
+      if (r) m.set(r, [...(m.get(r) ?? []), id]);
+    }
+    return [...m];
+  };
+  const runs = runId ? [runId] : [...new Set(items.map((r) => r.runId).filter((r): r is string => !!r))];
+  const sum = <T extends object>(rs: T[], k: keyof T) => rs.reduce((n, r) => n + (Number(r[k]) || 0), 0);
 
   async function run(fn: () => Promise<unknown>, fail: string) {
     setBusy(true);
@@ -71,8 +100,12 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
       setBusy(false);
     }
   }
+  const tailorRuns = async (rowIds: string[], dryRun?: boolean) => {
+    const rs = await Promise.all(byRun(rowIds).map(([id, ids]) => tailorAllJobApplies(id, dryRun ? { rowIds: ids, dryRun } : { rowIds: ids })));
+    return { queued: sum(rs, 'queued'), skippedCap: sum(rs, 'skippedCap') };
+  };
   const tailor = (rowIds: string[]) => run(async () => {
-    const r = await tailorAllJobApplies(runId, { rowIds });
+    const r = await tailorRuns(rowIds);
     if (r.queued) notify.success(`Tailoring ${r.queued} resume${s(r.queued)}${r.skippedCap ? ` · ${r.skippedCap} skipped (daily limit)` : ''}`);
     else notify.info(r.skippedCap ? capped(r.skippedCap) : 'Nothing to tailor');
   }, 'Could not start tailoring');
@@ -81,7 +114,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   async function askTailorAll() {
     setBusy(true);
     try {
-      const r = await tailorAllJobApplies(runId, { rowIds: ids, dryRun: true });
+      const r = await tailorRuns(ids, true);
       if (r.queued) setConfirm({ rowIds: ids, queued: r.queued, cap: r.skippedCap });
       else notify.info(r.skippedCap ? capped(r.skippedCap) : 'Nothing to tailor');
     } catch (e) {
@@ -95,8 +128,9 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const profilesFor = (r: JobRowItem) => (step === 'applied' ? r.profiles.filter((p) => p.appliedAt) : r.profiles.filter((p) => !p.appliedAt));
   // Per job, only the profiles this tab shows: applied ones on Applied, the rest on Resumes ready.
   const rowProfiles = (rowIds: string[]) => Object.fromEntries(items.filter((r) => rowIds.includes(r.rowId)).map((r) => [r.rowId, profilesFor(r).map((p) => p.accountId)]));
-  const download = (rowIds: string[]) => void saveResumes(runId, { rowProfiles: rowProfiles(rowIds) });
-  const openExport = () => { const scope = { rowProfiles: rowProfiles(picked), appliedOnly: step === 'applied' }; setExporting(scope); };
+  const download = (rowIds: string[]) => void saveResumesAcross(byRun(rowIds).map(([id, ids]) => ({ runId: id, body: { rowProfiles: rowProfiles(ids) } })));
+  // Each run exports only its own jobs of the scope.
+  const openExport = () => setExporting({ scope: { rowProfiles: rowProfiles(picked), appliedOnly: step === 'applied' }, runIds: byRun(picked).map(([id]) => id) });
   const clear = () => setSelected(new Set());
   const switchHidden = (on: boolean) => { setShowHidden(on); clear(); };
   const allOn = ids.length > 0 && picked.length === ids.length;
@@ -110,11 +144,11 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
             {step !== 'applied' && hiddenCount > 0 && <button type="button" className="link mr-auto text-[13px]" onClick={() => switchHidden(true)}>Hidden ({hiddenCount})</button>}
             {step === 'ready' && <ActionMenu label="More actions" className={SKIP_SM} items={[
               { label: 'Cancel tailoring', onSelect: () => void run(async () => {
-                const { cancelled } = await cancelJobApplyTailoring(runId);
+                const cancelled = sum(await Promise.all(runs.map((id) => cancelJobApplyTailoring(id))), 'cancelled');
                 notify.success(cancelled ? `Cancelled ${cancelled} queued resume${s(cancelled)}` : 'Nothing was waiting in the queue');
               }, 'Could not cancel tailoring') },
               { label: 'Retry failed', onSelect: () => void run(async () => {
-                const { reset } = await retryJobApplyRun(runId);
+                const reset = sum(await Promise.all(runs.map((id) => retryJobApplyRun(id))), 'reset');
                 notify.success(reset ? `Reading ${reset} job${s(reset)} again` : 'No job failed to load');
               }, 'Could not retry') },
             ]} />}
@@ -135,7 +169,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
       )}
       <div className="panel overflow-x-auto">
         {error && <p role="alert" className="p-6 text-sm text-red-700 dark:text-red-400">Couldn't load jobs: {messageOf(error, 'try again')}</p>}
-        {!error && data && !items.length && <p className="p-6 text-sm text-muted">{EMPTY[view]}</p>}
+        {!error && data && !items.length && <p className="p-6 text-sm text-muted">{q || profile ? 'No jobs match these filters.' : EMPTY[view]}</p>}
         {items.length > 0 && (
           <table className="w-full min-w-[760px] text-sm">
             <thead>
@@ -147,6 +181,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
                 <th className="w-[70px] px-2 py-2.5">Match</th>
                 <th className="w-[70px] px-2 py-2.5">Posted</th>
                 <th className="px-2 py-2.5">Resume per profile</th>
+                {all && <th className="w-[90px] px-2 py-2.5">Day</th>}
                 <th className="py-2.5 pl-2 pr-4 text-right"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -157,7 +192,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
                   <tr key={r.rowId} className={`align-top ${r.rowId === openId ? 'bg-sky-50 dark:bg-sky-950/40' : ''}`}>
                     <td className="w-8 py-3 pl-4 pr-2"><input type="checkbox" className="mt-0.5 h-4 w-4" aria-label={`Select ${r.company}`} checked={selected.has(r.rowId)} onChange={() => toggle(r.rowId)} /></td>
                     <td className="px-2 py-3">
-                      <button type="button" className="text-left font-semibold text-strong hover:underline" aria-label={`${r.title || '(no title)'} at ${r.company}`} onClick={() => setOpenId(r.rowId)}>{r.title || '(no title)'}</button>
+                      <button type="button" className="text-left font-semibold text-strong hover:underline" aria-label={`${r.title || '(no title)'} at ${r.company}`} onClick={() => setOpen({ rowId: r.rowId, runId: r.runId })}>{r.title || '(no title)'}</button>
                       <div className="mt-0.5 text-[13px] text-body">{[r.company, r.location].filter(Boolean).join(' · ')}</div>
                       {warning && <div className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">{warning}</div>}
                     </td>
@@ -166,6 +201,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
                     </td>
                     <td className="px-2 py-3 text-[13px] text-muted">{postedAge(r.postedDate) || '—'}</td>
                     <td className="px-2 py-3"><ProfileChips profiles={live ? profilesFor(r) : r.profiles} minMatch={minMatch} /></td>
+                    {all && <td className="whitespace-nowrap px-2 py-3 text-[13px]">{r.day && <Link className="link" to={`/jobs/days/${r.day}`} onClick={dayLink?.(r.day)}>{dayLabel(r.day)}</Link>}</td>}
                     <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right">
                       {live && <span className="inline-flex gap-1.5">
                         {step === 'tailored' && <a className={SKIP_SM} href={safeHref(r.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>}
@@ -181,16 +217,17 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
           </table>
         )}
       </div>
+      {all && <Pagination label="Jobs pages" info={data?.pagination} onPage={(p) => { setPageNo(p); clear(); }} />}
       <ConfirmDialog open={!!confirm} tone="default" title="Tailor all" confirmLabel="Yes, tailor" busy={busy}
         body={confirm && `Tailor ${confirm.queued} resume${s(confirm.queued)} for ${confirm.rowIds.length} job${s(confirm.rowIds.length)}${modelCostUsd == null ? '' : ` · about ${formatUsd(modelCostUsd * confirm.queued)}`}${confirm.cap ? ` · ${confirm.cap} not queued (daily limit)` : ''}`}
         onCancel={() => setConfirm(null)}
         onConfirm={() => { const c = confirm; setConfirm(null); if (c) void tailor(c.rowIds); }} />
       {openId && (
-        <JobSidePanel rowId={openId} step={view} minMatch={minMatch} onClose={() => setOpenId(null)}
+        <JobSidePanel rowId={openId} step={view} minMatch={minMatch} onClose={() => setOpen(null)}
           onTailor={(rowIds) => void tailor(rowIds)} onDownload={download} onHide={(rowIds, h) => void hide(rowIds, h)}
           onChanged={() => { void mutate(); onChanged(); }} />
       )}
-      <ExportSheetDialog open={!!exporting} scope={exporting ?? undefined} runId={runId} onClose={() => setExporting(null)} onExported={() => { void mutate(); onChanged(); }} />
+      <ExportSheetDialog open={!!exporting} scope={exporting?.scope} runId={exporting?.runIds ?? []} onClose={() => setExporting(null)} onExported={() => { void mutate(); onChanged(); }} />
     </div>
   );
 }

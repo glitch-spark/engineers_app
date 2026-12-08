@@ -16,15 +16,17 @@ export const countLabel = (label: string, count: number, active: boolean) => (
 );
 
 /** The four steps of a day, each with its count; the body is the current step's content. */
-export default function StepTabs({ value, counts, onChange, children }: {
+export default function StepTabs({ value, counts, onChange, children, disabled = {} }: {
   value: Step;
   counts: Record<Step, number>;
   onChange: (step: Step) => void;
   children: ReactNode;
+  /** Steps shown but not selectable, with the reason. */
+  disabled?: Partial<Record<Step, string>>;
 }) {
   return (
     <Tabs ariaLabel="Steps" navGap="mb-0" value={value} onChange={(k) => onChange(k as Step)}
-      tabs={STEPS.map((s) => ({ key: s, label: countLabel(LABEL[s], counts[s], s === value) }))}>
+      tabs={STEPS.map((s) => ({ key: s, label: countLabel(LABEL[s], counts[s], s === value), disabled: !!disabled[s], title: disabled[s] }))}>
       {children}
     </Tabs>
   );
