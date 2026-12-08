@@ -7,6 +7,7 @@ import { saveResumes } from '../jobApplies/download';
 import { formatUsd } from '../../lib/modelCost';
 import { notify, messageOf } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
+import { scoringPoll } from '../../lib/jobsDay';
 import ProfileChips from './ProfileChips';
 import JobSidePanel from './JobSidePanel';
 
@@ -43,7 +44,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
 
   const { data, error, mutate } = useSWR(['jobs-table', day, view, runId], () => listJobRows(day, view, runId), {
     revalidateOnFocus: false,
-    refreshInterval: (d) => (d?.items.some(isTailoring) ? 5000 : 0),
+    refreshInterval: (d) => (d?.items.some(isTailoring) ? 5000 : scoringPoll(d?.runStatus)),
   });
   const items = data?.items ?? [];
   const ids = items.map((r) => r.rowId);

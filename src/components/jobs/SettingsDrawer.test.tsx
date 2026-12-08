@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { SWRConfig } from 'swr';
+import useSWR, { SWRConfig } from 'swr';
 
 const api = vi.hoisted(() => ({ getJobsSettings: vi.fn(), putJobsSettings: vi.fn(), listAccounts: vi.fn(), listResumeModels: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
@@ -63,6 +63,16 @@ describe('SettingsDrawer', () => {
     expect(await screen.findByText('1 of 3 selected')).toBeTruthy();
     fireEvent.click(screen.getByText('Done'));
     await waitFor(() => expect(api.putJobsSettings).toHaveBeenCalledWith({ accountIds: ['a1'], resumeModel: null, minMatch: 80 }));
+  });
+
+  it('Done refreshes the step tables too, not just the counts', async () => {
+    const table = vi.fn().mockResolvedValue('t');
+    function Table() { useSWR(['jobs-table', '2026-12-07', 'ready', 'r1'], table); return null; }
+    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><Table /><SettingsDrawer open onClose={vi.fn()} /></SWRConfig>);
+    await screen.findByText('Alice Doe');
+    await waitFor(() => expect(table).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText('Done'));
+    await waitFor(() => expect(table).toHaveBeenCalledTimes(2));
   });
 
   it('minMatch 40 shows an inline error and does not save', async () => {

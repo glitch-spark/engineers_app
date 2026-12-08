@@ -159,6 +159,22 @@ describe('StepTable', () => {
     expect(api.listJobRows.mock.calls.length).toBe(m);
   });
 
+  it('polls while the run is still scoring (no profile tailoring) and stops once it is done', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.listJobRows.mockResolvedValue({ ...page([]), runStatus: 'running' });
+    const onChanged = vi.fn();
+    renderTable('ready', onChanged);
+    await screen.findByText('Nothing needs tailoring right now.');
+    const n = api.listJobRows.mock.calls.length;
+    api.listJobRows.mockResolvedValue({ ...page([job('a', 'Acme', [prof('Ana', 'needs_tailor')])]), runStatus: 'done' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+    expect(api.listJobRows.mock.calls.length).toBeGreaterThan(n);
+    await screen.findByText('Acme');
+    const m = api.listJobRows.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+    expect(api.listJobRows.mock.calls.length).toBe(m);
+  });
+
   it('shows an error line when the rows fail to load', async () => {
     api.listJobRows.mockRejectedValue(new Error('nope'));
     renderTable();

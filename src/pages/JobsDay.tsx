@@ -14,7 +14,7 @@ import SettingsDrawer from '../components/jobs/SettingsDrawer';
 import StepTable from '../components/jobs/StepTable';
 import StepTabs, { STEPS, type Step } from '../components/jobs/StepTabs';
 import { messageOf, notify } from '../lib/notify';
-import { dayLabel } from '../lib/jobsDay';
+import { dayLabel, scoringPoll } from '../lib/jobsDay';
 
 const NO_REVALIDATE = { revalidateOnFocus: false, revalidateOnReconnect: false } as const;
 
@@ -29,7 +29,8 @@ export default function JobsDay() {
 
   // Opening the day appends this user's rows; the SWR key also keeps a StrictMode double mount to one call.
   const { data: sync, error: syncError, mutate: resync } = useSWR(['jobs-sync', day], () => syncJobDay(day), NO_REVALIDATE);
-  const { data: rows, error: rowsError, mutate: refreshRows } = useSWR(sync ? ['jobs-rows', day] : null, () => listJobRows(day, 'ready', sync?.runId ?? undefined), NO_REVALIDATE);
+  const { data: rows, error: rowsError, mutate: refreshRows } = useSWR(sync ? ['jobs-rows', day] : null, () => listJobRows(day, 'ready', sync?.runId ?? undefined),
+    { ...NO_REVALIDATE, refreshInterval: (d) => scoringPoll(d?.runStatus) });
   const { data: info, error: infoError } = useSWR(['job-scraper-day', day] as const, () => getScrapeDay(day));
   const { data: settings } = useSWR(['jobs-settings'], getJobsSettings);
   const { data: accounts } = useSWR(['jobs-profiles'], () => listAccounts({ limit: 200 }));

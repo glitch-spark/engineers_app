@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import JobsDay from './JobsDay';
@@ -48,7 +48,7 @@ beforeEach(() => {
   api.listAccounts.mockResolvedValue({ accounts: [{ _id: 'a1' }, { _id: 'a2' }] });
   api.listResumeModels.mockResolvedValue({ models: [{ id: 'haiku', label: 'Claude Haiku 5.5' }] });
 });
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
 
 describe('JobsDay', () => {
   it('admin gets Scraper settings that open the scraper controls in a side panel; staff does not', async () => {
@@ -88,6 +88,20 @@ describe('JobsDay', () => {
     api.listJobRows.mockResolvedValue(rows({ tailored: 2 }));
     renderAt();
     await waitFor(() => expect(selected()).toMatch(/^3 Resumes ready/));
+  });
+
+  it('polls the step counts while the run is scoring and stops once it is done', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.listJobRows.mockResolvedValue({ ...rows(), runStatus: 'queued' });
+    renderAt('/jobs/days/2026-12-07?step=ready');
+    await screen.findByText('table ready');
+    api.listJobRows.mockResolvedValue({ ...rows({ ready: 4 }), runStatus: 'done' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^2 Needs tailoring 4/ })).toBeTruthy());
+    const m = api.listJobRows.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+    expect(api.listJobRows.mock.calls.length).toBe(m);
+    vi.useRealTimers();
   });
 
   it('stays on Review when toReview drops to 0 mid-session', async () => {

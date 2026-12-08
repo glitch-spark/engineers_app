@@ -4312,7 +4312,7 @@ export const syncJobDay = (day: string) =>
   postJSON<{ runId: string | null; added: number; status: string | null }>(`/jobs/days/${day}/sync`, {});
 
 export const listJobRows = (day: string, step: JobsStep, runId?: string) =>
-  apiFetch<{ runId: string | null; minMatch: number; items: JobRowItem[]; counts: Record<JobsStep, number> }>(
+  apiFetch<{ runId: string | null; runStatus?: string | null; minMatch: number; items: JobRowItem[]; counts: Record<JobsStep, number> }>(
     `/jobs/days/${day}/rows?step=${step}${runId ? `&runId=${encodeURIComponent(runId)}` : ''}`);
 
 /** One job with ALL the caller's selected profiles (the side panel); the table's rows list only the tab's. */

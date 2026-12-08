@@ -42,7 +42,7 @@ export default function SettingsDrawer({ open, onClose }: { open: boolean; onClo
     try {
       const def = settings?.defaults.resumeModel;
       await putJobsSettings({ accountIds: picked, resumeModel: model && model !== def ? model : null, minMatch: m });
-      await mutate((k) => Array.isArray(k) && (k[0] === 'jobs-settings' || k[0] === 'jobs-rows'));
+      await mutate((k) => Array.isArray(k) && ['jobs-settings', 'jobs-rows', 'jobs-table'].includes(k[0]));
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save settings');
