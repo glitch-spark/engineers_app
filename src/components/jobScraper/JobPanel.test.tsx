@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { SWRConfig } from 'swr';
 import JobPanel from './JobPanel';
 
-const api = vi.hoisted(() => ({ getScrapedJob: vi.fn(), updateScrapedJob: vi.fn(), undoScrapedJobEdit: vi.fn(), setDayCompany: vi.fn(), reviewDayJobs: vi.fn() }));
+const api = vi.hoisted(() => ({ getScrapedJob: vi.fn(), fetchScrapedJobDescription: vi.fn(), updateScrapedJob: vi.fn(), undoScrapedJobEdit: vi.fn(), setDayCompany: vi.fn(), reviewDayJobs: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('../../lib/notify', async (orig) => ({ ...(await orig<object>()), notify }));
@@ -66,6 +66,13 @@ describe('JobPanel', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('never loads a missing description', async () => {
+    api.getScrapedJob.mockResolvedValue({ ...DETAIL, description: '' });
+    renderPanel();
+    await screen.findByText('Backend Engineer');
+    expect(api.fetchScrapedJobDescription).not.toHaveBeenCalled();
   });
 
   it('says "1 job" for a single job', async () => {
@@ -167,6 +174,46 @@ describe('JobPanel (jobs variant)', () => {
     renderJobs();
     fireEvent.click(await screen.findByRole('button', { name: 'Undo Title' }));
     await waitFor(() => expect(api.undoScrapedJobEdit).toHaveBeenCalledWith('j1', 'title'));
+  });
+
+  it('no stored description: loads it once, shows it and puts it in the edit form', async () => {
+    api.getScrapedJob.mockResolvedValue({ ...DETAIL, description: '' });
+    let done: (v: unknown) => void = () => {};
+    api.fetchScrapedJobDescription.mockReturnValue(new Promise((r) => { done = r; }));
+    renderJobs();
+    expect(await screen.findByText('Loading description…')).toBeTruthy();
+    done({ description: 'Fetched text', status: 'ok' });
+    expect(await screen.findByText('Fetched text')).toBeTruthy();
+    expect(api.fetchScrapedJobDescription).toHaveBeenCalledTimes(1);
+    expect(api.fetchScrapedJobDescription).toHaveBeenCalledWith('j1');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit details' }));
+    expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('Fetched text');
+    expect(api.fetchScrapedJobDescription).toHaveBeenCalledTimes(1);
+  });
+
+  it('a closed posting says so', async () => {
+    api.getScrapedJob.mockResolvedValue({ ...DETAIL, description: '' });
+    api.fetchScrapedJobDescription.mockResolvedValue({ description: '', status: 'closed', reason: 'job closed (HTTP 404)' });
+    renderJobs();
+    expect(await screen.findByText('This job looks closed: job closed (HTTP 404)')).toBeTruthy();
+  });
+
+  it('a failed load offers the posting and Retry', async () => {
+    api.getScrapedJob.mockResolvedValue({ ...DETAIL, description: '' });
+    api.fetchScrapedJobDescription.mockResolvedValueOnce({ description: '', status: 'failed', reason: 'timed out' });
+    renderJobs();
+    expect(await screen.findByText(/Couldn't load the description/)).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'Open posting ↗' })).toHaveLength(2);
+    api.fetchScrapedJobDescription.mockResolvedValueOnce({ description: 'Second try', status: 'ok' });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Second try')).toBeTruthy();
+    expect(api.fetchScrapedJobDescription).toHaveBeenCalledTimes(2);
+  });
+
+  it('no description call when the job has one', async () => {
+    renderJobs();
+    await screen.findByText('Build things');
+    expect(api.fetchScrapedJobDescription).not.toHaveBeenCalled();
   });
 
   it('a decided job shows its status and Undo, which does not move on', async () => {

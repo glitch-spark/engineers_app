@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import useSWR from 'swr';
+import useSWRImmutable from 'swr/immutable';
 import * as api from '../../api/endpoints';
 import { relativeTime } from '../../lib/bidsWords';
 import { parseUtc } from '../../lib/jobScraperFilters';
@@ -37,6 +38,12 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
   onReviewed?: (id: string, status: api.ReviewStatus) => void;
 }) {
   const { data: job, error, mutate } = useSWR(['job-scraper-job', id] as const, () => api.getScrapedJob(id));
+  // Jobs page: no stored description → read the posting page once for the opened job; the job detail gets the text.
+  const desc = useSWRImmutable(
+    variant === 'jobs' && job && !job.description ? ['job-scraper-description', id] as const : null,
+    () => api.fetchScrapedJobDescription(id),
+    { shouldRetryOnError: false, onSuccess: (d) => { if (d.description) void mutate((j) => j && { ...j, description: d.description }, false); } },
+  );
   const [form, setForm] = useState<Record<string, string> | null>(null); // non-null = edit mode
   const [saveError, setSaveError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -209,7 +216,18 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
               <h3 className="text-[13px] font-semibold text-body">Description</h3>
               <button type="button" className="link text-[13px] font-semibold" onClick={startEdit}>Edit details</button>
             </div>
-            <div className="max-h-64 overflow-auto whitespace-pre-line text-[13px] leading-relaxed text-body">{job.description || '—'}</div>
+            {job.description || !(desc.isValidating || desc.data?.status === 'closed' || desc.data?.status === 'failed' || desc.error) ? (
+              <div className="max-h-64 overflow-auto whitespace-pre-line text-[13px] leading-relaxed text-body">{job.description || '—'}</div>
+            ) : desc.isValidating ? (
+              <p className="text-[13px] text-muted">Loading description…</p>
+            ) : desc.data?.status === 'closed' ? (
+              <p className="text-[13px] text-amber-800 dark:text-amber-300">This job looks closed: {desc.data.reason}</p>
+            ) : (
+              <p className="text-[13px] text-muted" title={desc.data?.reason ?? errText(desc.error)}>
+                Couldn't load the description · <a className="link" href={safeHref(job.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>
+                {' · '}<button type="button" className="link" onClick={() => void desc.mutate()}>Retry</button>
+              </p>
+            )}
             {FIELDS.map(({ key, label }) => editNote(key, label, true))}
           </section>
         )}

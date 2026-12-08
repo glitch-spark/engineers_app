@@ -4129,6 +4129,9 @@ export type ScrapedJobDetail = DayJob & {
 };
 export type JobEdits = Partial<{ company: string; title: string; location: string; postedAt: string | null; url: string; description: string }>;
 export const getScrapedJob = (id: string) => apiFetch<ScrapedJobDetail>(`/job-scraper/jobs/${encodeURIComponent(id)}`);
+/** The stored description, or the posting page read now (no AI) and stored; a closed/unreadable page is not an error. */
+export const fetchScrapedJobDescription = (id: string) => postJSON<{ description: string; status: 'ok' | 'closed' | 'failed'; reason?: string }>(
+  `/job-scraper/jobs/${encodeURIComponent(id)}/description`, {});
 export const updateScrapedJob = (id: string, changes: JobEdits) =>
   apiFetch<ScrapedJobDetail>(`/job-scraper/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(changes) });
 export const undoScrapedJobEdit = (id: string, field: JobEditField) =>
