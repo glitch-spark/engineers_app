@@ -10,7 +10,7 @@ function LastRun({ run }: { run: SiteRow['run'] }) {
   const when = run.finishedAt ? relativeTime(parseUtc(run.finishedAt).toISOString(), Date.now()) : '';
   return run.status === 'failed'
     ? <span className="text-amber-700 dark:text-amber-400" title={run.error ?? 'failed'}>⚠ failed</span>
-    : <span className="text-green-700 dark:text-green-400">✓ {when}</span>;
+    : <span className="text-green-700 dark:text-green-400">✓ {when || 'done'}</span>;
 }
 
 function Group({ group, picked, onChange, disabled }: { group: SiteGroup; picked: Set<string>; onChange: (ids: string[], on: boolean) => void; disabled: boolean }) {
@@ -33,7 +33,7 @@ function Group({ group, picked, onChange, disabled }: { group: SiteGroup; picked
       {open && (
         <ul className="grid gap-x-4 gap-y-1 pl-6 text-sm [grid-template-columns:repeat(auto-fill,minmax(15rem,1fr))]">
           {group.sites.map((s) => (
-            <li key={s.name} className="flex items-center gap-2">
+            <li key={s.name} className="flex flex-wrap items-center gap-x-2">
               <label className="flex min-w-0 flex-1 items-center gap-2" title={s.ids.length ? undefined : "The scraper doesn't list this site"}>
                 <input type="checkbox" checked={!!s.ids.length && s.ids.every((id) => picked.has(id))} disabled={disabled || !s.ids.length}
                   onChange={(e) => onChange(s.ids, e.target.checked)} />
@@ -41,6 +41,13 @@ function Group({ group, picked, onChange, disabled }: { group: SiteGroup; picked
               </label>
               <span className="tabular-nums">{fmt(s.count)}</span>
               <span className="w-24 text-xs"><LastRun run={s.run} /></span>
+              {s.run?.status === 'failed' && s.run.error && (
+                // Visible (not only a tooltip): one clamped line that opens to the full reason.
+                <details className="w-full pl-6 text-xs text-amber-700 dark:text-amber-400" title={s.run.error}>
+                  <summary className="truncate cursor-pointer">{s.run.error}</summary>
+                  <p className="break-words">{s.run.error}</p>
+                </details>
+              )}
             </li>
           ))}
         </ul>

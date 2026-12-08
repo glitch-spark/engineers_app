@@ -250,7 +250,7 @@ describe('ScraperControls panel layout', () => {
   const panelStatus = () => status({
     online: false,
     sites: ['jobright', 'linkedin', 'dice', 'remoterokcetship', 'remotive', 'greenhouse', 'oddboard'],
-    siteRuns: { jobright: { status: 'done', error: null, finishedAt: ago(2) }, linkedin: { status: 'failed', error: 'blocked by captcha', finishedAt: ago(3) } },
+    siteRuns: { dice: { status: 'done', error: null, finishedAt: null }, jobright: { status: 'done', error: null, finishedAt: ago(2) }, linkedin: { status: 'failed', error: 'blocked by captcha', finishedAt: ago(3) } },
   });
   const summary = { days: 30, since: '', totals: { jobs: 0, new: 0, le1k: 0, unknown: 0 }, sites: [
     { site: 'jobright', seen: 3842 }, { site: 'linkedin', seen: 167 }, { site: 'dice', seen: 320 }, { site: 'manual', seen: 50 },
@@ -280,6 +280,7 @@ describe('ScraperControls panel layout', () => {
     const names = within(large).getAllByRole('checkbox').slice(1).map((c) => c.closest('label')?.textContent?.trim());
     expect(names).toEqual(['jobright', 'dice', 'linkedin']); // count desc
     expect(within(large).getByText(/2h ago/)).toBeTruthy();
+    expect(within(large).getByText('✓ done')).toBeTruthy(); // finished, time unknown
     expect(within(group('Company career sites (ATS)')).getByText('never')).toBeTruthy();
     expect(screen.queryByText('manual')).toBeNull();
     expect(screen.getByText(/Size fill: idle/)).toBeTruthy();
@@ -289,8 +290,9 @@ describe('ScraperControls panel layout', () => {
 
   it('shows a failed site with its reason', async () => {
     renderPanel();
-    const failed = await screen.findByText(/failed/);
-    expect(failed.closest('[title]')?.getAttribute('title')).toBe('blocked by captcha');
+    const failed = await screen.findByText(/⚠ failed/);
+    expect(failed.getAttribute('title')).toBe('blocked by captcha');
+    expect(screen.getAllByText('blocked by captcha')[0]).toBeTruthy(); // visible, not only a tooltip
   });
 
   it('merges alias counts under the canonical site and runs the real site id', async () => {
@@ -325,6 +327,19 @@ describe('ScraperControls panel layout', () => {
     fireEvent.click(run());
     await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(expect.arrayContaining(['jobright', 'linkedin', 'remotive'])));
     expect(api.startScrapeRun.mock.calls[0][0]).toHaveLength(3);
+  });
+
+  it('a refreshed site list drops ticks the scraper no longer runs', async () => {
+    renderPanel();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'dice' }));
+    fireEvent.click(box('jobright'));
+    expect(screen.getByRole('button', { name: 'Run selected (2)' })).toBeTruthy();
+    api.getScraperStatus.mockResolvedValue({ ...panelStatus(), sites: ['jobright'] });
+    api.saveScraperSettings.mockResolvedValue({ schedule });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit schedule' })); // saving the schedule refreshes the status
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Run selected (1)' }));
+    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(['jobright']));
   });
 
   it('sites the scraper cannot run are not selectable', async () => {

@@ -38,7 +38,7 @@ export default function ScraperControls({ sites, layout = 'cards' }: { sites: st
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          <OnlineStatus status={data} /> · <ScheduleCard inline status={data} sites={runnable} onSaved={() => void mutate()} />
+          <OnlineStatus status={data} short /> · <ScheduleCard inline status={data} sites={runnable} onSaved={() => void mutate()} />
         </div>
         <ScraperCard status={data} sites={runnable} onChanged={() => void mutate()} panel={{ counts: summary?.sites ?? [], links }} />
         {sheetModal}

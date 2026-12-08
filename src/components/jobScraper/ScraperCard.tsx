@@ -10,7 +10,7 @@ import RunDetail from './RunDetail';
 import SiteGroups from './SiteGroups';
 
 /** Green/grey dot with "Online · last check-in" or "Offline since". */
-export function OnlineStatus({ status }: { status: api.ScraperStatus }) {
+export function OnlineStatus({ status, short }: { status: api.ScraperStatus; short?: boolean }) {
   const seen = status.lastSeenAt ? parseUtc(status.lastSeenAt) : null;
   const ago = seen ? Math.max(0, Math.round((Date.now() - seen.getTime()) / 1000)) : null;
   return (
@@ -18,7 +18,7 @@ export function OnlineStatus({ status }: { status: api.ScraperStatus }) {
       <span className={`inline-block h-2.5 w-2.5 rounded-full ${status.online ? 'bg-green-500' : 'bg-gray-400'}`} aria-hidden="true" />
       {status.online
         ? <span>Online · last check-in {ago} s ago</span>
-        : <span>Offline{seen ? ` since ${seen.toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}</span>}
+        : <span>Offline{seen ? ` since ${(short ? seen.toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : seen.toLocaleString())}` : ''}</span>}
     </span>
   );
 }
@@ -28,7 +28,8 @@ export default function ScraperCard({ status, sites, onChanged, panel }: {
   status: api.ScraperStatus; sites: string[]; onChanged: () => void;
   panel?: { counts: api.ScraperSiteSummary[]; links: ReactNode };
 }) {
-  const [picked, setPicked] = useState<string[]>([]);
+  const [ticked, setPicked] = useState<string[]>([]);
+  const picked = ticked.filter((id) => sites.includes(id)); // a refreshed site list drops ids the scraper no longer runs
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState(false);
   const [confirming, setConfirming] = useState(false);
