@@ -4274,7 +4274,7 @@ export interface JobDay {
 
 export type JobsStep = 'ready' | 'tailored' | 'applied' | 'hidden';
 
-export type ProfileState = 'not_eligible' | 'fixed' | 'low' | 'tailoring' | 'tailored' | 'needs_tailor' | 'no_fit';
+export type ProfileState = 'not_eligible' | 'fixed' | 'low' | 'tailoring' | 'tailored' | 'failed' | 'needs_tailor' | 'no_fit';
 
 export interface JobProfileItem {
   accountId: string;

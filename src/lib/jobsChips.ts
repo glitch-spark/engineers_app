@@ -11,6 +11,7 @@ export function chipText(p: JobProfileItem, minMatch: number, now = Date.now()):
     case 'low': return p.score == null ? `${p.name} · low match` : `${p.name} · fixed ${p.score} < ${minMatch}`;
     case 'tailored': return `${p.name} ✓ tailored`;
     case 'tailoring': return `${p.name} · tailoring…`;
+    case 'failed': return `${p.name} · tailoring failed`;
     case 'needs_tailor': return `${p.name} · needs tailoring`;
     case 'not_eligible': return `${p.name} · not eligible`;
     case 'no_fit': return `${p.name} · no fit`;
@@ -23,7 +24,7 @@ export function chipTone(p: JobProfileItem): ChipTone {
     case 'fixed': case 'low': return 'fixed';
     case 'tailored': return 'tailored';
     case 'tailoring': return 'tailoring';
-    case 'needs_tailor': return 'todo';
+    case 'needs_tailor': case 'failed': return 'todo';
     default: return 'muted';
   }
 }

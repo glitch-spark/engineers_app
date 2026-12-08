@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import useSWR from 'swr';
-import { listJobRows, type JobApplyExportScope, setJobRowHidden, tailorAllJobApplies, type JobRowItem, type JobsStep } from '../../api/endpoints';
+import {
+  cancelJobApplyTailoring, listJobRows, retryJobApplyRun, type JobApplyExportScope, setJobRowHidden, tailorAllJobApplies, type JobRowItem, type JobsStep,
+} from '../../api/endpoints';
+import ActionMenu from '../ActionMenu';
 import ConfirmDialog from '../ConfirmDialog';
 import ExportSheetDialog from '../jobApplies/ExportSheetDialog';
 import { saveResumes } from '../jobApplies/download';
@@ -19,6 +22,8 @@ const EMPTY: Record<'ready' | 'tailored' | 'applied' | 'hidden', string> = {
 };
 const isTailoring = (r: JobRowItem) => r.profiles.some((p) => p.state === 'tailoring');
 const s = (n: number) => (n === 1 ? '' : 's');
+// Same words as Job Applies when the daily generation cap leaves nothing to queue.
+const capped = (n: number) => `Daily limit reached · ${n} not queued`;
 
 /**
  * Steps 2 to 4 of a day: jobs with per-profile chips, row and bulk actions. Tailoring is the only AI action here
@@ -37,7 +42,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const [showHidden, setShowHidden] = useState(false);
   const view: JobsStep = showHidden ? 'hidden' : step;
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [confirm, setConfirm] = useState<{ rowIds: string[]; queued: number } | null>(null);
+  const [confirm, setConfirm] = useState<{ rowIds: string[]; queued: number; cap: number } | null>(null);
   const [exporting, setExporting] = useState<JobApplyExportScope | null>(null);
   const [busy, setBusy] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -66,7 +71,8 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   }
   const tailor = (rowIds: string[]) => run(async () => {
     const r = await tailorAllJobApplies(runId, { rowIds });
-    notify.success(r.queued ? `Tailoring ${r.queued} resume${s(r.queued)}${r.skippedCap ? ` · ${r.skippedCap} skipped (daily limit)` : ''}` : 'Nothing to tailor');
+    if (r.queued) notify.success(`Tailoring ${r.queued} resume${s(r.queued)}${r.skippedCap ? ` · ${r.skippedCap} skipped (daily limit)` : ''}`);
+    else notify.info(r.skippedCap ? capped(r.skippedCap) : 'Nothing to tailor');
   }, 'Could not start tailoring');
   const hide = (rowIds: string[], hidden: boolean) => run(() => Promise.all(rowIds.map((id) => setJobRowHidden(id, hidden))), 'Could not update the jobs');
 
@@ -74,8 +80,8 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
     setBusy(true);
     try {
       const r = await tailorAllJobApplies(runId, { rowIds: ids, dryRun: true });
-      if (r.queued) setConfirm({ rowIds: ids, queued: r.queued });
-      else notify.info('Nothing to tailor');
+      if (r.queued) setConfirm({ rowIds: ids, queued: r.queued, cap: r.skippedCap });
+      else notify.info(r.skippedCap ? capped(r.skippedCap) : 'Nothing to tailor');
     } catch (e) {
       notify.error(e, 'Could not estimate tailoring');
     } finally {
@@ -108,6 +114,16 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
               {step !== 'ready' && <button type="button" className={btn} disabled={!picked.length} onClick={openExport}>Export to sheet</button>}
               {step !== 'ready' && <button type="button" className={btn} disabled={!picked.length} onClick={() => download(picked)}>Download {picked.length}</button>}
               {step === 'ready' && <button type="button" className="btn btn-primary text-sm" disabled={busy || !ids.length} onClick={() => void askTailorAll()}>Tailor all {ids.length}</button>}
+              {step === 'ready' && <ActionMenu label="More actions" className="btn text-sm" items={[
+                { label: 'Cancel tailoring', onSelect: () => void run(async () => {
+                  const { cancelled } = await cancelJobApplyTailoring(runId);
+                  notify.success(cancelled ? `Cancelled ${cancelled} queued resume${s(cancelled)}` : 'Nothing was waiting in the queue');
+                }, 'Could not cancel tailoring') },
+                { label: 'Retry failed', onSelect: () => void run(async () => {
+                  const { reset } = await retryJobApplyRun(runId);
+                  notify.success(reset ? `Reading ${reset} job${s(reset)} again` : 'No job failed to load');
+                }, 'Could not retry') },
+              ]} />}
               {step !== 'ready' && <button type="button" className="btn btn-primary text-sm" disabled={!ids.length} onClick={() => download(ids)}>Download all {ids.length}</button>}
             </>
           )}
@@ -148,7 +164,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
         <button type="button" className="link text-sm" onClick={() => { setShowHidden(true); setSelected(new Set()); }}>Hidden ({hiddenCount})</button>
       )}
       <ConfirmDialog open={!!confirm} tone="default" title="Tailor all" confirmLabel="Yes, tailor" busy={busy}
-        body={confirm && `Tailor ${confirm.queued} resume${s(confirm.queued)} for ${confirm.rowIds.length} job${s(confirm.rowIds.length)}${modelCostUsd == null ? '' : ` · about ${formatUsd(modelCostUsd * confirm.queued)}`}`}
+        body={confirm && `Tailor ${confirm.queued} resume${s(confirm.queued)} for ${confirm.rowIds.length} job${s(confirm.rowIds.length)}${modelCostUsd == null ? '' : ` · about ${formatUsd(modelCostUsd * confirm.queued)}`}${confirm.cap ? ` · ${confirm.cap} not queued (daily limit)` : ''}`}
         onCancel={() => setConfirm(null)}
         onConfirm={() => { const c = confirm; setConfirm(null); if (c) void tailor(c.rowIds); }} />
       {openId && (

@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import StepTable from './StepTable';
+import { notify } from '../../lib/notify';
 
-const api = vi.hoisted(() => ({ listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn(), getJobApplyRow: vi.fn(), getJobRow: vi.fn() }));
+const api = vi.hoisted(() => ({ listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn(), getJobApplyRow: vi.fn(), getJobRow: vi.fn(), cancelJobApplyTailoring: vi.fn(), retryJobApplyRun: vi.fn() }));
 const dl = vi.hoisted(() => ({ saveResumes: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 vi.mock('../jobApplies/download', () => dl);
@@ -173,6 +174,40 @@ describe('StepTable', () => {
     const m = api.listJobRows.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
     expect(api.listJobRows.mock.calls.length).toBe(m);
+  });
+
+  it('at the daily limit says so instead of "Nothing to tailor", in the toast and the Tailor all check', async () => {
+    const info = vi.spyOn(notify, 'info');
+    api.tailorAllJobApplies.mockResolvedValue({ queued: 0, skippedCap: 3, skipped: 0 });
+    renderTable();
+    fireEvent.click(await screen.findByRole('button', { name: 'Tailor all 2' }));
+    await waitFor(() => expect(info).toHaveBeenCalledWith('Daily limit reached · 3 not queued'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Tailor' })[0]);
+    await waitFor(() => expect(info).toHaveBeenCalledTimes(2));
+    expect(info).toHaveBeenLastCalledWith('Daily limit reached · 3 not queued');
+    api.tailorAllJobApplies.mockResolvedValue({ queued: 1, skippedCap: 2, skipped: 0 });
+    fireEvent.click(screen.getByRole('button', { name: 'Tailor all 2' }));
+    expect(await screen.findByText('Tailor 1 resume for 2 jobs · about $0.05 · 2 not queued (daily limit)')).toBeTruthy();
+    info.mockRestore();
+  });
+
+  it('Ready has Cancel tailoring and Retry failed in its overflow menu', async () => {
+    api.cancelJobApplyTailoring.mockResolvedValue({ cancelled: 2 });
+    api.retryJobApplyRun.mockResolvedValue({ reset: 1 });
+    renderTable();
+    await screen.findByText('Acme');
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Cancel tailoring' }));
+    await waitFor(() => expect(api.cancelJobApplyTailoring).toHaveBeenCalledWith('r1'));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Retry failed' }));
+    await waitFor(() => expect(api.retryJobApplyRun).toHaveBeenCalledWith('r1'));
+  });
+
+  it('a failed tailoring shows on its chip', async () => {
+    api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [prof('Ana', 'failed')])]));
+    renderTable();
+    expect(await screen.findByText('Ana · tailoring failed')).toBeTruthy();
   });
 
   it('shows an error line when the rows fail to load', async () => {
