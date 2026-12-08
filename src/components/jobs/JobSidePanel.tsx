@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import type { JobProfileItem, JobsStep } from '../../api/endpoints';
 import SidePanel from '../SidePanel';
 import { AnswersSection, AskForm, CoverLetterSection } from '../interview/ApplicationQuestions';
-import { chipText } from '../../lib/jobsChips';
+import { TONE_CLASS, chipTone, statusLabel } from '../../lib/jobsChips';
 import { relativeTime } from '../../lib/bidsWords';
 import { notify } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
@@ -16,30 +16,17 @@ export const hasResume = (p: JobProfileItem) => (p.state === 'tailored' || p.sta
 export const canMark = (p: JobProfileItem) => (p.state === 'fixed' || p.state === 'tailored') && !p.appliedAt && !p.readyAt;
 
 const PILL = 'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium';
-const TONE = {
-  green: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300',
-  blue: 'bg-sky-50 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300',
-  amber: 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300',
-  grey: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
-};
-const STATE_LABEL: Partial<Record<JobProfileItem['state'], [string, keyof typeof TONE]>> = {
-  tailored: ['Tailored', 'green'], fixed: ['Fixed resume', 'green'], tailoring: ['Tailoring…', 'blue'], needs_tailor: ['Needs tailoring', 'amber'], failed: ['Tailoring failed', 'amber'],
-};
-/** The card's status pill: Applied (Bid Track) > Ready to apply > the resume's state. */
-function status(p: JobProfileItem, minMatch: number): [string, keyof typeof TONE] {
-  if (p.appliedAt) return ['Applied', 'green'];
-  if (p.readyAt) return ['Ready to apply', 'blue'];
-  return STATE_LABEL[p.state] ?? [chipText(p, minMatch), 'grey'];
-}
 const H = 'text-[13px] font-semibold text-strong';
 
 /**
  * One selected profile: name and status, its resume (file, PDF), the Bid Track line and, once a resume exists, a
  * cover letter and application questions, then "Ready to apply ✓". Only reads the resume; generating needs a press.
  */
-function ProfileCard({ p, rowId, focus, minMatch, onDownload, onTailored, onChanged }: {
+function ProfileCard({ p, rowId, focus, minMatch, onDownload, onTailored, onChanged, onDirty }: {
   p: JobProfileItem; rowId: string; focus: boolean; minMatch: number;
   onDownload: (rowIds: string[], accountId?: string) => void; onTailored: () => void; onChanged: () => void;
+  /** Questions pasted and not sent yet. */
+  onDirty: (accountId: string, dirty: boolean) => void;
 }) {
   const resume = hasResume(p);
   const { data, mutate } = useSWR(resume ? ['resume-job', p.tailoredJobId] : null, () => api.getResumeJob(p.tailoredJobId!));
@@ -64,16 +51,17 @@ function ProfileCard({ p, rowId, focus, minMatch, onDownload, onTailored, onChan
   }
   const tailor = () => act(() => api.tailorJobApplyRow(rowId, { accountId: p.accountId }), 'Could not start tailoring', onTailored);
   const ready = (on: boolean) => act(() => api.setJobRowReady(rowId, p.accountId, on), on ? 'Could not mark ready' : 'Could not undo', onChanged);
-  const [label, tone] = status(p, minMatch);
+  const askDirty = useCallback((d: boolean) => onDirty(p.accountId, d), [onDirty, p.accountId]);
+  const bidTrack = p.appliedAt ? `Applied ${relativeTime(p.appliedAt, Date.now())} via Bid Track` : 'Not applied yet';
   return (
     <section ref={card} tabIndex={-1} aria-label={`${p.name} profile`} data-focused={focus || undefined}
       className={`space-y-3 rounded-xl border border-zinc-200 p-4 outline-none dark:border-zinc-700 ${focus ? 'ring-2 ring-sky-400' : ''}`}>
       <div>
         <div className="flex items-center justify-between gap-3">
           <h4 className="truncate text-[15px] font-semibold text-strong">{p.name}</h4>
-          <span className={`${PILL} ${TONE[tone]}`}>{label}</span>
+          <span className={`${PILL} ${TONE_CLASS[chipTone(p)]}`}>{statusLabel(p, minMatch)}</span>
         </div>
-        <p className="mt-0.5 text-[13px] text-muted">{p.appliedAt ? `Applied ${relativeTime(p.appliedAt, Date.now())} via Bid Track` : 'Not applied yet'}</p>
+        <p className="mt-0.5 text-[13px] text-muted">{p.score != null && <span className={p.score >= minMatch ? 'font-semibold text-emerald-700 dark:text-emerald-400' : ''}>Match {p.score}</span>}{p.score != null && ' · '}{bidTrack}</p>
       </div>
       <div className="flex items-center justify-between gap-3 text-[13px]">
         <span className="truncate text-muted">{p.file ?? 'No resume yet'}</span>
@@ -89,7 +77,7 @@ function ProfileCard({ p, rowId, focus, minMatch, onDownload, onTailored, onChan
           <div role="group" aria-label={`${p.name} application questions`} className="space-y-2">
             <h5 className={H}>Application questions</h5>
             <AnswersSection job={data} />
-            <AskForm job={data} onChanged={() => { void mutate(); onChanged(); }} />
+            <AskForm job={data} onDirty={askDirty} onChanged={() => { void mutate(); onChanged(); }} />
           </div>
         </>
       )}
@@ -108,7 +96,7 @@ function ProfileCard({ p, rowId, focus, minMatch, onDownload, onTailored, onChan
  * cover letter and application questions. The table's handlers do the step actions; the applied status is read-only
  * (Bid Track records it).
  */
-export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, onClose, onTailor, onDownload, onHide, onChanged }: {
+export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, onClose, onTailor, onDownload, onHide, onChanged, onDirty }: {
   rowId: string;
   /** Scroll to and highlight this profile's cover letter and questions (nothing is generated). */
   focusAccountId?: string;
@@ -120,6 +108,8 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, on
   onHide: (rowIds: string[], hidden: boolean) => void;
   /** Rows may have moved: refresh the table. */
   onChanged: () => void;
+  /** Unsaved work in the panel (a description edit, pasted questions): the page's discard guard. */
+  onDirty?: (dirty: boolean) => void;
 }) {
   // Every selected profile (the table's rows only list the tab's), and the panel stays on this job when it moves tab.
   const { data: row, mutate: reloadRow } = useSWR(['jobs-row', rowId], () => api.getJobRow(rowId), {
@@ -131,6 +121,11 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, on
   const [showJd, setShowJd] = useState(false);
   const jd = edit?.rowId === rowId ? edit.text : (data?.jdText ?? '');
   const dirty = !!data && jd !== (data.jdText ?? '');
+  const [asking, setAsking] = useState<Record<string, boolean>>({});
+  const askDirty = useCallback((acc: string, d: boolean) => setAsking((m) => (!!m[acc] === d ? m : { ...m, [acc]: d })), []);
+  const unsaved = dirty || Object.values(asking).some(Boolean);
+  useEffect(() => { onDirty?.(unsaved); }, [unsaved, onDirty]);
+  useEffect(() => () => onDirty?.(false), [onDirty]);
   const profiles = row?.profiles ?? [];
   const retailor = profiles.filter((p) => p.state === 'tailored' && !p.appliedAt);
   const rowIds = [rowId];
@@ -166,7 +161,7 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, on
   const age = postedAge(row?.postedDate ?? null);
   const h3 = H;
   return (
-    <SidePanel open title={row ? row.title || '(no title)' : ''} subtitle={row && [row.company, row.location].filter(Boolean).join(' · ')} onClose={onClose} dirty={dirty}
+    <SidePanel open title={row ? row.title || '(no title)' : ''} subtitle={row && [row.company, row.location].filter(Boolean).join(' · ')} onClose={onClose} dirty={unsaved}
       footer={
         <>
           {(step === 'ready' || step === 'tailored') && <button type="button" className="link mr-auto text-[13px]" onClick={() => onHide(rowIds, true)}>Hide for me</button>}
@@ -189,7 +184,7 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, on
         <section className="space-y-3">
           <h3 className={h3}>Profiles</h3>
           {profiles.map((p) => (
-            <ProfileCard key={p.accountId} p={p} rowId={rowId} focus={p.accountId === focusAccountId} minMatch={minMatch} onDownload={onDownload}
+            <ProfileCard key={`${rowId}:${p.accountId}`} p={p} rowId={rowId} onDirty={askDirty} focus={p.accountId === focusAccountId} minMatch={minMatch} onDownload={onDownload}
               onTailored={() => { void reloadRow(); onChanged(); }} onChanged={() => { void reloadRow(); onChanged(); }} />
           ))}
         </section>

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import type { ResumeJob, ScreeningPair } from '../../api/endpoints';
@@ -234,7 +234,11 @@ const SOFT_BOX = 'rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm leadi
  * Cover letter for one tailored resume, written only when its button is pressed. Before: one line, "Write cover
  * letter" and the model ("Sonnet 5.5 · change"). After: the letter in a soft box with Copy and Regenerate.
  */
-export function CoverLetterSection({ job, onChanged }: { job: ResumeJob; onChanged: () => void }) {
+export function CoverLetterSection({ job, onChanged, showProvider = false }: {
+  job: ResumeJob; onChanged: () => void;
+  /** "Written by <provider badge>" under the letter (the Generated page). */
+  showProvider?: boolean;
+}) {
   const titleId = useId();
   const coverLetterModel = useModelChoice('cover_letter');
   const [regenerating, setRegenerating] = useState(false);
@@ -260,7 +264,7 @@ export function CoverLetterSection({ job, onChanged }: { job: ResumeJob; onChang
 
   if (!text && job.status !== 'completed') return null;
   const button = (
-    <button type="button" className={text ? 'btn-outline btn-sm' : 'btn-success btn-sm'} onClick={() => void write()} disabled={regenerating}>
+    <button type="button" className="btn-outline btn-sm" onClick={() => void write()} disabled={regenerating}>
       {regenerating ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Writing...</> : text ? 'Regenerate' : 'Write cover letter'}
     </button>
   );
@@ -269,6 +273,12 @@ export function CoverLetterSection({ job, onChanged }: { job: ResumeJob; onChang
       {text && (
         <>
           <pre className={`max-h-64 overflow-y-auto whitespace-pre-wrap font-sans ${SOFT_BOX}`}>{text}</pre>
+          {showProvider && job.coverLetterLlmProvider && (
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] text-muted">Written by</span>
+              <LlmProviderBadge provider={job.coverLetterLlmProvider} model={job.coverLetterLlmModel} fallbackUsed={job.coverLetterLlmFallbackUsed} />
+            </div>
+          )}
           {job.coverLetterLlmFallbackReason && (
             <p className="text-[13px] text-amber-800 dark:text-amber-300">Written by a fallback model: {job.coverLetterLlmFallbackReason}</p>
           )}
@@ -331,12 +341,19 @@ const MAX_QUESTIONS = 10; // per request (the ask endpoint's limit)
  * Paste an application's questions all at once: they're split (numbered, bulleted or one per line) and listed to
  * check, then answered in one request when "Answer N questions" is pressed.
  */
-export function AskForm({ job, onChanged }: { job: ResumeJob; onChanged: () => void }) {
+export function AskForm({ job, onChanged, onDirty }: {
+  job: ResumeJob; onChanged: () => void;
+  /** Pasted questions not sent yet (the page's unsaved-changes guard). */
+  onDirty?: (dirty: boolean) => void;
+}) {
   const titleId = useId();
   const [text, setText] = useState('');
   const [asking, setAsking] = useState(false);
   const screeningModel = useModelChoice('screening');
   const { questions, ignored } = parseQuestions(text);
+  const pending = !!text.trim();
+  useEffect(() => { onDirty?.(pending); }, [pending, onDirty]);
+  useEffect(() => () => onDirty?.(false), [onDirty]);
   const n = questions.length;
   const s = n === 1 ? '' : 's';
 
@@ -381,7 +398,7 @@ export function AskForm({ job, onChanged }: { job: ResumeJob; onChanged: () => v
       {ignored.length > 0 && <p className="text-[13px] text-muted">Ignored answer choices: {ignored.join(', ')}. To keep one as a question, number it (e.g. 3. Gender).</p>}
       {n > MAX_QUESTIONS && <p className="text-[13px] text-amber-700 dark:text-amber-400">Up to {MAX_QUESTIONS} questions at a time: remove some, or answer them in two goes.</p>}
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn-success btn-sm" onClick={() => void ask()} disabled={asking || n === 0 || n > MAX_QUESTIONS}>
+        <button type="button" className="btn-outline btn-sm" onClick={() => void ask()} disabled={asking || n === 0 || n > MAX_QUESTIONS}>
           {asking ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Answering...</> : n ? `Answer ${n} question${s}` : 'Answer questions'}
         </button>
         <ModelPick label="Answer with" what="answer" choice={screeningModel} disabled={asking} />

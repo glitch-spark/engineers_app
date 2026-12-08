@@ -163,7 +163,7 @@ export function daysLabel(days: number[] = ALL_DAYS): string {
   return parts.join(', ');
 }
 
-// ---------- Jobs day review (`/jobs/days/:day`) ----------
+// ---------- Jobs day review (`/jobs?step=review&day=`) ----------
 
 export type DayKey = JobScraperKey | 'review' | 'posted' | 'workMode' | 'location' | 'seniority' | 'clearance' | 'citizens' | 'group';
 export type DayUrlValues = Record<DayKey, string>;
@@ -182,7 +182,7 @@ export const SENIORITY_LABEL = {
   intern: 'Intern', junior: 'Junior', mid: 'Mid', senior: 'Senior', staff: 'Staff', principal: 'Principal', director: 'Director',
 };
 
-/** What Clear puts back on the day page (the tab is not a filter). */
+/** What Clear puts back on the day review (the tab is not a filter). */
 export const DAY_CLEAR_KEYS: DayKey[] = [
   'site', 'band', 'role', 'from', 'to', 'dup', 'q', 'closed', 'nonswe', 'posted', 'workMode', 'location', 'seniority', 'clearance', 'citizens',
 ];
@@ -193,7 +193,7 @@ export function dayJobsParams(v: DayUrlValues): Record<string, string> {
   const f = parseJobScraperValues(v);
   const posted = pickOne(v.posted, Object.keys(POSTED_LABEL) as PostedPreset[], '' as PostedPreset);
   const custom = posted === 'custom';
-  // exported / source / run have no control on the day page: never send them.
+  // exported / source / run have no control on the day review: never send them.
   const base = jobScraperListParams({ ...f, from: custom ? f.from : '', to: custom ? f.to : '', exported: '', source: '', run: '' });
   const p: Record<string, string> = Object.fromEntries(Object.entries(base).map(([k, x]) => [k, String(x)]));
   if (v.review !== 'all') p.review = pickOne(v.review, ['new', 'approved', 'skipped'] as const, 'new');

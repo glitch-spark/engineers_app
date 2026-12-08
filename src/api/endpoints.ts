@@ -2122,7 +2122,7 @@ export function enqueueResumeJob(body: {
 }
 
 export function listResumeJobs(params?: {
-  /** Only resumes not tied to a Jobs-page run (the day page's "Older resumes"). */
+  /** Only resumes not tied to a Jobs-page run (Jobs › ⋯ More › "Older resumes"). */
   older?: boolean;
   accountId?: string;
   company?: string;
@@ -4376,7 +4376,7 @@ export interface JobRowsResult {
 export const listJobRows = (day: string, step: JobsStep, runId?: string, filter: JobRowsFilter = {}) =>
   apiFetch<JobRowsResult & { runId: string | null }>(`/jobs/days/${day}/rows${qs({ step, runId, ...filter })}`);
 
-/** The day page's All days scope: one step across every day still kept (30 days), paged; each item carries its runId and day. */
+/** Steps 2-5 of the Jobs page across every day still kept (30 days), paged; each item carries its runId and day. */
 export const listAllJobRows = (step: JobsStep, params: JobRowsFilter & { page?: number; limit?: number } = {}) =>
   apiFetch<JobRowsResult & { pagination: Pagination }>(`/jobs/rows${qs({ step, ...params })}`);
 

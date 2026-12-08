@@ -31,7 +31,7 @@ export function stepJob(ids: string[], openId: string | null, delta: 1 | -1, lea
 /** Side panel to review one scraped job and fix wrong scraped data, always in the edit form. Keys: J/K move, A approve, S skip, Esc close. */
 export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, onReviewed, onDirty, when = 'today' }: {
   id: string; onClose: () => void; onMove: (delta: 1 | -1) => void; onAdvance: () => void; onChanged: () => void;
-  /** Wording for "from <site> ...": the day page says "today", the all-jobs list "that day". */
+  /** Wording for "from <site> ...": the day review says "today", the all-jobs list "that day". */
   when?: string;
   /** Called after a review lands, before `onChanged`. */
   onReviewed?: (id: string, status: api.ReviewStatus) => void;

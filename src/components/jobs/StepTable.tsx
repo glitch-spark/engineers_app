@@ -2,7 +2,7 @@ import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import useSWR from 'swr';
 import {
-  cancelJobApplyTailoring, getResumeJob, listAllJobRows, listJobRows, retryJobApplyRun, type JobApplyExportScope, setJobRowHidden, setJobRowReady,
+  cancelJobApplyTailoring, getResumeJob, listAllJobRows, listJobRows, retryJobApplyRun, type JobApplyExportScope, setJobRowHidden,
   setJobRowsReady, tailorAllJobApplies, type JobRowItem, type JobRowsResult, type JobsStep,
 } from '../../api/endpoints';
 import { answersText } from '../interview/ApplicationQuestions';
@@ -19,6 +19,7 @@ import { BulkBar } from '../jobScraper/ReviewTable';
 import { APPROVE_SM, SKIP_SM, checksWarning, postedAge } from '../jobScraper/reviewFacts';
 import ProfileChips from './ProfileChips';
 import JobSidePanel, { canMark } from './JobSidePanel';
+import type { DiscardGuard } from '../jobScraper/useDiscardGuard';
 
 const EMPTY: Record<JobsStep, string> = {
   ready: 'Nothing needs tailoring right now.',
@@ -55,7 +56,7 @@ const POLL_CAP = 10 * 60_000; // All days: stop polling a run that looks stuck
  * its own day's run). Jobs with per-profile chips, row and bulk actions. Tailoring is the only AI action here and
  * never asks for cover letters.
  */
-export default function StepTable({ day, runId, step, minMatch, modelCostUsd, onChanged, onCounts, profile = '', leading, dayLink }: {
+export default function StepTable({ day, runId, step, minMatch, modelCostUsd, onChanged, onCounts, profile = '', leading, dayLink, discard, filtered = !!profile, onClearFilters }: {
   /** A day, or "all". */
   day: string;
   /** The day's run (a day); in All days each job carries its own. */
@@ -75,6 +76,11 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   onChanged: () => void;
   /** Each response's counts (All days takes the tab pills from here). */
   onCounts?: (counts: Record<JobsStep, number>) => void;
+  /** The page's unsaved-changes guard: the panel reports its unsaved work; another row, page or Hidden asks first. */
+  discard?: DiscardGuard;
+  /** A filter (profile, day) is on: the empty state says so and offers `onClearFilters`. */
+  filtered?: boolean;
+  onClearFilters?: () => void;
 }) {
   const [showHidden, setShowHidden] = useState(false);
   const view: JobsStep = showHidden ? 'hidden' : step;
@@ -104,9 +110,13 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   // An action emptied the last page: go back one.
   useEffect(() => { if (all && data && !data.items.length && pageNo > 1) setPageNo((p) => p - 1); }, [all, data, pageNo]);
   const items = data?.items ?? [];
-  const perProfile = step === 'ready_to_apply' && !showHidden; // one item per marked profile: no row selection
+  // Ready to apply lists one item per marked profile × job; selection and keys are per item there.
+  const perProfile = step === 'ready_to_apply' && !showHidden;
+  const keyOf = (r: JobRowItem) => (perProfile ? itemKey(r) : r.rowId);
+  const keys = items.map(keyOf);
   const ids = [...new Set(items.map((r) => r.rowId))];
-  const picked = ids.filter((id) => selected.has(id));
+  const pickedItems = items.filter((r) => selected.has(keyOf(r)));
+  const picked = [...new Set(pickedItems.map((r) => r.rowId))];
   const hiddenCount = data?.counts.hidden ?? 0;
   const runOf = new Map(items.map((r) => [r.rowId, r.runId ?? runId]));
   if (open && !runOf.has(open.rowId)) runOf.set(open.rowId, open.runId ?? runId); // the panel's job may have left the tab
@@ -121,8 +131,11 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   };
   const runs = runId ? [runId] : [...new Set(items.map((r) => r.runId).filter((r): r is string => !!r))];
   // All days lists one page at a time: say so when there's more than this page.
-  const onPage = all && (data?.pagination?.total ?? 0) > ids.length ? ' on this page' : '';
+  const onPage = all && (data?.pagination?.total ?? 0) > items.length ? ' on this page' : '';
   const sum = <T extends object>(rs: T[], k: keyof T) => rs.reduce((n, r) => n + (Number(r[k]) || 0), 0);
+  const guard = (fn: () => void) => (discard ? discard.guard(fn) : fn());
+  const openRow = (o: { rowId: string; runId?: string; accountId?: string }) =>
+    (o.rowId === open?.rowId && o.accountId === open?.accountId ? undefined : guard(() => setOpen(o)));
 
   async function run(fn: () => Promise<unknown>, fail: string) {
     setBusy(true);
@@ -164,14 +177,22 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
     }
   }
 
-  const toggle = (id: string) => setSelected((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggle = (key: string) => setSelected((p) => { const n = new Set(p); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+  // Per job, only the profiles this tab shows: applied ones on Applied, the marked one on Ready to apply, the rest on Prepare.
   const profilesFor = (r: JobRowItem) => (step === 'applied' ? r.profiles.filter((p) => p.appliedAt) : r.profiles.filter((p) => !p.appliedAt));
-  // Per job, only the profiles this tab shows: applied ones on Applied, the rest on Prepare / Ready to apply.
-  const rowProfiles = (rowIds: string[]) => {
+  /** rowId → the profiles whose PDFs these items stand for. */
+  const planOf = (its: JobRowItem[]) => {
     const m: Record<string, string[]> = {};
-    for (const r of items) if (rowIds.includes(r.rowId)) m[r.rowId] = [...(m[r.rowId] ?? []), ...profilesFor(r).map((p) => p.accountId)];
+    for (const r of its) m[r.rowId] = [...new Set([...(m[r.rowId] ?? []), ...(perProfile && r.accountId ? [r.accountId] : profilesFor(r).map((p) => p.accountId))])];
     return m;
   };
+  const savePlan = (plan: Record<string, string[]>) => void saveResumesAcross(byRun(Object.keys(plan)).map(([id, rows]) => ({
+    runId: id, body: { rowProfiles: Object.fromEntries(rows.map((r) => [r, plan[r]])) } })));
+  const download = (its: JobRowItem[]) => savePlan(planOf(its));
+  // The panel: the job's PDFs as the tab shows them, or (`accountId`) just that profile's.
+  const downloadRows = (rowIds: string[], accountId?: string) => (accountId
+    ? savePlan(Object.fromEntries(rowIds.map((i) => [i, [accountId]])))
+    : download(items.filter((r) => rowIds.includes(r.rowId))));
   /** Mark ready: every profile with a ready resume on these jobs, one call per run (chunked at the endpoint's cap). */
   const markReady = (rowIds: string[]) => run(async () => {
     const calls = byRun(rowIds).flatMap(([, runRows]) => {
@@ -185,33 +206,52 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
     const done = sum(r.ok, 'updated'), skipped = sum(r.ok, 'skipped');
     notify.success(`Marked ${done} resume${s(done)} ready to apply${skipped ? ` · ${skipped} skipped` : ''}`);
   }, 'Could not mark ready');
+  /** Undo ready for these items (one call per run). */
+  const unready = (its: JobRowItem[]) => run(async () => {
+    const r = await settle(byRun([...new Set(its.map((i) => i.rowId))]).map(([, rows]) =>
+      setJobRowsReady(its.filter((i) => rows.includes(i.rowId) && i.accountId).map((i) => ({ rowId: i.rowId, accountId: i.accountId! })), false)));
+    if (partial(r, 'Undid')) return;
+    notify.success(`Moved ${its.length} back to Prepare`);
+  }, 'Could not undo');
   const dayCell = (r: JobRowItem) => {
     const l = r.day ? dayLink?.(r.day) : undefined;
     return r.day && (l ? <Link className="link" to={l.to} onClick={l.onClick}>{dayLabel(r.day)}</Link> : dayLabel(r.day));
   };
-  const undoReady = (r: JobRowItem) => r.accountId && run(() => setJobRowReady(r.rowId, r.accountId!, false), 'Could not undo');
-  /** Copy what applying needs (the item's resume record): its cover letter or its answers. */
+  /**
+   * Copy what applying needs (the item's resume record): its cover letter or its answers. Safari only allows a
+   * clipboard write in the click itself, so the text goes in as a promise (ClipboardItem); writeText where missing.
+   */
   async function copyKit(r: JobRowItem, what: 'letter' | 'answers') {
     const id = r.profiles[0]?.tailoredJobId;
-    try {
+    const none = what === 'letter' ? 'No cover letter yet' : 'No answers yet';
+    const text = (async () => {
       const job = id ? await getResumeJob(id) : null;
-      const text = what === 'letter' ? job?.coverLetterText ?? '' : answersText(job?.screeningPairs ?? []);
-      if (!text) return void notify.info(what === 'letter' ? 'No cover letter yet' : 'No answers yet');
-      await navigator.clipboard.writeText(text);
+      const t = what === 'letter' ? job?.coverLetterText ?? '' : answersText(job?.screeningPairs ?? []);
+      if (!t) throw new Error(none);
+      return t;
+    })();
+    try {
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+      } else {
+        await navigator.clipboard.writeText(await text);
+      }
       notify.success(what === 'letter' ? 'Cover letter copied' : 'Answers copied');
     } catch (e) {
-      notify.error(e, 'Could not copy');
+      const empty = await text.then(() => false, (err: unknown) => err instanceof Error && err.message === none);
+      if (empty) notify.info(none);
+      else notify.error(e, 'Could not copy');
     }
   }
-  // `accountId`: just that profile's resume (the panel's per-profile PDF button).
-  const download = (rowIds: string[], accountId?: string) => void saveResumesAcross(byRun(rowIds).map(([id, ids]) => ({
-    runId: id, body: { rowProfiles: accountId ? Object.fromEntries(ids.map((i) => [i, [accountId]])) : rowProfiles(ids) } })));
   // Each run exports only its own jobs of the scope.
-  const openExport = () => setExporting({ scope: { rowProfiles: rowProfiles(picked), appliedOnly: step === 'applied' }, runIds: byRun(picked).map(([id]) => id) });
+  const openExport = () => setExporting({ scope: { rowProfiles: planOf(pickedItems), appliedOnly: step === 'applied' }, runIds: byRun(picked).map(([id]) => id) });
   const clear = () => setSelected(new Set());
-  const switchHidden = (on: boolean) => { setShowHidden(on); clear(); };
-  const allOn = ids.length > 0 && picked.length === ids.length;
+  const switchHidden = (on: boolean) => guard(() => { setShowHidden(on); clear(); setOpen(null); });
+  const allOn = keys.length > 0 && pickedItems.length === keys.length;
   const live = view !== 'hidden';
+  // What a download takes: PDFs per item on Ready to apply, jobs elsewhere; label it so.
+  const unit = (n: number) => (perProfile ? `PDF${s(n)}` : `job${s(n)}`);
+  const total = perProfile ? items.length : ids.length;
 
   return (
     <div className="space-y-3">
@@ -240,76 +280,42 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
             ]} />}
             {step === 'ready'
               ? <button type="button" className={APPROVE_SM} disabled={busy || !ids.length} onClick={() => void askTailorAll()}>{onPage ? `Tailor ${ids.length}${onPage}` : `Tailor all ${ids.length}`}</button>
-              : <button type="button" className={step === 'tailored' ? SKIP_SM : APPROVE_SM} disabled={!ids.length} onClick={() => download(ids)}>{onPage ? `Download ${ids.length}${onPage}` : `Download all ${ids.length}`}</button>}
+              : <button type="button" className={step === 'tailored' ? SKIP_SM : APPROVE_SM} disabled={!total} onClick={() => download(items)}>
+                {onPage ? `Download ${total} ${unit(total)}${onPage}` : `Download all ${total} ${unit(total)}`}
+              </button>}
           </>
         )}
       </div>
       {perProfile && <p className="text-[13px] text-muted">Applied is recorded automatically by Bid Track.</p>}
-      {!perProfile && picked.length > 0 && (
-        <BulkBar count={picked.length} onClear={clear}>
+      {pickedItems.length > 0 && (
+        <BulkBar count={pickedItems.length} onClear={clear}>
           {!live && <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => void hide(picked, false)}>Unhide {picked.length}</button>}
           {live && step === 'ready' && <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => void tailor(picked)}>Tailor {picked.length}</button>}
           {live && step === 'tailored' && <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => void markReady(picked)}>Mark ready ({picked.length})</button>}
-          {live && step !== 'ready' && <button type="button" className={step === 'tailored' ? SKIP_SM : APPROVE_SM} onClick={() => download(picked)}>Download {picked.length}</button>}
+          {live && step !== 'ready' && <button type="button" className={step === 'tailored' ? SKIP_SM : APPROVE_SM} onClick={() => download(pickedItems)}>Download {pickedItems.length}</button>}
           {live && step !== 'ready' && <button type="button" className={SKIP_SM} onClick={openExport}>Export to sheet</button>}
-          {live && step !== 'applied' && <button type="button" className={SKIP_SM} disabled={busy} onClick={() => void hide(picked, true)}>Hide for me</button>}
+          {perProfile && <button type="button" className={SKIP_SM} disabled={busy} onClick={() => void unready(pickedItems)}>Undo ready ({pickedItems.length})</button>}
+          {live && (step === 'ready' || step === 'tailored') && <button type="button" className={SKIP_SM} disabled={busy} onClick={() => void hide(picked, true)}>Hide for me</button>}
         </BulkBar>
       )}
       <div className="panel overflow-x-auto">
         {error && <p role="alert" className="p-6 text-sm text-red-700 dark:text-red-400">Couldn't load jobs: {messageOf(error, 'try again')}</p>}
-        {!error && data && !items.length && <p className="p-6 text-sm text-muted">{profile ? 'No jobs match these filters.' : EMPTY[view]}</p>}
-        {items.length > 0 && perProfile && (
-          <table className="w-full min-w-[760px] text-sm">
-            <thead>
-              <tr className="border-b border-zinc-200 text-left text-xs font-semibold text-muted dark:border-zinc-700">
-                <th className="py-2.5 pl-4 pr-2">Job</th>
-                <th className="px-2 py-2.5">Profile</th>
-                <th className="px-2 py-2.5">Resume</th>
-                {all && <th className="w-[90px] px-2 py-2.5">Day</th>}
-                <th className="py-2.5 pl-2 pr-4 text-right"><span className="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-              {items.map((r) => {
-                const p = r.profiles[0];
-                const openIt = () => setOpen({ rowId: r.rowId, runId: r.runId, accountId: r.accountId });
-                return (
-                  <tr key={itemKey(r)} tabIndex={0} className={`cursor-pointer align-top hover:bg-zinc-50 dark:hover:bg-zinc-800/40 ${r.rowId === openId && open?.accountId === r.accountId ? 'bg-sky-50 dark:bg-sky-950/40' : ''}`}
-                    onClick={(e) => { if (!(e.target as HTMLElement).closest('button, a, input, label, select')) openIt(); }}
-                    onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openIt(); }}>
-                    <td className="py-3 pl-4 pr-2">
-                      <button type="button" className="text-left font-semibold text-strong hover:underline" aria-label={`${r.title || '(no title)'} at ${r.company} for ${p?.name ?? ''}`} onClick={openIt}>{r.title || '(no title)'}</button>
-                      <div className="mt-0.5 text-[13px] text-body">{[r.company, r.location].filter(Boolean).join(' · ')}</div>
-                    </td>
-                    <td className="px-2 py-3 text-[13px] text-body">{p?.name}</td>
-                    <td className="max-w-[220px] truncate px-2 py-3 text-[13px] text-muted">{p?.file ?? '—'}</td>
-                    {all && <td className="whitespace-nowrap px-2 py-3 text-[13px]">{dayCell(r)}</td>}
-                    <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right">
-                      <span className="inline-flex flex-wrap justify-end gap-1.5">
-                        <a className={SKIP_SM} href={safeHref(r.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>
-                        <button type="button" className={APPROVE_SM} aria-label={`Download ${p?.name ?? ''} PDF`} onClick={() => download([r.rowId], r.accountId)}>PDF ↓</button>
-                        <button type="button" className={SKIP_SM} disabled={!r.coverLetter} title={r.coverLetter ? undefined : 'No cover letter yet: write one in the job panel'} onClick={() => void copyKit(r, 'letter')}>Copy cover letter</button>
-                        <button type="button" className={SKIP_SM} disabled={!r.answers} title={r.answers ? undefined : 'No answers yet: ask them in the job panel'} onClick={() => void copyKit(r, 'answers')}>Copy answers</button>
-                        <button type="button" className="link px-1 text-[13px]" disabled={busy} onClick={() => void undoReady(r)}>Undo ready</button>
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        {!error && data && !items.length && (
+          <p className="p-6 text-sm text-muted">
+            {filtered ? <>No jobs match these filters. {onClearFilters && <button type="button" className="link" onClick={onClearFilters}>Clear filters</button>}</> : EMPTY[view]}
+          </p>
         )}
-        {items.length > 0 && !perProfile && (
+        {items.length > 0 && (
           <table className="w-full min-w-[760px] text-sm">
             <thead>
               <tr className="border-b border-zinc-200 text-left text-xs font-semibold text-muted dark:border-zinc-700">
                 <th className="w-8 py-2.5 pl-4 pr-2">
-                  <input type="checkbox" className="h-4 w-4" aria-label="Select all" checked={allOn} onChange={(e) => setSelected(new Set(e.target.checked ? ids : []))} />
+                  <input type="checkbox" className="h-4 w-4" aria-label="Select all" checked={allOn} onChange={(e) => setSelected(new Set(e.target.checked ? keys : []))} />
                 </th>
                 <th className="px-2 py-2.5">Job</th>
                 <th className="w-[70px] px-2 py-2.5">Match</th>
                 <th className="w-[70px] px-2 py-2.5">Posted</th>
-                <th className="px-2 py-2.5">Resume per profile</th>
+                {perProfile ? <><th className="px-2 py-2.5">Profile</th><th className="px-2 py-2.5">Resume</th></> : <th className="px-2 py-2.5">Resume per profile</th>}
                 {all && <th className="w-[90px] px-2 py-2.5">Day</th>}
                 <th className="py-2.5 pl-2 pr-4 text-right"><span className="sr-only">Actions</span></th>
               </tr>
@@ -317,29 +323,54 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
               {items.map((r) => {
                 const warning = checksWarning(r.checks);
+                const p = perProfile ? r.profiles[0] : undefined;
+                const score = p ? p.score : r.topScore;
+                const openIt = () => openRow({ rowId: r.rowId, runId: r.runId, accountId: p?.accountId });
+                const isOpen = r.rowId === openId && (!p || open?.accountId === p.accountId);
                 return (
-                  <tr key={r.rowId} tabIndex={0} className={`cursor-pointer align-top hover:bg-zinc-50 dark:hover:bg-zinc-800/40 ${r.rowId === openId ? 'bg-sky-50 dark:bg-sky-950/40' : ''}`}
-                    onClick={(e) => { if (!(e.target as HTMLElement).closest('button, a, input, label, select')) setOpen({ rowId: r.rowId, runId: r.runId }); }}
-                    onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) setOpen({ rowId: r.rowId, runId: r.runId }); }}>
-                    <td className="w-8 py-3 pl-4 pr-2"><input type="checkbox" className="mt-0.5 h-4 w-4" aria-label={`Select ${r.company}`} checked={selected.has(r.rowId)} onChange={() => toggle(r.rowId)} /></td>
+                  <tr key={keyOf(r)} tabIndex={0} className={`cursor-pointer align-top hover:bg-zinc-50 dark:hover:bg-zinc-800/40 ${isOpen ? 'bg-sky-50 dark:bg-sky-950/40' : ''}`}
+                    onClick={(e) => { if (!(e.target as HTMLElement).closest('button, a, input, label, select')) openIt(); }}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openIt(); }}>
+                    <td className="w-8 py-3 pl-4 pr-2"><input type="checkbox" className="mt-0.5 h-4 w-4" aria-label={`Select ${r.company}${p ? ` for ${p.name}` : ''}`} checked={selected.has(keyOf(r))} onChange={() => toggle(keyOf(r))} /></td>
                     <td className="px-2 py-3">
-                      <button type="button" className="text-left font-semibold text-strong hover:underline" aria-label={`${r.title || '(no title)'} at ${r.company}`} onClick={() => setOpen({ rowId: r.rowId, runId: r.runId })}>{r.title || '(no title)'}</button>
+                      <button type="button" className="text-left font-semibold text-strong hover:underline" aria-label={`${r.title || '(no title)'} at ${r.company}${p ? ` for ${p.name}` : ''}`} onClick={openIt}>{r.title || '(no title)'}</button>
                       <div className="mt-0.5 text-[13px] text-body">{[r.company, r.location].filter(Boolean).join(' · ')}</div>
                       {warning && <div className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">{warning}</div>}
                     </td>
                     <td className="px-2 py-3 text-[13px]">
-                      <span className={r.topScore != null && r.topScore >= minMatch ? 'font-semibold text-emerald-700 dark:text-emerald-400' : 'text-body'}>{r.topScore ?? '—'}</span>
+                      <span className={score != null && score >= minMatch ? 'font-semibold text-emerald-700 dark:text-emerald-400' : 'text-body'}>{score ?? '—'}</span>
                     </td>
                     <td className="px-2 py-3 text-[13px] text-muted">{postedAge(r.postedDate) || '—'}</td>
-                    <td className="px-2 py-3"><ProfileChips profiles={live ? profilesFor(r) : r.profiles} minMatch={minMatch} onPick={(accountId) => setOpen({ rowId: r.rowId, runId: r.runId, accountId })} /></td>
+                    {p ? (
+                      <>
+                        <td className="px-2 py-3 text-[13px] text-body">{p.name}</td>
+                        <td className="max-w-[200px] truncate px-2 py-3 text-[13px] text-muted">{p.file ?? '—'}</td>
+                      </>
+                    ) : (
+                      <td className="px-2 py-3"><ProfileChips profiles={live ? profilesFor(r) : r.profiles} minMatch={minMatch} onPick={(accountId) => openRow({ rowId: r.rowId, runId: r.runId, accountId })} /></td>
+                    )}
                     {all && <td className="whitespace-nowrap px-2 py-3 text-[13px]">{dayCell(r)}</td>}
                     <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right">
-                      {live && <span className="inline-flex gap-1.5">
-                        {step === 'tailored' && <a className={SKIP_SM} href={safeHref(r.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>}
-                        {step === 'ready'
-                          ? <button type="button" className={APPROVE_SM} disabled={busy || isTailoring(r)} onClick={() => void tailor([r.rowId])}>{isTailoring(r) ? 'Tailoring…' : 'Tailor'}</button>
-                          : <button type="button" className={step === 'tailored' ? SKIP_SM : APPROVE_SM} onClick={() => download([r.rowId])}>PDFs ↓</button>}
-                      </span>}
+                      {p ? (
+                        <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                          <a className={SKIP_SM} href={safeHref(r.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>
+                          <button type="button" className={APPROVE_SM} aria-label={`Download ${p.name} PDF`} onClick={() => savePlan({ [r.rowId]: [p.accountId] })}>PDF ↓</button>
+                          {r.coverLetter
+                            ? <button type="button" className={SKIP_SM} onClick={() => void copyKit(r, 'letter')}>Copy cover letter</button>
+                            : <span className="px-1 text-[13px] text-muted">No cover letter yet</span>}
+                          {r.answers !== 0
+                            ? <button type="button" className={SKIP_SM} onClick={() => void copyKit(r, 'answers')}>Copy answers</button>
+                            : <span className="px-1 text-[13px] text-muted">No answers yet</span>}
+                          <button type="button" className="link px-1 text-[13px]" disabled={busy} onClick={() => void unready([r])}>Undo ready</button>
+                        </span>
+                      ) : live && (
+                        <span className="inline-flex gap-1.5">
+                          {step === 'tailored' && <a className={SKIP_SM} href={safeHref(r.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>}
+                          {step === 'ready'
+                            ? <button type="button" className={APPROVE_SM} disabled={busy || isTailoring(r)} onClick={() => void tailor([r.rowId])}>{isTailoring(r) ? 'Tailoring…' : 'Tailor'}</button>
+                            : <button type="button" className={step === 'tailored' ? SKIP_SM : APPROVE_SM} onClick={() => download([r])}>PDFs ↓</button>}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 );
@@ -349,15 +380,15 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
         )}
       </div>
       {stuck && <p role="status" className="text-[13px] text-muted">Still scoring some of these days — refresh the page to check again.</p>}
-      {all && <Pagination label="Jobs pages" info={data?.pagination} onPage={(p) => { setPageNo(p); clear(); }} />}
+      {all && <Pagination label="Jobs pages" info={data?.pagination} onPage={(p) => guard(() => { setPageNo(p); clear(); })} />}
       <ConfirmDialog open={!!confirm} tone="default" title="Tailor all" confirmLabel="Yes, tailor" busy={busy}
         body={confirm && `Tailor ${confirm.queued} resume${s(confirm.queued)} for ${confirm.rowIds.length} job${s(confirm.rowIds.length)}${modelCostUsd == null ? '' : ` · about ${formatUsd(modelCostUsd * confirm.queued)}`}${confirm.cap ? ` · ${confirm.cap} not queued (daily limit)` : ''}`}
         onCancel={() => setConfirm(null)}
         onConfirm={() => { const c = confirm; setConfirm(null); if (c) void tailor(c.rowIds); }} />
       {openId && (
-        <JobSidePanel rowId={openId} focusAccountId={open?.accountId} step={view} minMatch={minMatch} onClose={() => setOpen(null)}
-          onTailor={(rowIds) => void tailor(rowIds)} onDownload={download} onHide={(rowIds, h) => void hide(rowIds, h)}
-          onChanged={() => { void mutate(); onChanged(); }} />
+        <JobSidePanel rowId={openId} focusAccountId={open?.accountId} step={view} minMatch={minMatch} onClose={() => guard(() => setOpen(null))}
+          onTailor={(rowIds) => void tailor(rowIds)} onDownload={downloadRows} onHide={(rowIds, h) => void hide(rowIds, h)}
+          onChanged={() => { void mutate(); onChanged(); }} onDirty={discard?.onDirty} />
       )}
       <ExportSheetDialog open={!!exporting} scope={exporting?.scope} runId={exporting?.runIds ?? []} onClose={() => setExporting(null)} onExported={() => { void mutate(); onChanged(); }} />
     </div>

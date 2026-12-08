@@ -148,7 +148,7 @@ describe('StepTable', () => {
     fireEvent.click(await screen.findByLabelText('Select Acme'));
     fireEvent.click(screen.getByRole('button', { name: 'Download 1' }));
     expect(dl.saveResumesAcross).toHaveBeenCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Ana'] } } }]);
-    fireEvent.click(screen.getByRole('button', { name: 'Download all 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download all 2 jobs' }));
     expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Ana'], b: ['Raj'] } } }]);
     fireEvent.click(screen.getAllByRole('button', { name: 'PDFs ↓' })[1]);
     expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { b: ['Raj'] } } }]);
@@ -172,7 +172,7 @@ describe('StepTable', () => {
     const at = new Date().toISOString();
     api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [prof('Ana', 'tailored', { appliedAt: at }), prof('Raj', 'tailored')]), job('b', 'Beta', [prof('Raj', 'tailored', { appliedAt: at })])]));
     renderTable('applied');
-    fireEvent.click(await screen.findByRole('button', { name: 'Download all 2' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Download all 2 jobs' }));
     expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Ana'], b: ['Raj'] } } }]);
     fireEvent.click(screen.getAllByRole('button', { name: 'PDFs ↓' })[0]);
     expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Ana'] } } }]);
@@ -290,7 +290,7 @@ describe('StepTable', () => {
     cleanup();
     renderTable('tailored'); // Prepare's main action is Mark ready (bulk) and Ready to apply ✓ (panel): downloads are secondary
     expect((await screen.findAllByRole('button', { name: 'PDFs ↓' }))[0].className).toContain('btn-outline');
-    expect(screen.getByRole('button', { name: 'Download all 2' }).className).toContain('btn-outline');
+    expect(screen.getByRole('button', { name: 'Download all 2 jobs' }).className).toContain('btn-outline');
     expect(screen.getAllByRole('link', { name: 'Open posting ↗' })[0].className).toContain('btn-outline');
     cleanup();
     renderTable('applied');
@@ -326,49 +326,96 @@ describe('StepTable', () => {
   });
 
   describe('Ready to apply', () => {
-    const item = (rowId: string, who: string, extra = {}) => ({ ...job(rowId, 'Acme', [prof(who, 'tailored', { tailoredJobId: `t-${who}`, file: `${who}.pdf`, readyAt: '2026-12-07' })]), accountId: who, coverLetter: false, answers: 0, ...extra });
+    const item = (rowId: string, who: string, extra = {}) => ({ ...job(rowId, 'Acme', [prof(who, 'tailored', { tailoredJobId: `t-${who}`, file: `${who}.pdf`, readyAt: '2026-12-07', score: who === 'Ana' ? 91 : 70 })]), accountId: who, coverLetter: false, answers: 0, ...extra });
     beforeEach(() => {
       api.listJobRows.mockResolvedValue({ ...page([item('a', 'Ana', { coverLetter: true }), item('a', 'Raj', { answers: 2 })]), counts: { ready: 0, tailored: 0, ready_to_apply: 2, applied: 0, hidden: 0 } });
       api.getResumeJob.mockImplementation(async (id: string) => ({ _id: id, status: 'completed', coverLetterText: id === 't-Ana' ? 'Dear Acme' : '', screeningPairs: id === 't-Raj' ? [{ question: 'Why?', answer: 'Fit.' }] : [] }));
+      api.setJobRowsReady.mockResolvedValue({ updated: 1, skipped: 0 });
       Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
     });
 
-    it('one row per profile × job with Job · Profile · Resume, a Bid Track note, and no row checkboxes', async () => {
+    it('the same table shape as the other steps (select, Job, Match, Posted) plus Profile and Resume; a Bid Track note', async () => {
       renderTable('ready_to_apply');
       expect(await screen.findByText('Applied is recorded automatically by Bid Track.')).toBeTruthy();
-      expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Job', 'Profile', 'Resume', 'Actions']);
+      expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['', 'Job', 'Match', 'Posted', 'Profile', 'Resume', 'Actions']);
       expect(screen.getByText('Ana.pdf')).toBeTruthy();
-      expect(screen.getByText('Raj.pdf')).toBeTruthy();
-      expect(screen.queryByLabelText('Select all')).toBeNull();
+      expect(screen.getByText('91')).toBeTruthy(); // that profile's Match
+      expect(screen.getByRole('button', { name: 'Download all 2 PDFs' })).toBeTruthy(); // counts what it downloads
     });
 
-    it('Copy cover letter / Copy answers copy from the resume, disabled with a hint when there is none', async () => {
+    it('selection is per profile × job: Download and Undo ready act on the picked items', async () => {
       renderTable('ready_to_apply');
-      const [ana, raj] = (await screen.findAllByRole('button', { name: 'Copy cover letter' })) as HTMLButtonElement[];
-      expect(ana.disabled).toBe(false);
-      expect(raj.disabled).toBe(true);
-      expect(raj.title).toMatch(/No cover letter yet/);
-      fireEvent.click(ana);
+      fireEvent.click(await screen.findByLabelText('Select Acme for Raj'));
+      expect(screen.getByText('1 selected')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Download 1' }));
+      expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Raj'] } } }]);
+      fireEvent.click(screen.getByRole('button', { name: 'Undo ready (1)' }));
+      await waitFor(() => expect(api.setJobRowsReady).toHaveBeenCalledWith([{ rowId: 'a', accountId: 'Raj' }], false));
+    });
+
+    it('Copy cover letter / Copy answers copy from the resume; when there is none the reason shows as text, not a dead button', async () => {
+      renderTable('ready_to_apply');
+      expect(await screen.findAllByRole('button', { name: 'Copy cover letter' })).toHaveLength(1);
+      expect(screen.getByText('No cover letter yet')).toBeTruthy();
+      expect(screen.getByText('No answers yet')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Copy cover letter' }));
       await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Dear Acme'));
-      const answers = screen.getAllByRole('button', { name: 'Copy answers' }) as HTMLButtonElement[];
-      expect(answers[0].disabled).toBe(true);
-      fireEvent.click(answers[1]);
+      fireEvent.click(screen.getByRole('button', { name: 'Copy answers' }));
       await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Why?\nFit.'));
       expect(api.regenerateCoverLetter).not.toHaveBeenCalled();
     });
 
+    it('Safari: with ClipboardItem the text goes in as a promise within the click', async () => {
+      const write = vi.fn().mockResolvedValue(undefined);
+      class Item { constructor(public parts: Record<string, Promise<Blob>>) {} }
+      vi.stubGlobal('ClipboardItem', Item);
+      Object.assign(navigator, { clipboard: { write, writeText: vi.fn() } });
+      renderTable('ready_to_apply');
+      fireEvent.click(await screen.findByRole('button', { name: 'Copy cover letter' }));
+      expect(write).toHaveBeenCalledTimes(1); // synchronously, before the resume is fetched
+      const blob = await (write.mock.calls[0][0][0] as Item).parts['text/plain'];
+      expect(await new Promise<string>((r) => { const fr = new FileReader(); fr.onload = () => r(String(fr.result)); fr.readAsText(blob); })).toBe('Dear Acme');
+      vi.unstubAllGlobals();
+    });
+
     it('PDF ↓ downloads that profile; Undo ready unmarks it; the row opens the panel at its profile', async () => {
-      api.setJobRowReady.mockResolvedValue({});
       api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
       api.getJobRow.mockResolvedValue(job('a', 'Acme', [prof('Ana', 'tailored', { tailoredJobId: 't-Ana', readyAt: 'x' }), prof('Raj', 'tailored', { tailoredJobId: 't-Raj', readyAt: 'x' })]));
       renderTable('ready_to_apply');
       fireEvent.click(await screen.findByRole('button', { name: 'Download Raj PDF' }));
       expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Raj'] } } }]);
       fireEvent.click(screen.getAllByRole('button', { name: 'Undo ready' })[0]);
-      await waitFor(() => expect(api.setJobRowReady).toHaveBeenCalledWith('a', 'Ana', false));
+      await waitFor(() => expect(api.setJobRowsReady).toHaveBeenCalledWith([{ rowId: 'a', accountId: 'Ana' }], false));
       fireEvent.click(screen.getByText('Raj.pdf'));
       expect((await screen.findByRole('region', { name: 'Raj profile' })).getAttribute('data-focused')).toBe('true');
     });
+  });
+
+  it('with a filter on, the empty state says so and offers Clear filters', async () => {
+    api.listJobRows.mockResolvedValue(page([]));
+    const onClear = vi.fn();
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <StepTable day="2026-12-07" step="applied" minMatch={80} modelCostUsd={null} onChanged={vi.fn()} filtered onClearFilters={onClear} />
+      </SWRConfig>,
+    );
+    expect(await screen.findByText(/No jobs match these filters/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(onClear).toHaveBeenCalled();
+  });
+
+  it('unsaved work in the panel (description edit, pasted questions): another row asks "Discard changes?" first', async () => {
+    const { useDiscardGuard } = await import('../jobScraper/useDiscardGuard');
+    function Page() { const d = useDiscardGuard(); return <><StepTable day="2026-12-07" runId="r1" step="ready" minMatch={80} modelCostUsd={null} onChanged={vi.fn()} discard={d} />{d.dialog}</>; }
+    api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
+    api.getJobRow.mockImplementation(async (id: string) => job(id, id === 'a' ? 'Acme' : 'Beta', [prof('Ana', 'needs_tailor')]));
+    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><Page /></SWRConfig>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Engineer at Acme' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
+    fireEvent.change(await screen.findByLabelText('Description'), { target: { value: 'Changed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Engineer at Beta' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Cancel' }));
+    expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('Changed');
   });
 
   it('shows an error line when the rows fail to load', async () => {
@@ -420,7 +467,7 @@ describe('StepTable', () => {
       await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r2', { rowIds: ['b'] }));
       cleanup();
       renderAll('tailored');
-      fireEvent.click(await screen.findByRole('button', { name: 'Download all 2' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Download all 2 jobs' }));
       expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([
         { runId: 'r1', body: { rowProfiles: { a: ['Ana'] } } }, { runId: 'r2', body: { rowProfiles: { b: ['Ana'] } } },
       ]);
@@ -455,7 +502,7 @@ describe('StepTable', () => {
       cleanup();
       api.listAllJobRows.mockResolvedValue({ ...allPage([at(job('b', 'Beta', [prof('Ana', 'tailored')]), 'r2', '2026-12-05')]), pagination: { page: 1, limit: 50, total: 120, totalPages: 3, hasNext: true, hasPrev: false } });
       renderAll('tailored');
-      expect(await screen.findByRole('button', { name: 'Download 1 on this page' })).toBeTruthy();
+      expect(await screen.findByRole('button', { name: 'Download 1 job on this page' })).toBeTruthy();
     });
 
     it('a tailor that fails for one run shows the partial result and the reason', async () => {

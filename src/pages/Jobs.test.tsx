@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { StrictMode, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import { notify } from '../lib/notify';
@@ -39,10 +39,10 @@ const tableCounts = vi.hoisted(() => ({ value: { ready: 5, tailored: 4, ready_to
 vi.mock('../components/jobs/StepTable', async () => {
   const { useEffect } = await import('react');
   return {
-    default: ({ step, leading, ...p }: { step: string; day: string; profile: string; leading?: ReactNode; dayLink?: (d: string) => { to: string }; onCounts?: (c: unknown) => void }) => {
+    default: ({ step, leading, ...p }: { step: string; day: string; profile: string; leading?: ReactNode; dayLink?: (d: string) => { to: string }; onCounts?: (c: unknown) => void; discard?: { onDirty: (d: boolean) => void } }) => {
       const { onCounts } = p;
       useEffect(() => { onCounts?.(tableCounts.value); }, [onCounts]);
-      return <>{leading}<p>table {step}</p><p data-testid="table-props">{JSON.stringify({ day: p.day, profile: p.profile, dayHref: p.dayLink?.('2026-12-05').to })}</p></>;
+      return <>{leading}<button type="button" onClick={() => p.discard?.onDirty(true)}>panel edit</button><p>table {step}</p><p data-testid="table-props">{JSON.stringify({ day: p.day, profile: p.profile, dayHref: p.dayLink?.('2026-12-05').to })}</p></>;
     },
   };
 });
@@ -255,6 +255,50 @@ describe('Jobs pipeline', () => {
     pickDay(/Sun 6 Dec/);
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Discard' }));
     expect(await screen.findByText('review body 2026-12-06')).toBeTruthy();
+  });
+
+  it('filters in one order on every table step (Day, then Profile); the ⋯ menus share one button style', async () => {
+    renderAt('/jobs?step=prepare');
+    await screen.findByText('table tailored');
+    const day = screen.getByRole('button', { name: /^Day:/ }), prof = screen.getByRole('button', { name: /^Profile:/ });
+    expect(day.compareDocumentPosition(prof) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    cleanup();
+    renderAt();
+    await screen.findByText('review body 2026-12-07');
+    expect(screen.getByRole('button', { name: 'Day actions' }).className).toBe(screen.getByRole('button', { name: 'More actions' }).className);
+  });
+
+  it('steps 2-5: with unsaved panel work, a Profile or Day filter change asks first', async () => {
+    renderAt('/jobs?step=ready');
+    await screen.findByText('table ready');
+    fireEvent.click(screen.getByRole('button', { name: 'panel edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /Profile:\s*All/ }));
+    fireEvent.click(screen.getByLabelText('Ana'));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Cancel' }));
+    expect(props().profile).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: /^Day:\s*All/ }));
+    fireEvent.click(screen.getByLabelText('Sun 6 Dec'));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(props().day).toBe('2026-12-06'));
+  });
+
+  it('step pills never go blank while a step loads', async () => {
+    renderAt('/jobs?step=ready');
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Prepare 4/ })).toBeTruthy());
+    fireEvent.click(screen.getByRole('tab', { name: /^Applied/ }));
+    expect(screen.getByRole('tab', { name: /^Prepare 4/ })).toBeTruthy(); // same filters: the last counts stay
+    fireEvent.click(screen.getByRole('tab', { name: /^Review/ }));
+    expect(screen.getByRole('tab', { name: /^Applied 3/ })).toBeTruthy();
+  });
+
+  it('a failed page sync is not retried in a loop', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.syncJobs.mockRejectedValue(new Error('down'));
+    renderAt();
+    await screen.findByText(/Couldn't bring in newly approved jobs/);
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(api.syncJobs).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 
   it('header: Scraper ⚙ (admins) and ⋯ More → Older resumes, once on the page', async () => {

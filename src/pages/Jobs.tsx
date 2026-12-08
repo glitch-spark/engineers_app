@@ -19,14 +19,14 @@ import OlderResumesDialog from '../components/jobs/OlderResumesDialog';
 import SettingsBar from '../components/jobs/SettingsBar';
 import SettingsDrawer from '../components/jobs/SettingsDrawer';
 import StepTable from '../components/jobs/StepTable';
-import StepTabs, { API_STEP, STEPS, type Step, type TableStep } from '../components/jobs/StepTabs';
+import StepTabs, { API_STEP, STEPS, type Step } from '../components/jobs/StepTabs';
+import { SKIP_SM } from '../components/jobScraper/reviewFacts';
 import { teamDay } from '../lib/jobScraperFilters';
 import { dayLabel } from '../lib/jobsDay';
 import { messageOf, notify } from '../lib/notify';
 
 const NO_REVALIDATE = { revalidateOnFocus: false, revalidateOnReconnect: false } as const;
 const isStep = (s: string | null): s is Step => STEPS.includes(s as Step);
-const isTableStep = (s: Step): s is TableStep => s in API_STEP;
 /** Old step names in links: `tailored` was "Resumes ready", now Prepare. */
 const LEGACY_STEP: Record<string, Step> = { tailored: 'prepare' };
 /** The Jobs-page keys a sync or an approve can move: the days list (picker hints, pills) and the step tables. */
@@ -41,7 +41,7 @@ export function defaultReviewDay(days: JobDay[] | undefined, failed: boolean): s
 
 /**
  * `/jobs`: the pipeline. Step tabs Review │ Needs tailoring │ Prepare │ Ready to apply │ Applied │ All jobs (`?step=`). Review is one
- * day (`?day=`, default the newest day with jobs to review); steps 2-4 span every retained day, `?day=` filters them
+ * day (`?day=`, default the newest day with jobs to review); steps 2-5 span every retained day, `?day=` filters them
  * to one. Opening the page syncs the retained days' approved jobs into the caller's runs (no AI).
  */
 export default function Jobs() {
@@ -63,7 +63,7 @@ export default function Jobs() {
 
   const { data: days, error: daysError } = useSWR(['jobs-days'], () => listJobDays(30), NO_REVALIDATE);
   const { error: syncError } = useSWR(['jobs-sync-all'], syncJobs, {
-    ...NO_REVALIDATE, onSuccess: (r) => { if (r.added) void mutate(MOVED); },
+    ...NO_REVALIDATE, shouldRetryOnError: false, onSuccess: (r) => { if (r.added) void mutate(MOVED); },
   });
   const reviewDay = (step === 'review' && dayParam) || defaultReviewDay(days, !!daysError);
   const filterDay = step === 'review' ? '' : dayParam;
@@ -73,14 +73,17 @@ export default function Jobs() {
   const { data: models } = useSWR(['jobs-resume-models'], () => listJobAppliesResumeModels());
   const modelId = settings && (settings.resumeModel ?? settings.defaults.resumeModel);
 
-  // Pills: Review = to review on the picked day; steps 2-4 = the open table's response, else the days list's sums.
-  const tableKey = `${step}|${filterDay}|${profile}`;
-  const [table, setTable] = useState<{ key: string; counts: Record<JobsStep, number> } | null>(null);
-  const onCounts = useCallback((counts: Record<JobsStep, number>) => setTable({ key: tableKey, counts }), [tableKey]);
+  // Pills: Review = to review on the picked day. Steps 2-5 = the latest table response for the current filters
+  // (Day, Profile), on any tab; with no filter and no such response, the days list's sums. While a new scope loads,
+  // the last counts stay (no blank pills).
+  const scope = `${filterDay}|${profile}`;
+  const tableKey = `${step}|${scope}`;
+  const [table, setTable] = useState<{ scope: string; counts: Record<JobsStep, number> } | null>(null);
+  const onCounts = useCallback((counts: Record<JobsStep, number>) => setTable({ scope, counts }), [scope]);
   const mine = days?.reduce((m, d) => ({
     ready: m.ready + d.mine.ready, tailored: m.tailored + d.mine.tailored, ready_to_apply: m.ready_to_apply + (d.mine.ready_to_apply ?? 0), applied: m.applied + d.mine.applied,
   }), { ready: 0, tailored: 0, ready_to_apply: 0, applied: 0 });
-  const stepCounts = isTableStep(step) ? (table?.key === tableKey ? table.counts : undefined) : mine;
+  const stepCounts = table?.scope === scope ? table.counts : scope === '|' ? mine ?? table?.counts : table?.counts ?? mine;
   const counts = {
     review: info?.toReview, ready: stepCounts?.ready, prepare: stepCounts?.tailored, 'ready-to-apply': stepCounts?.ready_to_apply, applied: stepCounts?.applied,
   };
@@ -116,19 +119,13 @@ export default function Jobs() {
           </label>
         ))}
       </Dropdown>
-      <ActionMenu label="Day actions" className="btn text-sm" items={[{ label: 'Import jobs from sheet…', onSelect: () => setImporting(true) }]} />
+      <ActionMenu label="Day actions" className={SKIP_SM} items={[{ label: 'Import jobs from sheet…', onSelect: () => setImporting(true) }]} />
     </span>
   );
   const profileName = (a: string) => String(accounts?.accounts.find((x) => x._id === a)?.name ?? a);
+  // Steps 2-5 filters, in the same order as Review's: Day first, then Profile. Both ask first when the panel has unsaved work.
   const filters = (
     <>
-      <Dropdown single label="Profile" value={profile ? profileName(profile) : 'All'}>
-        {[{ id: '', name: 'All profiles' }, ...(settings?.accountIds ?? []).map((a) => ({ id: a, name: profileName(a) }))].map((o) => (
-          <label key={o.id} className={ROW}>
-            <input type="radio" name={`${id}-profile`} value={o.id} checked={profile === o.id} onChange={() => setProfile(o.id)} />{o.name}
-          </label>
-        ))}
-      </Dropdown>
       <Dropdown single label="Day" value={filterDay ? dayLabel(filterDay) : 'All'}>
         {['', ...(filterDay && !listed.includes(filterDay) ? [filterDay] : []), ...listed].map((d) => (
           <label key={d || 'all'} className={ROW}>
@@ -137,8 +134,16 @@ export default function Jobs() {
           </label>
         ))}
       </Dropdown>
+      <Dropdown single label="Profile" value={profile ? profileName(profile) : 'All'}>
+        {[{ id: '', name: 'All profiles' }, ...(settings?.accountIds ?? []).map((a) => ({ id: a, name: profileName(a) }))].map((o) => (
+          <label key={o.id} className={ROW}>
+            <input type="radio" name={`${id}-profile`} value={o.id} checked={profile === o.id} onChange={() => discard.guard(() => setProfile(o.id))} />{o.name}
+          </label>
+        ))}
+      </Dropdown>
     </>
   );
+  const clearFilters = () => discard.guard(() => { setProfile(''); setParams({ step }); });
 
   return (
     <div className="space-y-4">
@@ -154,7 +159,7 @@ export default function Jobs() {
         {step === 'review' ? (
           reviewDay ? (
             <DayReview day={reviewDay} discard={discard} leading={dayPicker} onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)}
-              actions={<ActionMenu label="More actions" className="btn text-sm" items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} />} />
+              actions={<ActionMenu label="More actions" className={SKIP_SM} items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} />} />
           ) : <LoadingSpinner className="p-6" text="Loading..." />
         ) : step === 'all-jobs' ? <AllJobs discard={discard} /> : (
           <div className="space-y-4">
@@ -163,6 +168,7 @@ export default function Jobs() {
                 modelLabel={models?.models.find((m) => m.id === modelId)?.label ?? modelId} onChange={() => setDrawer(true)} />
             )}
             <StepTable key={tableKey} day={filterDay || 'all'} step={API_STEP[step]} minMatch={settings?.minMatch ?? 80} profile={profile} leading={filters}
+              discard={discard} filtered={!!(profile || filterDay)} onClearFilters={clearFilters}
               dayLink={(d) => ({ to: `/jobs?step=${step}&day=${d}`, onClick: discard.link(() => setParams({ step, day: d })) })}
               modelCostUsd={models?.models.find((m) => m.id === modelId)?.estCostUsd ?? null}
               onChanged={() => void mutate((k) => Array.isArray(k) && k[0] === 'jobs-days')} onCounts={onCounts} />

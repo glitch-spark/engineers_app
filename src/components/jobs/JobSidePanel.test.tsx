@@ -45,7 +45,7 @@ describe('JobSidePanel', () => {
     expect(screen.getByText('Acme · Remote')).toBeTruthy();
     expect(screen.getByText('No clearance')).toBeTruthy();
     expect(screen.getByText('Ana_Acme.pdf')).toBeTruthy();
-    expect(screen.getByText('Not applied yet')).toBeTruthy();
+    expect(screen.getByText(/Not applied yet/)).toBeTruthy();
     expect(screen.getByText(/Applied 2h ago via Bid Track/)).toBeTruthy();
     await screen.findByText(/Write cover letter/);
     expect(api.regenerateCoverLetter).not.toHaveBeenCalled();
@@ -203,10 +203,27 @@ describe('JobSidePanel', () => {
     const card = await screen.findByRole('region', { name: 'Ana profile' });
     expect(within(card).getByRole('heading', { name: 'Ana' }).className).toContain('text-[15px]');
     expect(within(card).getByText('Tailored').className).toContain('rounded-full');
-    expect(within(card).getByText('Not applied yet')).toBeTruthy();
+    expect(within(card).getByText(/Not applied yet/).textContent).toBe('Match 70 · Not applied yet'); // Match in the status line
     expect(within(card).getByText('Ana_Acme.pdf')).toBeTruthy();
     expect(within(card).getByRole('heading', { name: 'Cover letter' }).className).toContain('text-[13px] font-semibold');
     expect(within(card).queryByText(/Answers \(/)).toBeNull();
+    // one primary per card: Ready to apply ✓; writing and answering are secondary
+    expect(within(card).getByRole('button', { name: 'Write cover letter' }).className).toContain('btn-outline');
+    expect(within(card).getByRole('button', { name: 'Answer questions' }).className).toContain('btn-outline');
+    expect(within(card).getAllByRole('button').filter((b) => b.className.includes('btn-success')).map((b) => b.textContent)).toEqual(['Ready to apply ✓']);
+  });
+
+  it('reports unsaved work: pasted questions and a description edit', async () => {
+    const onDirty = vi.fn();
+    api.getJobRow.mockResolvedValue(row([tailoredAna]));
+    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><JobSidePanel rowId="a" step="tailored" minMatch={80} {...handlers()} onDirty={onDirty} /></SWRConfig>);
+    fireEvent.change(await screen.findByLabelText('Paste the questions'), { target: { value: 'Why us?' } });
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(true));
+    fireEvent.change(screen.getByLabelText('Paste the questions'), { target: { value: '' } });
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit details' }));
+    fireEvent.change(await screen.findByLabelText('Description'), { target: { value: 'New' } });
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(true));
   });
 
   it('Ready to apply ✓ marks that profile; a marked profile shows the pill and Undo ready; none for applied profiles', async () => {

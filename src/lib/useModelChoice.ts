@@ -46,8 +46,9 @@ export interface ModelChoice {
  */
 export function useModelChoice(task: api.ModelTask, scope?: 'job_applies'): ModelChoice {
   const { user } = useAuth();
-  // ':v2' on the Resume page's pick: a one-time reset so everyone starts on the server default (Haiku).
-  const version = task === 'resume' && !scope ? ':v2' : '';
+  // ':v2': one-time resets so everyone starts on the server default: the Resume page's pick (Haiku), and the cover
+  // letter and answer picks (Sonnet 5.5, 2026-12-08).
+  const version = (task === 'resume' && !scope) || task === 'cover_letter' || task === 'screening' ? ':v2' : '';
   const storageKey = `resume-model${version}:${user?.id ?? 'anon'}:${task}${scope ? `:${scope}` : ''}`;
   const { data, isLoading } = useSWR(
     scope ? ['resume-models', task, scope] : ['resume-models', task],

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SWRConfig } from 'swr';
-import ApplicationQuestions from './ApplicationQuestions';
+import ApplicationQuestions, { CoverLetterSection } from './ApplicationQuestions';
 import type { ResumeJob } from '../../api/endpoints';
 
 const api = vi.hoisted(() => ({ askResumeJobScreening: vi.fn(), regenerateCoverLetter: vi.fn(), listResumeModels: vi.fn() }));
@@ -65,6 +65,19 @@ describe('Application questions box', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('Dear Acme'));
     expect(screen.getByRole('button', { name: 'Regenerate' })).toBeTruthy();
     expect(screen.getByText('Answers (1)')).toBeTruthy();
+  });
+
+  it('the Generated page shows who wrote the letter (showProvider)', async () => {
+    render(<SWRConfig value={{ provider: () => new Map() }}><CoverLetterSection job={job({ coverLetterText: 'Dear Acme', coverLetterLlmProvider: 'anthropic', coverLetterLlmModel: 'claude-sonnet-5-5' } as never)} onChanged={vi.fn()} showProvider /></SWRConfig>);
+    expect(screen.getByText('Written by')).toBeTruthy();
+    expect(screen.getByText('Anthropic')).toBeTruthy();
+  });
+
+  it('a pick remembered before the Sonnet default (old key) is not used: cover letter and answer picks start on v2', async () => {
+    localStorage.setItem('resume-model:u1:cover_letter', 'opus');
+    localStorage.setItem('resume-model:u1:screening', 'opus');
+    renderBox();
+    await waitFor(() => expect(screen.getAllByText(/Sonnet 5\.5 ·/)).toHaveLength(2));
   });
 
   it('a messy paste lists the questions it found, with a count', async () => {

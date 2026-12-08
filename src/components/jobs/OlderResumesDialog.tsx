@@ -11,7 +11,7 @@ import { notify } from '../../lib/notify';
 const created = (d?: string | null) => (d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—');
 
 /**
- * The day page's ⋯ More → "Older resumes": resumes made before the Jobs page (old Auto apply runs, Tailor resume),
+ * The Jobs page's ⋯ More → "Older resumes": resumes made before the Jobs page (old Auto apply runs, Tailor resume),
  * i.e. not tied to a Jobs-page run. PDF download, and a job's cover letter / application questions (nothing is
  * generated until a button is pressed). The full list stays at /resume/generated.
  */

@@ -108,9 +108,9 @@ function JobsDayRedirect() {
   const { day = '' } = useParams<{ day: string }>();
   const [params] = useSearchParams();
   const rest = new URLSearchParams(params);
-  if (day === 'all') {
+  if (day === 'all') { // its step (old names mapped by the page), else Needs tailoring
     rest.delete('step');
-    return <Navigate to={`/jobs?${new URLSearchParams([['step', 'ready'], ...rest])}`} replace />;
+    return <Navigate to={`/jobs?${new URLSearchParams([['step', params.get('step') || 'ready'], ...rest])}`} replace />;
   }
   if (params.get('step')) return <Navigate to={`/jobs?${new URLSearchParams([...params, ['day', day]])}`} replace />;
   return <AsyncRedirect target={async () => {
