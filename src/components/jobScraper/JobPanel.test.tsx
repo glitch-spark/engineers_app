@@ -168,7 +168,7 @@ describe('JobPanel (jobs variant)', () => {
     expect((screen.getByLabelText('Posted date') as HTMLInputElement).value).toBe('2026-12-02');
     expect(screen.queryByRole('button', { name: 'Edit details' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
-    expect(screen.getAllByRole('link', { name: 'Open ↗' })).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'Open posting' })).toHaveLength(1);
     typeIn('Company', 'Acme Inc');
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
@@ -253,6 +253,34 @@ describe('JobPanel (jobs variant)', () => {
     await waitFor(() => expect(api.getScrapedJob).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 20));
     expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('My own text');
+  });
+
+  it('typing then clearing the description never saves an empty description over the fetched text', async () => {
+    api.getScrapedJob.mockResolvedValue({ ...DETAIL, description: '' });
+    let done: (v: unknown) => void = () => {};
+    api.fetchScrapedJobDescription.mockReturnValue(new Promise((r) => { done = r; }));
+    renderJobs();
+    await screen.findByText('Loading description…');
+    typeIn('Description', 'x');
+    typeIn('Description', '');
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    done({ description: 'Fetched text', status: 'ok' });
+    await waitFor(() => expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('Fetched text'));
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('reports unsaved edits to the parent and clears the flag on unmount', async () => {
+    const onDirty = vi.fn();
+    const { unmount } = render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <JobPanel id="j1" variant="jobs" onClose={onClose} onMove={onMove} onAdvance={onAdvance} onChanged={onChanged} onDirty={onDirty} />
+      </SWRConfig>,
+    );
+    await screen.findByLabelText('Company');
+    typeIn('Company', 'Acme Inc');
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    unmount();
+    expect(onDirty).toHaveBeenLastCalledWith(false);
   });
 
   it('scraper variant still opens in the read view', async () => {

@@ -313,8 +313,25 @@ describe('DayReview (jobs variant) panel', () => {
     expect(await within(panel).findByRole('heading', { name: 'Senior Backend Engineer', level: 2 })).toBeTruthy();
     expect((within(panel).getByLabelText('Description') as HTMLTextAreaElement).value).toBe('About the role');
     expect(within(panel).getByLabelText('Company')).toBeTruthy();
-    expect(within(panel).getByRole('link', { name: 'Open ↗' }).getAttribute('href')).toBe('https://x/j1');
+    expect(within(panel).getByRole('link', { name: 'Open posting' }).getAttribute('href')).toBe('https://x/j1');
     fireEvent.click(within(panel).getByRole('button', { name: 'Next ›' }));
+    expect(await screen.findByRole('heading', { name: 'Platform Engineer', level: 2 })).toBeTruthy();
+  });
+});
+
+describe('DayReview (jobs variant) unsaved edits', () => {
+  it('clicking another row asks "Discard changes?" before the panel switches', async () => {
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Senior Backend Engineer' }));
+    const panel = await screen.findByRole('complementary', { name: 'Job details' });
+    fireEvent.change(await within(panel).findByLabelText('Company'), { target: { value: 'Edited Co' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Platform Engineer' }));
+    expect(screen.getByText('Discard changes?')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Platform Engineer', level: 2 })).toBeNull();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect((within(panel).getByLabelText('Company') as HTMLInputElement).value).toBe('Edited Co');
+    fireEvent.click(screen.getByRole('button', { name: 'Platform Engineer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(await screen.findByRole('heading', { name: 'Platform Engineer', level: 2 })).toBeTruthy();
   });
 });

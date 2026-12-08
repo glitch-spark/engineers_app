@@ -29,7 +29,7 @@ export function stepJob(ids: string[], openId: string | null, delta: 1 | -1, lea
 }
 
 /** Side panel to review one scraped job and fix wrong scraped data. Keys: J/K move, A approve, S skip, E edit (scraper variant), Esc close. */
-export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, onReviewed, when = 'today', variant = 'scraper' }: {
+export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, onReviewed, onDirty, when = 'today', variant = 'scraper' }: {
   id: string; onClose: () => void; onMove: (delta: 1 | -1) => void; onAdvance: () => void; onChanged: () => void;
   /** Wording for "from <site> ...": the day page says "today", the all-jobs list "that day". */
   when?: string;
@@ -37,6 +37,8 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
   variant?: 'scraper' | 'jobs';
   /** Called after a review lands, before `onChanged`. */
   onReviewed?: (id: string, status: api.ReviewStatus) => void;
+  /** Jobs variant: tells the parent whether there are unsaved edits (false again on unmount), so it can ask before switching jobs. */
+  onDirty?: (dirty: boolean) => void;
 }) {
   const { data: job, error, mutate } = useSWR(['job-scraper-job', id] as const, () => api.getScrapedJob(id));
   // Jobs page: no stored description → read the posting page once for the opened job; the job detail gets the text.
@@ -57,13 +59,25 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
     setBusy(true);
     try { await fn(); } catch (e) { notify.error(e); } finally { setBusy(false); }
   }
-  const dirty = !!job && !!form && FIELDS.some((f) => form[f.key] !== undefined && form[f.key] !== read(job, f.key));
+  // `form` holds only fields that differ from what the user started editing from (`base`); a field typed back to its baseline is dropped.
+  const base = useRef<Record<string, string>>({});
+  const reset = () => { base.current = {}; setForm(null); };
+  const dirty = !!form && Object.keys(form).length > 0;
+  const change = (key: Field, v: string) => {
+    base.current[key] ??= val(key);
+    const next = { ...form };
+    if (v === base.current[key]) { delete next[key]; delete base.current[key]; } else next[key] = v;
+    setForm(next);
+  };
   const val = (f: Field) => form?.[f] ?? (job ? read(job, f) : '');
   /** Run `fn`, but ask first when there are unsaved edits. */
   const guard = (fn: () => void) => (jobs && dirty ? setDiscard({ fn }) : fn());
   const review = async (status: api.ReviewStatus, advance = true) => {
     if (!job) return;
-    if (jobs && dirty && !(await save())) return; // save first; on failure show the error and don't review
+    if (jobs && dirty) { // save first; on failure show the error and don't review. busy stays on until the review is done.
+      setBusy(true);
+      if (!(await save(true))) return setBusy(false);
+    }
     await run(async () => {
       await api.reviewDayJobs(job.day, { status, ids: [job.id] });
       await mutate();
@@ -74,15 +88,15 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
   };
   const startEdit = () => job && setForm({});
   /** Saves the typed changes; false when the save failed (the error is shown in the panel). */
-  async function save(): Promise<boolean> {
+  async function save(keepBusy = false): Promise<boolean> {
     if (!job || !form) return true;
     const changes: Record<string, string | null> = {};
-    for (const f of FIELDS) if (form[f.key] !== undefined && form[f.key] !== read(job, f.key)) changes[f.key] = f.key === 'postedAt' && !form[f.key] ? null : form[f.key];
-    if (!Object.keys(changes).length) { setForm(null); return true; }
+    for (const f of FIELDS) if (form[f.key] !== undefined) changes[f.key] = f.key === 'postedAt' && !form[f.key] ? null : form[f.key];
+    if (!Object.keys(changes).length) { reset(); return true; }
     setBusy(true);
     try {
       await mutate(await api.updateScrapedJob(job.id, changes), false);
-      setForm(null);
+      reset();
       setSaveError('');
       onChanged();
       return true;
@@ -90,7 +104,7 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
       setSaveError(errText(e));
       return false;
     } finally {
-      setBusy(false);
+      if (!keepBusy) setBusy(false);
     }
   }
   const undo = (f: Field) => job && run(async () => { await mutate(await api.undoScrapedJobEdit(job.id, f), false); onChanged(); });
@@ -104,12 +118,23 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
 
   const area = useRef<HTMLTextAreaElement>(null);
   // Description grows with its text up to ~60% of the window, then scrolls inside.
+  useEffect(() => { onDirty?.(jobs && dirty); }, [jobs, dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onDirty?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Panel width decides one or two columns (the viewport doesn't know how wide the panel is).
+  const [grid, setGrid] = useState<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    if (!grid || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.round(e.contentRect.width)));
+    ro.observe(grid);
+    return () => ro.disconnect();
+  }, [grid]);
   useEffect(() => {
     const t = area.current;
     if (!t) return;
     t.style.height = 'auto';
     t.style.height = `${Math.min(t.scrollHeight, window.innerHeight * 0.6)}px`;
-  }, [form?.description, job?.description, !!job]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [form?.description, job?.description, !!job, width]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
@@ -118,7 +143,7 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
     const k = e.key.toLowerCase();
     if (!jobs && form) {
       if (k !== 'escape') return;
-      setForm(null);
+      reset();
       setSaveError('');
       e.preventDefault();
       return;
@@ -203,8 +228,8 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
             )}
             {editing ? (
               kind === 'area'
-                ? <textarea id={fid} className="input w-full" rows={8} maxLength={20000} value={val(key)} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
-                : <input id={fid} type={kind === 'date' ? 'date' : 'text'} className="input w-full" value={val(key)} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+                ? <textarea id={fid} className="input w-full" rows={8} maxLength={20000} value={val(key)} onChange={(e) => change(key, e.target.value)} />
+                : <input id={fid} type={kind === 'date' ? 'date' : 'text'} className="input w-full" value={val(key)} onChange={(e) => change(key, e.target.value)} />
             ) : (
               <dd className={kind === 'area' ? 'max-h-60 overflow-auto whitespace-pre-wrap' : 'break-words'}>
                 {key === 'url' ? <a className="link" href={safeHref(job.url)} target="_blank" rel="noopener noreferrer">{job.url}</a> : read(job, key) || '—'}
@@ -220,9 +245,9 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
   const jobsField = (key: Field, label: string, cls = '') => {
     const fid = `job-panel-${key}`;
     const kind = FIELDS.find((f) => f.key === key)?.kind;
-    const changed = !!job && form?.[key] !== undefined && form[key] !== read(job, key);
+    const changed = form?.[key] !== undefined;
     const style = `input !border-zinc-200 dark:!border-zinc-700 ${changed ? '!border-sky-300 !bg-sky-50 dark:!bg-sky-950/30' : ''}`;
-    const set = (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+    const set = (e: { target: { value: string } }) => change(key, e.target.value);
     return (
       <div key={key} className={cls}>
         <label htmlFor={fid} className="mb-1 block text-xs text-muted">{label}</label>
@@ -230,8 +255,8 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
           ? <textarea ref={area} id={fid} className={`${style} min-h-40 resize-none`} maxLength={20000} value={val(key)} onChange={set} />
           : key === 'url' ? (
             <div className="flex gap-2">
-              <input id={fid} type="text" className={`${style} h-10`} value={val(key)} onChange={set} />
-              <a className="btn-outline flex h-10 shrink-0 items-center text-[13px]" href={safeHref(job!.url)} target="_blank" rel="noopener noreferrer">Open ↗</a>
+              <input id={fid} type="text" className={`${style} h-10 min-w-0 flex-1`} value={val(key)} onChange={set} />
+              <a aria-label="Open posting" className="btn-outline flex h-10 shrink-0 items-center text-[13px]" href={safeHref(job!.url)} target="_blank" rel="noopener noreferrer">Open ↗</a>
             </div>
           ) : <input id={fid} type={kind === 'date' ? 'date' : 'text'} className={`${style} h-10`} value={val(key)} onChange={set} />}
         {key === 'description' && descState}
@@ -240,24 +265,24 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
     );
   };
   const jobsForm = (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <div ref={setGrid} className={`grid gap-3 ${width >= 480 ? 'grid-cols-2' : 'grid-cols-1'}`}>
       {jobsField('company', 'Company')}
       {jobsField('location', 'Location')}
-      {jobsField('title', 'Title', 'sm:col-span-2')}
+      {jobsField('title', 'Title', 'col-span-full')}
       {jobsField('postedAt', 'Posted date')}
       {jobsField('url', 'Link')}
-      {jobsField('description', 'Description', 'sm:col-span-2')}
+      {jobsField('description', 'Description', 'col-span-full')}
     </div>
   );
   const saveAlert = saveError && <p role="alert" className="text-red-700 dark:text-red-400">{saveError}</p>;
   const saveCancel = <>
     <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>Save</button>
-    <button type="button" className="btn" disabled={busy} onClick={() => { setForm(null); setSaveError(''); }}>Cancel</button>
+    <button type="button" className="btn" disabled={busy} onClick={() => { reset(); setSaveError(''); }}>Cancel</button>
   </>;
 
   const discardDialog = (
     <ConfirmDialog open={!!discard} title="Discard changes?" body="You have unsaved edits to this job." confirmLabel="Discard" tone="default"
-      onCancel={() => setDiscard(null)} onConfirm={() => { const d = discard; setDiscard(null); setForm(null); setSaveError(''); d?.fn(); }} />
+      onCancel={() => setDiscard(null)} onConfirm={() => { const d = discard; setDiscard(null); reset(); setSaveError(''); d?.fn(); }} />
   );
 
   if (jobs) {
@@ -280,13 +305,13 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
         {fixCompanyBlock}
         {jobsForm}
         {saveAlert}
-        {dirty && (
+        <div aria-live="polite">{dirty && (
           <div className="flex items-center gap-3 text-[13px]">
             <span className="text-muted">Unsaved changes</span>
             <button type="button" className="rounded-lg bg-sky-700 px-3 py-1 font-semibold text-white hover:bg-sky-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-1 disabled:opacity-60" disabled={busy} onClick={() => void save()}>Save</button>
-            <button type="button" className="text-muted hover:text-body focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600" disabled={busy} onClick={() => { setForm(null); setSaveError(''); }}>Cancel</button>
+            <button type="button" className="text-muted hover:text-body focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600" disabled={busy} onClick={() => { reset(); setSaveError(''); }}>Cancel</button>
           </div>
-        )}
+        )}</div>
         <div className="flex items-center gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
           {status === 'new' ? (
             <>

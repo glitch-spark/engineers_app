@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../../auth/useAuth';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
@@ -39,7 +39,12 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   onExportClose?: () => void;
 }) {
   const { mutate } = useSWRConfig();
-  const [values, patch] = useUrlFilters(DAY_URL_DEFAULTS);
+  const [values, rawPatch] = useUrlFilters(DAY_URL_DEFAULTS);
+  // Jobs panel with unsaved edits: ask before anything that would drop it (another row, filter, tab, page).
+  const dirtyRef = useRef(false);
+  const [leaving, setLeaving] = useState<{ fn: () => void } | null>(null);
+  const guard = (fn: () => void) => (dirtyRef.current ? setLeaving({ fn }) : fn());
+  const patch: typeof rawPatch = (p) => guard(() => rawPatch(p));
   const baseParams = useMemo(() => dayJobsParams(values), [values]);
   const grouped = values.group !== 'off';
   const params = useMemo(() => (grouped ? { ...baseParams, groups: 'hide' } : baseParams), [baseParams, grouped]);
@@ -75,6 +80,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   const [open, setOpen] = useState<{ key: string; id: string | null }>({ key: dataKey, id: null });
   const openId = open.key === dataKey ? open.id : null;
   const setOpenId = (id: string | null) => setOpen({ key: dataKey, id });
+  const openRow = (id: string) => (id === openId ? undefined : guard(() => setOpenId(id)));
   const [groupIds, setGroupIds] = useState<string[]>([]); // expanded company group, shown above the list
   const ids = [...groupIds, ...jobs.map((j) => j.id)];
 
@@ -136,7 +142,8 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   const show = { value: tab, onChange: (review: string) => patch({ review }), options: TABS.map(([value, label, count]) => ({ value, label, count: count ?? 0 })) };
   const panel = (variant: 'scraper' | 'jobs') => openId && (
     <JobPanel key={openId} id={openId} variant={variant} when={day === teamDay() ? 'today' : `on ${day}`} onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
-      onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={changed} onReviewed={(id, status) => mark([id], status)} />
+      onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={changed} onReviewed={(id, status) => mark([id], status)}
+      onDirty={(d) => { dirtyRef.current = d; }} />
   );
   const groupToggle = (
     <label className="flex items-center gap-2 text-sm">
@@ -152,7 +159,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   );
   const pagination = <Pagination info={data?.pagination} onPage={(page) => patch({ page: String(page) })} pageSize={Number(params.limit)}
     onPageSize={(limit) => patch({ limit: String(limit) })} label="Day jobs pagination" />;
-  const rowProps: ReviewRowProps = { onOpen: setOpenId, selectedId: openId, busy, onReview: (status, ids) => void review(status, ids), decided: decidedMap };
+  const rowProps: ReviewRowProps = { onOpen: openRow, selectedId: openId, busy, onReview: (status, ids) => void review(status, ids), decided: decidedMap };
 
   return (
     <div className="space-y-4">
@@ -168,7 +175,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
               <ReviewTable jobs={jobs} loading={isLoading} error={error ? errText(error) : undefined} selected={selected} onSelect={select} {...rowProps}
                 groups={grouped && <CompanyGroups key={dataKey} day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(baseParams)} onChanged={changed}
-                  onDecided={mark} onOpen={setOpenId} selectedId={openId} onIds={setGroupIds} rows={(groupJobs) => <ReviewRows jobs={groupJobs} {...rowProps} />} />} />
+                  onDecided={mark} onOpen={openRow} selectedId={openId} onIds={setGroupIds} rows={(groupJobs) => <ReviewRows jobs={groupJobs} {...rowProps} />} />} />
               <div className="lg:sticky lg:top-20">
                 {panel('jobs') || <aside aria-label="Job details" className="panel p-5 text-sm text-body">Click a job to read it here.</aside>}
               </div>
@@ -209,6 +216,8 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
           onClose={() => { onExportClose?.(); void refreshSettings(); }}
           onExported={() => { void refreshSettings(); void mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-day-jobs' && k[1] === day); }} />
       )}
+      <ConfirmDialog open={!!leaving} title="Discard changes?" body="You have unsaved edits to the open job." confirmLabel="Discard" tone="default"
+        onCancel={() => setLeaving(null)} onConfirm={() => { const l = leaving; setLeaving(null); dirtyRef.current = false; l?.fn(); }} />
       <ConfirmDialog
         open={confirmAll !== null}
         title={confirmAll === 'approved' ? 'Approve every matching job?' : 'Skip every matching job?'}
