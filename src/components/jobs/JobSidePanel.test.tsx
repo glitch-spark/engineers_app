@@ -38,8 +38,8 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe('JobSidePanel', () => {
   it('shows facts, checks, profiles and Bid Track lines, and requests nothing generative on open', async () => {
     renderPanel(row([tailoredAna, prof('Raj', 'needs_tailor', { appliedAt: new Date(Date.now() - 2 * 3600e3).toISOString() })]));
-    expect(await screen.findByDisplayValue('Build things.')).toBeTruthy();
-    expect(screen.getByText('Acme')).toBeTruthy();
+    expect(await screen.findByText('Build things.')).toBeTruthy();
+    expect(screen.getByText('Acme · Remote')).toBeTruthy();
     expect(screen.getByText('No clearance')).toBeTruthy();
     expect(screen.getByText('Ana_Acme.pdf')).toBeTruthy();
     expect(screen.getByText('Not applied yet')).toBeTruthy();
@@ -68,13 +68,14 @@ describe('JobSidePanel', () => {
 
   it('hides application questions when no profile has a ready resume', async () => {
     renderPanel(row([prof('Ana', 'needs_tailor')]), 'ready');
-    await screen.findByDisplayValue('Build things.');
+    await screen.findByText('Build things.');
     expect(screen.queryByText(/Write cover letter/)).toBeNull();
     expect(api.getResumeJob).not.toHaveBeenCalled();
   });
 
   it('Save calls the info edit with the description and no re-tailor', async () => {
     const h = renderPanel(row([tailoredAna]));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
     fireEvent.change(await screen.findByDisplayValue('Build things.'), { target: { value: 'New text' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.updateJobApplyRowInfo).toHaveBeenCalledWith('a', { jdText: 'New text' }));
@@ -84,6 +85,7 @@ describe('JobSidePanel', () => {
 
   it('Save & re-tailor tailors only profiles that are not applied', async () => {
     renderPanel(row([tailoredAna, prof('Raj', 'tailored', { tailoredJobId: 'j2', appliedAt: new Date().toISOString() }), prof('Lee', 'needs_tailor')]));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
     fireEvent.change(await screen.findByDisplayValue('Build things.'), { target: { value: 'New text' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & re-tailor' }));
     await waitFor(() => expect(api.tailorJobApplyRow).toHaveBeenCalledTimes(1));
@@ -93,6 +95,7 @@ describe('JobSidePanel', () => {
 
   it('offers no re-tailor when every resume belongs to an applied profile or none exist', async () => {
     renderPanel(row([prof('Raj', 'tailored', { appliedAt: new Date().toISOString() })]), 'applied');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
     fireEvent.change(await screen.findByDisplayValue('Build things.'), { target: { value: 'x' } });
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save & re-tailor' })).toBeNull();
@@ -121,10 +124,43 @@ describe('JobSidePanel', () => {
   it('reports a partial re-tailor failure, still refreshes and clears the edit', async () => {
     api.tailorJobApplyRow.mockRejectedValueOnce(new Error('daily limit')).mockResolvedValue({ tailored: {} });
     const h = renderPanel(row([tailoredAna, prof('Raj', 'tailored', { tailoredJobId: 'j2' })]));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
     fireEvent.change(await screen.findByDisplayValue('Build things.'), { target: { value: 'New text' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & re-tailor' }));
     await waitFor(() => expect(h.onChanged).toHaveBeenCalled());
     expect(api.tailorJobApplyRow).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+  it('reads like the Review panel: title, company · location, match · posted · posting, warning, then Resumes, Description, questions', async () => {
+    const posted = new Date(Date.now() - 3 * 86400e3).toISOString().slice(0, 10);
+    renderPanel({ ...(row([tailoredAna]) as object), postedDate: posted, checks: ['clearance'] }, 'tailored');
+    expect(await screen.findByRole('heading', { level: 2, name: 'Engineer' })).toBeTruthy();
+    expect(screen.getByText('Acme · Remote')).toBeTruthy();
+    const posting = screen.getByRole('link', { name: 'Open posting ↗' });
+    expect(posting.getAttribute('href')).toBe('https://x/a');
+    expect(posting.parentElement?.textContent).toMatch(/^Match 80 · posted [23]d ago · Open posting ↗$/);
+    expect(screen.getByText('May need a security clearance')).toBeTruthy();
+    await screen.findByText(/Write cover letter/);
+    const order = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(order.slice(0, 3)).toEqual(['Resumes', 'Description', 'Application questions']); // then ApplicationQuestions' own headings
+    expect(screen.queryByLabelText('Description')).toBeNull(); // the description reads until Edit details
+  });
+
+  it('footer: the step action is the green button, Hide for me a quiet link', async () => {
+    renderPanel(row([prof('Ana', 'needs_tailor')]), 'ready');
+    expect((await screen.findByRole('button', { name: 'Tailor' })).className).toContain('btn-success');
+    expect(screen.getByRole('button', { name: 'Hide for me' }).className).toContain('link');
+    cleanup();
+    renderPanel(row([tailoredAna]), 'tailored');
+    expect((await screen.findByRole('button', { name: 'Download PDFs' })).className).toContain('btn-success');
+  });
+
+  it('Cancel leaves the description edit without saving', async () => {
+    renderPanel(row([tailoredAna]));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
+    fireEvent.change(await screen.findByDisplayValue('Build things.'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Build things.')).toBeTruthy();
+    expect(api.updateJobApplyRowInfo).not.toHaveBeenCalled();
   });
 });

@@ -8,7 +8,8 @@ export const ageHours = (postedAt: string, now: Date) => Math.max(0, Math.floor(
 /** "5h" / "3d"; empty when the posting date is unknown. */
 export function postedAge(postedAt: string | null, now = new Date()) {
   if (!postedAt) return '';
-  const h = ageHours(postedAt, now);
+  // A bare date ("2026-12-04", the Jobs rows) is midnight UTC.
+  const h = ageHours(postedAt.length === 10 ? `${postedAt}T00:00:00` : postedAt, now);
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
 
@@ -28,6 +29,15 @@ export function jobWarning({ role, facts }: Facts) {
     role === 'non_swe' && 'May not be a software role',
   ].filter(Boolean).join(' · ');
 }
+
+const CHECK_TEXT: Record<string, string> = {
+  clearance: 'May need a security clearance', remote: 'May not be remote', freshness: 'Posting may be old',
+  area: 'Remote only in some areas', location: 'Location may not fit',
+};
+
+/** The same amber line for a Jobs row's failed checks (gate names, or "needs description" and the like). */
+export const checksWarning = (checks: string[]) =>
+  checks.map((c) => CHECK_TEXT[c] ?? c.charAt(0).toUpperCase() + c.slice(1)).join(' · ');
 
 export const DECIDED: Record<Exclude<ReviewStatus, 'new'>, { text: string; className: string }> = {
   approved: { text: '✓ Approved', className: 'font-semibold text-emerald-700 dark:text-emerald-400' },

@@ -37,13 +37,13 @@ describe('StepTable', () => {
     api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
     api.getJobRow.mockResolvedValue(job('a', 'Acme', [prof('Ana', 'needs_tailor')]));
     renderTable();
-    fireEvent.click(await screen.findByRole('button', { name: 'Open Acme' }));
-    expect(await screen.findByDisplayValue('JD')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Engineer at Acme' }));
+    expect(await screen.findByText('JD')).toBeTruthy();
     api.listJobRows.mockResolvedValue(page([job('b', 'Beta', [prof('Raj', 'fixed', { score: 90 })])])); // 'a' leaves the tab
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tailor' }));
     await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a'] }));
     // the row leaves this tab after tailoring, yet the panel stays on it
-    await waitFor(() => expect(screen.queryByText('Acme', { selector: 'span' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Engineer at Acme' })).toBeNull());
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
@@ -170,7 +170,7 @@ describe('StepTable', () => {
     api.listJobRows.mockResolvedValue({ ...page([job('a', 'Acme', [prof('Ana', 'needs_tailor')])]), runStatus: 'done' });
     await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
     expect(api.listJobRows.mock.calls.length).toBeGreaterThan(n);
-    await screen.findByText('Acme');
+    await screen.findByText('Acme · Remote');
     const m = api.listJobRows.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
     expect(api.listJobRows.mock.calls.length).toBe(m);
@@ -195,7 +195,7 @@ describe('StepTable', () => {
     api.cancelJobApplyTailoring.mockResolvedValue({ cancelled: 2 });
     api.retryJobApplyRun.mockResolvedValue({ reset: 1 });
     renderTable();
-    await screen.findByText('Acme');
+    await screen.findByText('Acme · Remote');
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Cancel tailoring' }));
     await waitFor(() => expect(api.cancelJobApplyTailoring).toHaveBeenCalledWith('r1'));
@@ -208,6 +208,47 @@ describe('StepTable', () => {
     api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [prof('Ana', 'failed')])]));
     renderTable();
     expect(await screen.findByText('Ana · tailoring failed')).toBeTruthy();
+  });
+
+  it('columns: Job (title button, company · location, amber warning) · Match · Posted · Resume per profile; no Location column', async () => {
+    const posted = new Date(Date.now() - 3 * 86400e3).toISOString().slice(0, 10);
+    api.listJobRows.mockResolvedValue(page([{ ...job('a', 'Acme', [prof('Ana', 'needs_tailor')]), postedDate: posted, checks: ['clearance', 'needs description'] }]));
+    renderTable();
+    await screen.findByRole('button', { name: 'Engineer at Acme' });
+    const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    expect(heads).toEqual(expect.arrayContaining(['Job', 'Match', 'Posted', 'Resume per profile']));
+    expect(heads).not.toContain('Location');
+    expect(screen.getByText('Acme · Remote')).toBeTruthy();
+    expect(screen.getByText('May need a security clearance · Needs description').className).toContain('amber');
+    expect(screen.getByText(/^[23]d$/)).toBeTruthy();
+  });
+
+  it('Match is green at or above the minimum only', async () => {
+    api.listJobRows.mockResolvedValue(page([{ ...job('a', 'Acme', []), topScore: 80 }, { ...job('b', 'Beta', []), topScore: 70 }]));
+    renderTable();
+    expect((await screen.findByText('80')).className).toContain('emerald');
+    expect(screen.getByText('70').className).not.toContain('emerald');
+  });
+
+  it('the main action of each tab is the green button; Open posting is an outline button', async () => {
+    renderTable('ready');
+    expect((await screen.findAllByRole('button', { name: 'Tailor' }))[0].className).toContain('btn-success');
+    expect(screen.getByRole('button', { name: 'Tailor all 2' }).className).toContain('btn-success');
+    cleanup();
+    renderTable('tailored');
+    expect((await screen.findAllByRole('button', { name: 'PDFs ↓' }))[0].className).toContain('btn-success');
+    expect(screen.getByRole('button', { name: 'Download all 2' }).className).toContain('btn-success');
+    expect(screen.getAllByRole('link', { name: 'Open posting ↗' })[0].className).toContain('btn-outline');
+  });
+
+  it('the bulk bar shows only while rows are selected, with Clear', async () => {
+    renderTable('tailored');
+    fireEvent.click(await screen.findByLabelText('Select Acme'));
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Download 1' }).className).toContain('btn-success');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.queryByText('1 selected')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Export to sheet' })).toBeNull();
   });
 
   it('shows an error line when the rows fail to load', async () => {

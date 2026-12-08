@@ -79,6 +79,17 @@ export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy,
   })}</>;
 }
 
+/** The blue "N selected · …actions… · Clear" bar over a Jobs table. */
+export function BulkBar({ count, onClear, children }: { count: number; onClear: () => void; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-sm dark:border-sky-800 dark:bg-sky-950/40">
+      <strong>{count} selected</strong>
+      {children}
+      <button type="button" className="ml-auto text-[13px] text-body hover:underline" onClick={onClear}>Clear</button>
+    </div>
+  );
+}
+
 /** One table for the company groups (`groups`: `<tbody>`s from CompanyGroups) and the day's list. */
 export default function ReviewTable({ jobs, loading, error, groups, ...rows }: ReviewRowProps & {
   jobs: DayJob[]; loading: boolean; error?: string; groups?: ReactNode;

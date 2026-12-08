@@ -11,6 +11,8 @@ import { formatUsd } from '../../lib/modelCost';
 import { notify, messageOf } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
 import { scoringPoll } from '../../lib/jobsDay';
+import { BulkBar } from '../jobScraper/ReviewTable';
+import { APPROVE_SM, SKIP_SM, checksWarning, postedAge } from '../jobScraper/reviewFacts';
 import ProfileChips from './ProfileChips';
 import JobSidePanel from './JobSidePanel';
 
@@ -95,74 +97,90 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const rowProfiles = (rowIds: string[]) => Object.fromEntries(items.filter((r) => rowIds.includes(r.rowId)).map((r) => [r.rowId, profilesFor(r).map((p) => p.accountId)]));
   const download = (rowIds: string[]) => void saveResumes(runId, { rowProfiles: rowProfiles(rowIds) });
   const openExport = () => { const scope = { rowProfiles: rowProfiles(picked), appliedOnly: step === 'applied' }; setExporting(scope); };
-  const btn = 'btn text-sm';
+  const clear = () => setSelected(new Set());
+  const switchHidden = (on: boolean) => { setShowHidden(on); clear(); };
+  const allOn = ids.length > 0 && picked.length === ids.length;
+  const live = view !== 'hidden';
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <span className="text-muted">{picked.length} selected</span>
-        <span className="flex flex-wrap gap-2">
-          {view === 'hidden' ? (
-            <>
-              <button type="button" className={btn} disabled={busy || !picked.length} onClick={() => void hide(picked, false)}>Unhide {picked.length}</button>
-              <button type="button" className={btn} onClick={() => { setShowHidden(false); setSelected(new Set()); }}>← Back to list</button>
-            </>
-          ) : (
-            <>
-              {step !== 'applied' && <button type="button" className={btn} disabled={busy || !picked.length} onClick={() => void hide(picked, true)}>Hide for me</button>}
-              {step === 'ready' && <button type="button" className={btn} disabled={busy || !picked.length} onClick={() => void tailor(picked)}>Tailor {picked.length}</button>}
-              {step !== 'ready' && <button type="button" className={btn} disabled={!picked.length} onClick={openExport}>Export to sheet</button>}
-              {step !== 'ready' && <button type="button" className={btn} disabled={!picked.length} onClick={() => download(picked)}>Download {picked.length}</button>}
-              {step === 'ready' && <button type="button" className="btn btn-primary text-sm" disabled={busy || !ids.length} onClick={() => void askTailorAll()}>Tailor all {ids.length}</button>}
-              {step === 'ready' && <ActionMenu label="More actions" className="btn text-sm" items={[
-                { label: 'Cancel tailoring', onSelect: () => void run(async () => {
-                  const { cancelled } = await cancelJobApplyTailoring(runId);
-                  notify.success(cancelled ? `Cancelled ${cancelled} queued resume${s(cancelled)}` : 'Nothing was waiting in the queue');
-                }, 'Could not cancel tailoring') },
-                { label: 'Retry failed', onSelect: () => void run(async () => {
-                  const { reset } = await retryJobApplyRun(runId);
-                  notify.success(reset ? `Reading ${reset} job${s(reset)} again` : 'No job failed to load');
-                }, 'Could not retry') },
-              ]} />}
-              {step !== 'ready' && <button type="button" className="btn btn-primary text-sm" disabled={!ids.length} onClick={() => download(ids)}>Download all {ids.length}</button>}
-            </>
-          )}
-        </span>
+      <div className="flex flex-wrap items-center justify-end gap-3 text-sm">
+        {live ? (
+          <>
+            {step !== 'applied' && hiddenCount > 0 && <button type="button" className="link mr-auto text-[13px]" onClick={() => switchHidden(true)}>Hidden ({hiddenCount})</button>}
+            {step === 'ready' && <ActionMenu label="More actions" className={SKIP_SM} items={[
+              { label: 'Cancel tailoring', onSelect: () => void run(async () => {
+                const { cancelled } = await cancelJobApplyTailoring(runId);
+                notify.success(cancelled ? `Cancelled ${cancelled} queued resume${s(cancelled)}` : 'Nothing was waiting in the queue');
+              }, 'Could not cancel tailoring') },
+              { label: 'Retry failed', onSelect: () => void run(async () => {
+                const { reset } = await retryJobApplyRun(runId);
+                notify.success(reset ? `Reading ${reset} job${s(reset)} again` : 'No job failed to load');
+              }, 'Could not retry') },
+            ]} />}
+            {step === 'ready'
+              ? <button type="button" className={APPROVE_SM} disabled={busy || !ids.length} onClick={() => void askTailorAll()}>Tailor all {ids.length}</button>
+              : <button type="button" className={APPROVE_SM} disabled={!ids.length} onClick={() => download(ids)}>Download all {ids.length}</button>}
+          </>
+        ) : <button type="button" className="link mr-auto text-[13px]" onClick={() => switchHidden(false)}>← Back to list</button>}
       </div>
-      {error && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load jobs: {messageOf(error, 'try again')}</p>}
-      {!error && data && !items.length && <p className="text-sm text-muted">{EMPTY[view]}</p>}
-      {items.length > 0 && (
-        <table className="w-full text-left text-sm">
-          <thead>
-            <tr className="text-muted">
-              <th className="w-8" />
-              <th>Job</th><th>Location</th><th>Posted</th><th>Match</th><th>Resume per profile</th><th />
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((r) => (
-              <tr key={r.rowId} className="border-t border-zinc-200 align-top dark:border-zinc-700">
-                <td><input type="checkbox" aria-label={`Select ${r.company}`} checked={selected.has(r.rowId)} onChange={() => toggle(r.rowId)} /></td>
-                <td><button type="button" className="text-left" aria-label={`Open ${r.company}`} onClick={() => setOpenId(r.rowId)}><span className="font-medium">{r.company}</span><span className="block text-muted">{r.title}</span></button></td>
-                <td>{r.location}</td>
-                <td>{r.postedDate ?? ''}</td>
-                <td>{r.topScore ?? ''}</td>
-                <td><ProfileChips profiles={view === 'hidden' ? r.profiles : profilesFor(r)} minMatch={minMatch} /></td>
-                <td className="whitespace-nowrap text-right">
-                  {view !== 'hidden' && step === 'ready' && (isTailoring(r)
-                    ? <button type="button" className={btn} disabled>Tailoring…</button>
-                    : <button type="button" className={btn} disabled={busy} onClick={() => void tailor([r.rowId])}>Tailor</button>)}
-                  {view !== 'hidden' && step !== 'ready' && <button type="button" className={btn} onClick={() => download([r.rowId])}>PDFs ↓</button>}
-                  {view !== 'hidden' && step === 'tailored' && <a className="link ml-2 text-sm" href={safeHref(r.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>}
-                </td>
+      {picked.length > 0 && (
+        <BulkBar count={picked.length} onClear={clear}>
+          {!live && <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => void hide(picked, false)}>Unhide {picked.length}</button>}
+          {live && step === 'ready' && <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => void tailor(picked)}>Tailor {picked.length}</button>}
+          {live && step !== 'ready' && <button type="button" className={APPROVE_SM} onClick={() => download(picked)}>Download {picked.length}</button>}
+          {live && step !== 'ready' && <button type="button" className={SKIP_SM} onClick={openExport}>Export to sheet</button>}
+          {live && step !== 'applied' && <button type="button" className={SKIP_SM} disabled={busy} onClick={() => void hide(picked, true)}>Hide for me</button>}
+        </BulkBar>
+      )}
+      <div className="panel overflow-x-auto">
+        {error && <p role="alert" className="p-6 text-sm text-red-700 dark:text-red-400">Couldn't load jobs: {messageOf(error, 'try again')}</p>}
+        {!error && data && !items.length && <p className="p-6 text-sm text-muted">{EMPTY[view]}</p>}
+        {items.length > 0 && (
+          <table className="w-full min-w-[760px] text-sm">
+            <thead>
+              <tr className="border-b border-zinc-200 text-left text-xs font-semibold text-muted dark:border-zinc-700">
+                <th className="w-8 py-2.5 pl-4 pr-2">
+                  <input type="checkbox" className="h-4 w-4" aria-label="Select all" checked={allOn} onChange={(e) => setSelected(new Set(e.target.checked ? ids : []))} />
+                </th>
+                <th className="px-2 py-2.5">Job</th>
+                <th className="w-[70px] px-2 py-2.5">Match</th>
+                <th className="w-[70px] px-2 py-2.5">Posted</th>
+                <th className="px-2 py-2.5">Resume per profile</th>
+                <th className="py-2.5 pl-2 pr-4 text-right"><span className="sr-only">Actions</span></th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {view !== 'hidden' && step !== 'applied' && hiddenCount > 0 && (
-        <button type="button" className="link text-sm" onClick={() => { setShowHidden(true); setSelected(new Set()); }}>Hidden ({hiddenCount})</button>
-      )}
+            </thead>
+            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              {items.map((r) => {
+                const warning = checksWarning(r.checks);
+                return (
+                  <tr key={r.rowId} className={`align-top ${r.rowId === openId ? 'bg-sky-50 dark:bg-sky-950/40' : ''}`}>
+                    <td className="w-8 py-3 pl-4 pr-2"><input type="checkbox" className="mt-0.5 h-4 w-4" aria-label={`Select ${r.company}`} checked={selected.has(r.rowId)} onChange={() => toggle(r.rowId)} /></td>
+                    <td className="px-2 py-3">
+                      <button type="button" className="text-left font-semibold text-strong hover:underline" aria-label={`${r.title || '(no title)'} at ${r.company}`} onClick={() => setOpenId(r.rowId)}>{r.title || '(no title)'}</button>
+                      <div className="mt-0.5 text-[13px] text-body">{[r.company, r.location].filter(Boolean).join(' · ')}</div>
+                      {warning && <div className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">{warning}</div>}
+                    </td>
+                    <td className="px-2 py-3 text-[13px]">
+                      <span className={r.topScore != null && r.topScore >= minMatch ? 'font-semibold text-emerald-700 dark:text-emerald-400' : 'text-body'}>{r.topScore ?? '—'}</span>
+                    </td>
+                    <td className="px-2 py-3 text-[13px] text-muted">{postedAge(r.postedDate) || '—'}</td>
+                    <td className="px-2 py-3"><ProfileChips profiles={live ? profilesFor(r) : r.profiles} minMatch={minMatch} /></td>
+                    <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right">
+                      {live && <span className="inline-flex gap-1.5">
+                        {step === 'tailored' && <a className={SKIP_SM} href={safeHref(r.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>}
+                        {step === 'ready'
+                          ? <button type="button" className={APPROVE_SM} disabled={busy || isTailoring(r)} onClick={() => void tailor([r.rowId])}>{isTailoring(r) ? 'Tailoring…' : 'Tailor'}</button>
+                          : <button type="button" className={APPROVE_SM} onClick={() => download([r.rowId])}>PDFs ↓</button>}
+                      </span>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
       <ConfirmDialog open={!!confirm} tone="default" title="Tailor all" confirmLabel="Yes, tailor" busy={busy}
         body={confirm && `Tailor ${confirm.queued} resume${s(confirm.queued)} for ${confirm.rowIds.length} job${s(confirm.rowIds.length)}${modelCostUsd == null ? '' : ` · about ${formatUsd(modelCostUsd * confirm.queued)}`}${confirm.cap ? ` · ${confirm.cap} not queued (daily limit)` : ''}`}
         onCancel={() => setConfirm(null)}

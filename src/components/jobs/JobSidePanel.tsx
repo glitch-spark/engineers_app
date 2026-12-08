@@ -8,6 +8,7 @@ import { chipText } from '../../lib/jobsChips';
 import { relativeTime } from '../../lib/bidsWords';
 import { notify } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
+import { checksWarning, postedAge } from '../jobScraper/reviewFacts';
 
 // A fixed (uploaded) resume counts too: its per-job copy (fork) is the tailoredJobId.
 const hasResume = (p: JobProfileItem) => (p.state === 'tailored' || p.state === 'fixed') && !!p.tailoredJobId;
@@ -79,53 +80,68 @@ export default function JobSidePanel({ rowId, step, minMatch, onClose, onTailor,
     setSaving(false);
   }
 
-  const btn = 'btn text-sm';
+  const editing = edit?.rowId === rowId;
+  const warning = row ? checksWarning(row.checks) : '';
+  const age = postedAge(row?.postedDate ?? null);
+  const h3 = 'text-[13px] font-semibold text-body';
   return (
-    <SidePanel open title={row?.company ?? ''} subtitle={row?.title} onClose={onClose} dirty={dirty}
+    <SidePanel open title={row ? row.title || '(no title)' : ''} subtitle={row && [row.company, row.location].filter(Boolean).join(' · ')} onClose={onClose} dirty={dirty}
       footer={
         <>
-          {step === 'ready' && <button type="button" className={btn} disabled={tailoring} onClick={() => onTailor(rowIds)}>{tailoring ? 'Tailoring…' : 'Tailor'}</button>}
-          {(step === 'tailored' || step === 'applied' || (step === 'ready' && hasPdf)) && <button type="button" className={btn} onClick={() => onDownload(rowIds)}>Download PDFs</button>}
-          {(step === 'ready' || step === 'tailored') && <button type="button" className={btn} onClick={() => onHide(rowIds, true)}>Hide for me</button>}
-          {step === 'hidden' && <button type="button" className={btn} onClick={() => onHide(rowIds, false)}>Unhide</button>}
+          {(step === 'ready' || step === 'tailored') && <button type="button" className="link mr-auto text-[13px]" onClick={() => onHide(rowIds, true)}>Hide for me</button>}
+          {step === 'ready' && hasPdf && <button type="button" className="btn-outline" onClick={() => onDownload(rowIds)}>Download PDFs</button>}
+          {step === 'ready' && <button type="button" className="btn-success" disabled={tailoring} onClick={() => onTailor(rowIds)}>{tailoring ? 'Tailoring…' : 'Tailor'}</button>}
+          {(step === 'tailored' || step === 'applied') && <button type="button" className="btn-success" onClick={() => onDownload(rowIds)}>Download PDFs</button>}
+          {step === 'hidden' && <button type="button" className="btn-success" onClick={() => onHide(rowIds, false)}>Unhide</button>}
         </>
       }>
       {!row ? <p role="status" className="text-sm text-muted">Loading…</p> : (
       <div className="space-y-5 text-sm">
-        <section className="space-y-1">
-          <p className="text-muted">{row.location}{row.postedDate ? ` · ${row.postedDate}` : ''}{row.topScore != null ? ` · Match ${row.topScore}` : ''}</p>
-          <a className="link" href={safeHref(row.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>
-          {row.checks.length > 0 && <ul className="flex flex-wrap gap-1">{row.checks.map((c) => <li key={c} className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs dark:bg-zinc-800">{c}</li>)}</ul>}
-        </section>
+        <div className="space-y-3">
+          <p className="text-[13px] text-muted">
+            {row.topScore != null && <><span className={row.topScore >= minMatch ? 'font-semibold text-emerald-700 dark:text-emerald-400' : ''}>Match {row.topScore}</span>{' · '}</>}
+            {age && `posted ${age} ago · `}
+            <a className="link" href={safeHref(row.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>
+          </p>
+          {warning && <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[13px] text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{warning}</div>}
+        </div>
 
-        <section className="space-y-2">
-          <label htmlFor="jsp-desc" className="block text-xs font-medium text-muted">Description</label>
-          <textarea id="jsp-desc" className="input w-full text-sm" rows={8} value={jd} disabled={!data}
-            onChange={(e) => setEdit({ rowId, text: e.target.value })} />
-          {dirty && (
-            <div className="flex gap-2">
-              <button type="button" className={btn} disabled={saving} onClick={() => void save(false)}>Save</button>
-              {retailor.length > 0 && <button type="button" className="btn btn-primary text-sm" disabled={saving} onClick={() => void save(true)}>Save &amp; re-tailor</button>}
-            </div>
-          )}
-        </section>
-
-        <section className="space-y-2">
-          <h3 className="text-xs font-medium text-muted">Profiles</h3>
-          <ul className="space-y-2">
+        <section className="space-y-1.5">
+          <h3 className={h3}>Resumes</h3>
+          <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
             {profiles.map((p) => (
-              <li key={p.accountId} className="rounded border border-zinc-200 p-2 dark:border-zinc-700">
-                <p>{chipText(p, minMatch)}</p>
-                <p className="text-muted">{p.file ?? 'No resume yet'}</p>
+              <li key={p.accountId} className="py-2">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className={p.appliedAt ? 'font-semibold text-emerald-700 dark:text-emerald-400' : 'text-strong'}>{chipText(p, minMatch)}</span>
+                  <span className="truncate text-[13px] text-muted">{p.file ?? 'No resume yet'}</span>
+                </div>
                 <p className="text-xs text-muted">{p.appliedAt ? `Applied ${relativeTime(p.appliedAt, Date.now())} via Bid Track` : 'Not applied yet'}</p>
               </li>
             ))}
           </ul>
         </section>
 
+        <section className="space-y-1.5">
+          <div className="flex items-baseline justify-between">
+            <h3 className={h3}>Description</h3>
+            {!editing && <button type="button" className="link text-[13px] font-semibold" disabled={!data} onClick={() => setEdit({ rowId, text: data?.jdText ?? '' })}>Edit details</button>}
+          </div>
+          {editing ? (
+            <>
+              <label htmlFor="jsp-desc" className="sr-only">Description</label>
+              <textarea id="jsp-desc" className="input w-full text-sm" rows={10} value={jd} onChange={(e) => setEdit({ rowId, text: e.target.value })} />
+              <div className="flex gap-2">
+                {dirty && <button type="button" className="btn-outline btn-sm" disabled={saving} onClick={() => void save(false)}>Save</button>}
+                {dirty && retailor.length > 0 && <button type="button" className="btn-success btn-sm" disabled={saving} onClick={() => void save(true)}>Save &amp; re-tailor</button>}
+                <button type="button" className="link text-[13px]" disabled={saving} onClick={() => setEdit(null)}>Cancel</button>
+              </div>
+            </>
+          ) : <div className="max-h-64 overflow-auto whitespace-pre-line text-[13px] leading-relaxed text-body">{data ? data.jdText || '—' : 'Loading…'}</div>}
+        </section>
+
         {withResume.length > 0 && (
           <section className="space-y-4">
-            <h3 className="text-xs font-medium text-muted">Application questions</h3>
+            <h3 className={h3}>Application questions</h3>
             {withResume.map((p) => <ProfileQuestions key={p.accountId} p={p} onChanged={() => { void reloadRow(); onChanged(); }} />)}
           </section>
         )}

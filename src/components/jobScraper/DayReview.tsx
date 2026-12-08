@@ -15,7 +15,7 @@ import ExportModal from './ExportModal';
 import FactTags from './FactTags';
 import JobPanel, { stepJob } from './JobPanel';
 import { JobsTable, type ExtraColumn } from './JobsTable';
-import ReviewTable, { ReviewRows, type ReviewRowProps } from './ReviewTable';
+import ReviewTable, { BulkBar, ReviewRows, type ReviewRowProps } from './ReviewTable';
 import { APPROVE_SM, SKIP_SM } from './reviewFacts';
 import { countLabel } from '../jobs/StepTabs';
 
@@ -159,12 +159,10 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
           <div className="space-y-4">
             <DayFilters compact trailing={groupToggle} values={values} patch={patch} sites={summary?.sites.map((s) => s.site) ?? []} />
             {selected.size > 0 && (
-              <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-sm dark:border-sky-800 dark:bg-sky-950/40">
-                <strong>{selected.size} selected</strong>
+              <BulkBar count={selected.size} onClear={() => setSel({ key: dataKey, ids: new Set() })}>
                 <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => review('approved', [...selected])}>Approve {selected.size}</button>
                 <button type="button" className={SKIP_SM} disabled={busy} onClick={() => review('skipped', [...selected])}>Skip {selected.size}</button>
-                <button type="button" className="ml-auto text-[13px] text-body hover:underline" onClick={() => setSel({ key: dataKey, ids: new Set() })}>Clear</button>
-              </div>
+              </BulkBar>
             )}
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
               <ReviewTable jobs={jobs} loading={isLoading} error={error ? errText(error) : undefined} selected={selected} onSelect={select} {...rowProps}
