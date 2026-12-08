@@ -8,6 +8,7 @@ import { formatUsd } from '../../lib/modelCost';
 import { notify, messageOf } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
 import ProfileChips from './ProfileChips';
+import JobSidePanel from './JobSidePanel';
 
 const EMPTY: Record<'ready' | 'tailored' | 'applied' | 'hidden', string> = {
   ready: 'Nothing needs tailoring right now.',
@@ -38,12 +39,14 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const [confirm, setConfirm] = useState<{ rowIds: string[]; queued: number } | null>(null);
   const [exporting, setExporting] = useState<JobApplyExportScope | null>(null);
   const [busy, setBusy] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const { data, error, mutate } = useSWR(['jobs-table', day, view, runId], () => listJobRows(day, view, runId), {
     revalidateOnFocus: false,
     refreshInterval: (d) => (d?.items.some(isTailoring) ? 5000 : 0),
   });
   const items = data?.items ?? [];
+  const open = items.find((r) => r.rowId === openId);
   const ids = items.map((r) => r.rowId);
   const picked = ids.filter((id) => selected.has(id));
   const hiddenCount = data?.counts.hidden ?? 0;
@@ -124,7 +127,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
             {items.map((r) => (
               <tr key={r.rowId} className="border-t border-zinc-200 align-top dark:border-zinc-700">
                 <td><input type="checkbox" aria-label={`Select ${r.company}`} checked={selected.has(r.rowId)} onChange={() => toggle(r.rowId)} /></td>
-                <td><span className="font-medium">{r.company}</span><span className="block text-muted">{r.title}</span></td>
+                <td><button type="button" className="text-left" aria-label={`Open ${r.company}`} onClick={() => setOpenId(r.rowId)}><span className="font-medium">{r.company}</span><span className="block text-muted">{r.title}</span></button></td>
                 <td>{r.location}</td>
                 <td>{r.postedDate ?? ''}</td>
                 <td>{r.topScore ?? ''}</td>
@@ -148,6 +151,11 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
         body={confirm && `Tailor ${confirm.queued} resume${s(confirm.queued)} for ${confirm.rowIds.length} job${s(confirm.rowIds.length)}${modelCostUsd == null ? '' : ` · about ${formatUsd(modelCostUsd * confirm.queued)}`}`}
         onCancel={() => setConfirm(null)}
         onConfirm={() => { const c = confirm; setConfirm(null); if (c) void tailor(c.rowIds); }} />
+      {open && (
+        <JobSidePanel row={open} step={view} minMatch={minMatch} onClose={() => setOpenId(null)}
+          onTailor={(rowIds) => void tailor(rowIds)} onDownload={download} onHide={(rowIds, h) => void hide(rowIds, h)}
+          onChanged={() => { void mutate(); onChanged(); }} />
+      )}
       <ExportSheetDialog open={!!exporting} scope={exporting ?? undefined} runId={runId} onClose={() => setExporting(null)} onExported={() => { void mutate(); onChanged(); }} />
     </div>
   );

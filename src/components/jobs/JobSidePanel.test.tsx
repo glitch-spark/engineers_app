@@ -1,0 +1,105 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { SWRConfig } from 'swr';
+import JobSidePanel from './JobSidePanel';
+
+const api = vi.hoisted(() => ({
+  getJobApplyRow: vi.fn(), updateJobApplyRowInfo: vi.fn(), tailorJobApplyRow: vi.fn(), getResumeJob: vi.fn(),
+  regenerateCoverLetter: vi.fn(), askResumeJobScreening: vi.fn(), listResumeModels: vi.fn(),
+}));
+vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
+vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
+
+const prof = (name: string, state: string, extra = {}) => ({ accountId: name, name, state, score: 70, file: null, tailoredJobId: null, appliedAt: null, ...extra });
+const row = (profiles: unknown[]) => ({ rowId: 'a', url: 'https://x/a', company: 'Acme', title: 'Engineer', location: 'Remote', postedDate: null, companySize: null, checks: ['No clearance'], topScore: 80, origin: 'scrape', hidden: false, profiles }) as never;
+const handlers = () => ({ onClose: vi.fn(), onTailor: vi.fn(), onDownload: vi.fn(), onHide: vi.fn(), onChanged: vi.fn() });
+const renderPanel = (r: unknown, step: 'ready' | 'tailored' | 'applied' | 'hidden' = 'tailored', h = handlers()) => {
+  render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <JobSidePanel row={r as never} step={step} minMatch={80} {...h} />
+    </SWRConfig>,
+  );
+  return h;
+};
+const tailoredAna = prof('Ana', 'tailored', { file: 'Ana_Acme.pdf', tailoredJobId: 'j1' });
+
+beforeEach(() => {
+  api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'Build things.' });
+  api.updateJobApplyRowInfo.mockResolvedValue({});
+  api.tailorJobApplyRow.mockResolvedValue({ tailored: {} });
+  api.getResumeJob.mockResolvedValue({ _id: 'j1', status: 'completed', screeningPairs: [], coverLetterText: '' });
+  api.listResumeModels.mockResolvedValue({ task: 'cover_letter', defaultId: 'm1', providers: [{ id: 'anthropic', label: 'Anthropic' }], models: [{ id: 'm1', label: 'Claude Opus 5.5', provider: 'anthropic', tier: 'premium', bestFor: '', estCostUsd: null, isDefault: true, recommended: true, tag: '' }] });
+  api.regenerateCoverLetter.mockResolvedValue({});
+});
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+describe('JobSidePanel', () => {
+  it('shows facts, checks, profiles and Bid Track lines, and requests nothing generative on open', async () => {
+    renderPanel(row([tailoredAna, prof('Raj', 'needs_tailor', { appliedAt: new Date(Date.now() - 2 * 3600e3).toISOString() })]));
+    expect(await screen.findByDisplayValue('Build things.')).toBeTruthy();
+    expect(screen.getByText('Acme')).toBeTruthy();
+    expect(screen.getByText('No clearance')).toBeTruthy();
+    expect(screen.getByText('Ana_Acme.pdf')).toBeTruthy();
+    expect(screen.getByText('Not applied yet')).toBeTruthy();
+    expect(screen.getByText(/Applied 2h ago via Bid Track/)).toBeTruthy();
+    await screen.findByText(/Write cover letter/);
+    expect(api.regenerateCoverLetter).not.toHaveBeenCalled();
+    expect(api.askResumeJobScreening).not.toHaveBeenCalled();
+  });
+
+  it('writes a cover letter only on its button, for that one profile', async () => {
+    api.getResumeJob.mockImplementation(async (id: string) => ({ _id: id, status: 'completed', screeningPairs: [], coverLetterText: '' }));
+    renderPanel(row([tailoredAna, prof('Raj', 'tailored', { tailoredJobId: 'j2', file: 'Raj.pdf' })]));
+    const buttons = await screen.findAllByRole('button', { name: 'Write cover letter' });
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[0]);
+    await waitFor(() => expect(api.regenerateCoverLetter).toHaveBeenCalledTimes(1));
+    expect(api.regenerateCoverLetter.mock.calls[0][0]).toBe('j1');
+  });
+
+  it('hides application questions when no profile has a ready resume', async () => {
+    renderPanel(row([prof('Ana', 'needs_tailor')]), 'ready');
+    await screen.findByDisplayValue('Build things.');
+    expect(screen.queryByText(/Write cover letter/)).toBeNull();
+    expect(api.getResumeJob).not.toHaveBeenCalled();
+  });
+
+  it('Save calls the info edit with the description and no re-tailor', async () => {
+    const h = renderPanel(row([tailoredAna]));
+    fireEvent.change(await screen.findByDisplayValue('Build things.'), { target: { value: 'New text' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateJobApplyRowInfo).toHaveBeenCalledWith('a', { jdText: 'New text' }));
+    expect(api.tailorJobApplyRow).not.toHaveBeenCalled();
+    await waitFor(() => expect(h.onChanged).toHaveBeenCalled());
+  });
+
+  it('Save & re-tailor tailors only profiles that are not applied', async () => {
+    renderPanel(row([tailoredAna, prof('Raj', 'tailored', { tailoredJobId: 'j2', appliedAt: new Date().toISOString() }), prof('Lee', 'needs_tailor')]));
+    fireEvent.change(await screen.findByDisplayValue('Build things.'), { target: { value: 'New text' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save & re-tailor' }));
+    await waitFor(() => expect(api.tailorJobApplyRow).toHaveBeenCalledTimes(1));
+    expect(api.tailorJobApplyRow).toHaveBeenCalledWith('a', { accountId: 'Ana' });
+    expect(api.updateJobApplyRowInfo).toHaveBeenCalledWith('a', { jdText: 'New text' });
+  });
+
+  it('offers no re-tailor when every resume belongs to an applied profile or none exist', async () => {
+    renderPanel(row([prof('Raj', 'tailored', { appliedAt: new Date().toISOString() })]), 'applied');
+    fireEvent.change(await screen.findByDisplayValue('Build things.'), { target: { value: 'x' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save & re-tailor' })).toBeNull();
+  });
+
+  it('step actions reuse the table handlers; Hide for me only on ready and tailored', async () => {
+    const h = renderPanel(row([prof('Ana', 'needs_tailor')]), 'ready');
+    fireEvent.click(await screen.findByRole('button', { name: 'Tailor' }));
+    expect(h.onTailor).toHaveBeenCalledWith(['a']);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide for me' }));
+    expect(h.onHide).toHaveBeenCalledWith(['a'], true);
+    cleanup();
+    const h2 = renderPanel(row([tailoredAna]), 'applied');
+    fireEvent.click(await screen.findByRole('button', { name: 'Download PDFs' }));
+    expect(h2.onDownload).toHaveBeenCalledWith(['a']);
+    expect(screen.queryByRole('button', { name: 'Hide for me' })).toBeNull();
+  });
+});

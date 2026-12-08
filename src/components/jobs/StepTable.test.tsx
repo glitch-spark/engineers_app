@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import StepTable from './StepTable';
 
-const api = vi.hoisted(() => ({ listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn() }));
+const api = vi.hoisted(() => ({ listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn(), getJobApplyRow: vi.fn() }));
 const dl = vi.hoisted(() => ({ saveResumes: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 vi.mock('../jobApplies/download', () => dl);
@@ -32,6 +32,15 @@ beforeEach(() => {
 afterEach(() => { noCoverLetter(); cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
 
 describe('StepTable', () => {
+  it('opens the side panel from a job row and its Tailor reuses the table handler', async () => {
+    api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
+    renderTable();
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Acme' }));
+    expect(await screen.findByDisplayValue('JD')).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tailor' }));
+    await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a'] }));
+  });
+
   it('shows chips per tab: applied shows only applied profiles', async () => {
     api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [prof('Ana', 'tailored', { appliedAt: new Date().toISOString() }), prof('Raj', 'tailored')])]));
     renderTable('applied');
