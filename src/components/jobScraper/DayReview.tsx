@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../../auth/useAuth';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
@@ -6,6 +6,7 @@ import { useUrlFilters } from '../../lib/useUrlFilters';
 import { DAY_URL_DEFAULTS, dayJobsParams, dayReviewFilters, teamDay } from '../../lib/jobScraperFilters';
 import { notify } from '../../lib/notify';
 import ConfirmDialog from '../ConfirmDialog';
+import { useUnsavedGuard } from '../profiles/recordFields';
 import Pagination from '../Pagination';
 import Tabs from '../Tabs';
 import CompanyGroups from './CompanyGroups';
@@ -42,9 +43,12 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   const [values, rawPatch] = useUrlFilters(DAY_URL_DEFAULTS);
   // Jobs panel with unsaved edits: ask before anything that would drop it (another row, filter, tab, page).
   const dirtyRef = useRef(false);
-  const [leaving, setLeaving] = useState<{ fn: () => void } | null>(null);
+  const [dirty, setDirty] = useState(false);
+  useUnsavedGuard(dirty);
+  const [leaving, setLeaving] = useState<{ fn: () => void; filter?: boolean } | null>(null);
+  const [filtersKey, setFiltersKey] = useState(0); // bumped on Cancel so the debounced search box shows the URL's value again
   const guard = (fn: () => void) => (dirtyRef.current ? setLeaving({ fn }) : fn());
-  const patch: typeof rawPatch = (p) => guard(() => rawPatch(p));
+  const patch: typeof rawPatch = useCallback((p) => (dirtyRef.current ? setLeaving({ fn: () => rawPatch(p), filter: true }) : rawPatch(p)), [rawPatch]);
   const baseParams = useMemo(() => dayJobsParams(values), [values]);
   const grouped = values.group !== 'off';
   const params = useMemo(() => (grouped ? { ...baseParams, groups: 'hide' } : baseParams), [baseParams, grouped]);
@@ -143,7 +147,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   const panel = (variant: 'scraper' | 'jobs') => openId && (
     <JobPanel key={openId} id={openId} variant={variant} when={day === teamDay() ? 'today' : `on ${day}`} onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
       onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={changed} onReviewed={(id, status) => mark([id], status)}
-      onDirty={(d) => { dirtyRef.current = d; }} />
+      onDirty={(d) => { dirtyRef.current = d; setDirty(d); }} />
   );
   const groupToggle = (
     <label className="flex items-center gap-2 text-sm">
@@ -165,7 +169,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
     <div className="space-y-4">
       {variant === 'jobs' ? (
           <div className="space-y-4">
-            <DayFilters compact show={show} trailing={<>{actions}{groupToggle}</>} values={values} patch={patch} sites={summary?.sites.map((s) => s.site) ?? []} />
+            <DayFilters key={filtersKey} compact show={show} trailing={<>{actions}{groupToggle}</>} values={values} patch={patch} sites={summary?.sites.map((s) => s.site) ?? []} />
             {selected.size > 0 && (
               <BulkBar count={selected.size} onClear={() => setSel({ key: dataKey, ids: new Set() })}>
                 <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => review('approved', [...selected])}>Approve {selected.size}</button>
@@ -217,7 +221,8 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
           onExported={() => { void refreshSettings(); void mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-day-jobs' && k[1] === day); }} />
       )}
       <ConfirmDialog open={!!leaving} title="Discard changes?" body="You have unsaved edits to the open job." confirmLabel="Discard" tone="default"
-        onCancel={() => setLeaving(null)} onConfirm={() => { const l = leaving; setLeaving(null); dirtyRef.current = false; l?.fn(); }} />
+        onCancel={() => { if (leaving?.filter) setFiltersKey((k) => k + 1); setLeaving(null); }}
+        onConfirm={() => { const l = leaving; setLeaving(null); dirtyRef.current = false; setDirty(false); l?.fn(); }} />
       <ConfirmDialog
         open={confirmAll !== null}
         title={confirmAll === 'approved' ? 'Approve every matching job?' : 'Skip every matching job?'}

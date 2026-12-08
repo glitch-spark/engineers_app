@@ -336,6 +336,26 @@ describe('DayReview (jobs variant) unsaved edits', () => {
   });
 });
 
+describe('DayReview (jobs variant) unsaved edits and search', () => {
+  it('Cancel on the discard prompt puts the search box back to the URL value; unsaved edits warn on unload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderAt();
+      fireEvent.click(await screen.findByRole('button', { name: 'Senior Backend Engineer' }));
+      const panel = await screen.findByRole('complementary', { name: 'Job details' });
+      fireEvent.change(await within(panel).findByLabelText('Company'), { target: { value: 'Edited Co' } });
+      const unload = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(unload);
+      expect(unload.defaultPrevented).toBe(true);
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'rust' } });
+      await vi.advanceTimersByTimeAsync(400);
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+      expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
+      expect((within(panel).getByLabelText('Company') as HTMLInputElement).value).toBe('Edited Co');
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 describe('DayReview (jobs variant) filter popovers', () => {
   it('Posted closes on a preset pick but stays open for Custom; buttons say they open a popup', async () => {
     renderAt();
