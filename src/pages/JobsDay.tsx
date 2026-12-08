@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { getJobsSettings, getScrapeDay, listAccounts, listJobRows, listResumeModels, syncJobDay } from '../api/endpoints';
+import ActionMenu from '../components/ActionMenu';
 import AddJobDialog from '../components/jobs/AddJobDialog';
 import { useAuth } from '../auth/useAuth';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -25,6 +26,7 @@ export default function JobsDay() {
   const [drawer, setDrawer] = useState(false);
   const [adding, setAdding] = useState(false);
   const [scraper, setScraper] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const admin = useAuth().user?.role === 'admin';
 
   // Opening the day appends this user's rows; the SWR key also keeps a StrictMode double mount to one call.
@@ -73,11 +75,18 @@ export default function JobsDay() {
       {(infoError || rowsError) && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load this day: {messageOf(infoError ?? rowsError, 'unknown error')}</p>}
       {step === null ? <LoadingSpinner className="p-6" text="Loading..." /> : (
       <StepTabs value={step} counts={counts} onChange={(s) => setParams((p) => { const next = new URLSearchParams(p); next.set('step', s); return next; }, { replace: true })}>
-        {step === 'review' ? <DayReview day={day} onApproved={() => void approved()} /> : (
+        {step === 'review' ? (
+          <div className="space-y-2">
+            <div className="flex justify-end">
+              <ActionMenu label="More actions" className="btn text-sm" items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} />
+            </div>
+            <DayReview day={day} onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)} />
+          </div>
+        ) : (
           sync?.runId
             ? <StepTable key={step} day={day} runId={sync.runId} step={step} minMatch={rows?.minMatch ?? settings?.minMatch ?? 80}
                 modelCostUsd={models?.models.find((m) => m.id === modelId)?.estCostUsd ?? null} onChanged={() => void refreshRows()} />
-            : <p className="text-sm text-muted">No jobs to show: this day is past retention.</p>
+            : <p className="text-sm text-muted">{syncError ? "Couldn't load this day's jobs." : 'No jobs to show: this day is past retention.'}</p>
         )}
       </StepTabs>
       )}

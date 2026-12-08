@@ -14,9 +14,12 @@ vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api
 vi.mock('../components/jobScraper/DayReview', async () => {
   const { useSWRConfig } = await import('swr');
   return {
-    default: ({ day, onApproved }: { day: string; onApproved?: () => void }) => {
+    default: ({ day, onApproved, exporting, onExportClose }: { day: string; onApproved?: () => void; exporting?: boolean; onExportClose?: () => void }) => {
       const { mutate } = useSWRConfig();
-      return <button type="button" onClick={() => { void mutate(['job-scraper-day', day]); onApproved?.(); }}>review body {day}</button>;
+      return <>
+        <button type="button" onClick={() => { void mutate(['job-scraper-day', day]); onApproved?.(); }}>review body {day}</button>
+        {exporting && <button type="button" onClick={onExportClose}>close export</button>}
+      </>;
     },
   };
 });
@@ -102,6 +105,23 @@ describe('JobsDay', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
     expect(api.listJobRows.mock.calls.length).toBe(m);
     vi.useRealTimers();
+  });
+
+  it('Review has Export filtered… in its overflow menu (the day review export)', async () => {
+    renderAt();
+    await screen.findByText('review body 2026-12-07');
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Export filtered…' }));
+    fireEvent.click(await screen.findByText('close export'));
+    await waitFor(() => expect(screen.queryByText('close export')).toBeNull());
+  });
+
+  it('a failed sync says the day could not load, not that it is past retention', async () => {
+    api.syncJobDay.mockRejectedValue(new Error('boom'));
+    renderAt('/jobs/days/2026-12-07?step=ready');
+    expect(await screen.findByText(/Couldn't sync this day: boom/)).toBeTruthy();
+    expect(await screen.findByText("Couldn't load this day's jobs.")).toBeTruthy();
+    expect(screen.queryByText(/past retention/)).toBeNull();
   });
 
   it('stays on Review when toReview drops to 0 mid-session', async () => {
