@@ -16,4 +16,16 @@ describe('Sidebar', () => {
     expect(screen.getByText('Job scraper')).toBeTruthy();
     expect(screen.queryByText('Users')).toBeNull();
   });
+
+  it('admin sees Jobs above the old Apply items; staff does not', () => {
+    auth.role = 'admin';
+    const { unmount } = render(<MemoryRouter><Sidebar isCollapsed={false} /></MemoryRouter>);
+    const jobs = screen.getByRole('link', { name: 'Jobs' });
+    expect(jobs.getAttribute('href')).toBe('/jobs');
+    expect(jobs.compareDocumentPosition(screen.getByText('Auto apply')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    unmount();
+    auth.role = 'staff';
+    render(<MemoryRouter><Sidebar isCollapsed={false} /></MemoryRouter>);
+    expect(screen.queryByRole('link', { name: 'Jobs' })).toBeNull();
+  });
 });

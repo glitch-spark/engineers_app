@@ -20,6 +20,9 @@ vi.mock('../components/jobScraper/DayReview', async () => {
     },
   };
 });
+const auth = vi.hoisted(() => ({ role: 'staff' }));
+vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
+vi.mock('../components/jobScraper/ScraperControls', () => ({ default: () => <p>scraper controls</p> }));
 vi.mock('../components/jobs/StepTable', () => ({ default: ({ step }: { step: string }) => <p>table {step}</p> }));
 vi.mock('../components/jobs/SettingsDrawer', () => ({ default: ({ open }: { open: boolean }) => (open ? <p>drawer open</p> : null) }));
 
@@ -48,6 +51,23 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('JobsDay', () => {
+  it('admin gets Scraper settings that open the scraper controls in a side panel; staff does not', async () => {
+    auth.role = 'admin';
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: /Scraper/ }));
+    expect(await screen.findByText('scraper controls')).toBeTruthy();
+    cleanup();
+    auth.role = 'staff';
+    renderAt();
+    await screen.findByText('Working as 1 of 2 profiles');
+    expect(screen.queryByRole('button', { name: /Scraper/ })).toBeNull();
+  });
+
+  it('links to Resume history', async () => {
+    renderAt();
+    expect((await screen.findByRole('link', { name: 'Resume history' })).getAttribute('href')).toBe('/resume/generated');
+  });
+
   it('shows title, back link, settings bar with the model label, and step counts', async () => {
     renderAt();
     expect(await screen.findByRole('heading', { name: 'Jobs · Mon 7 Dec' })).toBeTruthy();

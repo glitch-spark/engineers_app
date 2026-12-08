@@ -14,6 +14,7 @@ import {
   Send,
   UserCog,
   Handshake,
+  Briefcase,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../auth/useAuth';
@@ -37,6 +38,7 @@ type Item = {
   label: string;
   icon: LucideIcon;
   isActive?: (pathname: string) => boolean;
+  adminOnly?: boolean;
 };
 
 type Section = { label?: string; items: Item[]; adminOnly?: boolean };
@@ -63,6 +65,8 @@ const SECTIONS: Section[] = [
     label: 'Apply',
     items: [
       { href: '/bidders', label: 'Bidders', icon: Handshake },
+      // Phase 1 preview: admins only, until the parity checklist is ticked and Jobs replaces the three below.
+      { href: '/jobs', label: 'Jobs', icon: Briefcase, adminOnly: true },
       { href: '/job-applies', label: 'Auto apply', icon: Send },
       { href: '/job-scraper', label: 'Job scraper', icon: Radar },
       { href: '/resume', label: 'Tailor resume', icon: FilePenLine, isActive: isTailorSection },
@@ -129,7 +133,8 @@ export default function Sidebar({
   onToggle?: () => void;
 }) {
   const { user } = useAuth();
-  const sections = SECTIONS.filter((s) => !s.adminOnly || user?.role === 'admin');
+  const admin = user?.role === 'admin';
+  const sections = SECTIONS.filter((s) => !s.adminOnly || admin).map((s) => ({ ...s, items: s.items.filter((i) => !i.adminOnly || admin) }));
 
   return (
     <aside

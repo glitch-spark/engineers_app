@@ -3,9 +3,12 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { getJobsSettings, getScrapeDay, listAccounts, listJobRows, listResumeModels, syncJobDay } from '../api/endpoints';
 import AddJobDialog from '../components/jobs/AddJobDialog';
+import { useAuth } from '../auth/useAuth';
 import LoadingSpinner from '../components/LoadingSpinner';
 import PageHeader from '../components/PageHeader';
 import DayReview from '../components/jobScraper/DayReview';
+import ScraperControls from '../components/jobScraper/ScraperControls';
+import SidePanel from '../components/SidePanel';
 import SettingsBar from '../components/jobs/SettingsBar';
 import SettingsDrawer from '../components/jobs/SettingsDrawer';
 import StepTable from '../components/jobs/StepTable';
@@ -21,6 +24,8 @@ export default function JobsDay() {
   const [params, setParams] = useSearchParams();
   const [drawer, setDrawer] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [scraper, setScraper] = useState(false);
+  const admin = useAuth().user?.role === 'admin';
 
   // Opening the day appends this user's rows; the SWR key also keeps a StrictMode double mount to one call.
   const { data: sync, error: syncError, mutate: resync } = useSWR(['jobs-sync', day], () => syncJobDay(day), NO_REVALIDATE);
@@ -52,7 +57,12 @@ export default function JobsDay() {
   return (
     <div className="space-y-4">
       <Link to="/jobs" className="link text-sm">← All days</Link>
-      <PageHeader title={`Jobs · ${dayLabel(day)}`} action={<button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>+ Add job</button>} />
+      <PageHeader title={`Jobs · ${dayLabel(day)}`} action={<>
+        <Link to="/resume/generated" className="btn btn-outline">Resume history</Link>
+        {admin && <button type="button" className="btn btn-outline" onClick={() => setScraper(true)}>Scraper ⚙</button>}
+        <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>+ Add job</button>
+      </>} />
+      {admin && <SidePanel open={scraper} title="Scraper" onClose={() => setScraper(false)}>{scraper && <ScraperControls sites={[]} />}</SidePanel>}
       {adding && <AddJobDialog open day={day} onClose={() => setAdding(false)} onAdded={() => void approved()} />}
       {settings && (
         <SettingsBar settings={settings} profileCount={accounts?.accounts.length ?? 0}

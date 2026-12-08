@@ -17,7 +17,10 @@ export default function Jobs() {
   const navigate = useNavigate();
   return (
     <div className="space-y-4">
-      <PageHeader title="Jobs" action={<button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>+ Add job</button>} />
+      <PageHeader title="Jobs" action={<>
+        <Link to="/resume/generated" className="btn btn-outline">Resume history</Link>
+        <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>+ Add job</button>
+      </>} />
       {adding && // `today` is resolved by the server in the scraper's timezone; the response names the day to open.
       <AddJobDialog open day="today" onClose={() => setAdding(false)} onAdded={(d) => navigate(`/jobs/days/${d}`)} />}
       {error && !data ? (
