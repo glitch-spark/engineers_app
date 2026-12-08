@@ -10,9 +10,16 @@ const api = vi.hoisted(() => ({
   getScrapeDay: vi.fn(), syncJobDay: vi.fn(), listJobRows: vi.fn(), getJobsSettings: vi.fn(), listAccounts: vi.fn(), listResumeModels: vi.fn(),
 }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
-vi.mock('../components/jobScraper/DayReview', () => ({
-  default: ({ day, onApproved }: { day: string; onApproved?: () => void }) => <button type="button" onClick={onApproved}>review body {day}</button>,
-}));
+// Like the real DayReview, an approve also refreshes the day's info (the To-review count).
+vi.mock('../components/jobScraper/DayReview', async () => {
+  const { useSWRConfig } = await import('swr');
+  return {
+    default: ({ day, onApproved }: { day: string; onApproved?: () => void }) => {
+      const { mutate } = useSWRConfig();
+      return <button type="button" onClick={() => { void mutate(['job-scraper-day', day]); onApproved?.(); }}>review body {day}</button>;
+    },
+  };
+});
 vi.mock('../components/jobs/SettingsDrawer', () => ({ default: ({ open }: { open: boolean }) => (open ? <p>drawer open</p> : null) }));
 
 const info = (toReview: number) => ({ day: '2026-12-07', toReview, approved: 1, skipped: 0, newJobs: 5, scrape: null, applied: { people: 0, jobs: 0 }, ai: { readings: 0, costUsd: 0 } });
@@ -60,6 +67,35 @@ describe('JobsDay', () => {
     api.listJobRows.mockResolvedValue(rows({ tailored: 2 }));
     renderAt();
     await waitFor(() => expect(selected()).toMatch(/^3 Resumes ready/));
+  });
+
+  it('stays on Review when toReview drops to 0 mid-session', async () => {
+    renderAt();
+    await waitFor(() => expect(selected()).toMatch(/^1 Review/));
+    api.getScrapeDay.mockResolvedValue(info(0));
+    fireEvent.click(screen.getByText('review body 2026-12-07'));
+    await waitFor(() => expect(api.syncJobDay).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^1 Review 0/ })).toBeTruthy());
+    expect(selected()).toMatch(/^1 Review/);
+  });
+
+  it('does not mount Review before the counts are in', async () => {
+    let release: (v: unknown) => void = () => {};
+    api.listJobRows.mockReturnValue(new Promise((r) => { release = r; }));
+    api.getScrapeDay.mockResolvedValue(info(0));
+    renderAt();
+    await screen.findByText('Working as 1 of 2 profiles');
+    expect(screen.queryByText('review body 2026-12-07')).toBeNull();
+    release(rows({ tailored: 1 }));
+    await waitFor(() => expect(selected()).toMatch(/^3 Resumes ready/));
+    expect(screen.queryByText('review body 2026-12-07')).toBeNull();
+  });
+
+  it('shows an error line when sync fails and still opens Review', async () => {
+    api.syncJobDay.mockRejectedValue(new Error('boom'));
+    renderAt();
+    expect(await screen.findByText(/Couldn't sync this day: boom/)).toBeTruthy();
+    expect(await screen.findByText('review body 2026-12-07')).toBeTruthy();
   });
 
   it('honours ?step= and writes it on tab click', async () => {
