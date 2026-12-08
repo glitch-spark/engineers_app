@@ -55,8 +55,10 @@ function Dropdown({ label, value, children }: { label: string; value?: string; c
  * `compact` (the Jobs page): one row of search, then Role / Location / Work mode / Posted / Size dropdown buttons showing
  * their values, a "More" dropdown (seniority, site, duplicates, the checkboxes), "Clear all" when any is on, then `trailing`.
  */
-export default function DayFilters({ values, patch, sites, compact = false, trailing }: {
+export default function DayFilters({ values, patch, sites, compact = false, trailing, show }: {
   values: DayUrlValues; patch: (p: Partial<DayUrlValues>) => void; sites: string[]; compact?: boolean; trailing?: ReactNode;
+  /** Compact only: the single-select "Show" dropdown (review status) after search. Not a filter for "Clear all". */
+  show?: { value: string; options: { value: string; label: string; count: number }[]; onChange: (v: string) => void };
 }) {
   const id = useId();
   const posted = Object.prototype.hasOwnProperty.call(POSTED_LABEL, values.posted) ? (values.posted as PostedPreset) : null;
@@ -82,7 +84,7 @@ export default function DayFilters({ values, patch, sites, compact = false, trai
   );
   const role = multi('role', 'Role', ROLE_LABEL, 'All SWE');
   const workMode = multi('workMode', 'Work mode', WORK_MODE_LABEL, 'Any');
-  const search = <SearchFilter label="Search" value={values.q} onChange={(q) => patch({ q })} placeholder="Title or company…" maxLength={100} />;
+  const search = <SearchFilter label="Search" hideLabel={compact} value={values.q} onChange={(q) => patch({ q })} placeholder="Title or company…" maxLength={100} />;
   const site = (
     <FilterField label="Site" htmlFor={`${id}-site`}>
       <Select id={`${id}-site`} className="w-full text-sm" value={values.site} onChange={(site) => patch({ site })} options={siteOptions} />
@@ -142,8 +144,18 @@ export default function DayFilters({ values, patch, sites, compact = false, trai
     );
     const on = MORE_KEYS.filter((k) => values[k].trim() !== DAY_URL_DEFAULTS[k]).length;
     return (
-      <div className="flex flex-wrap items-end gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {search}
+        {show && (
+          <Dropdown label="Show" value={show.options.find((o) => o.value === show.value)?.label}>
+            {show.options.map((o) => (
+              <label key={o.value} className={ROW}>
+                <input type="radio" name={`${id}-show`} checked={show.value === o.value} onChange={() => show.onChange(o.value)} />
+                {o.label} <span className="ml-auto text-muted">{o.count.toLocaleString('en-US')}</span>
+              </label>
+            ))}
+          </Dropdown>
+        )}
         {list('role', 'Role', ROLE_LABEL)}
         {list('location', 'Location', LOCATION_LABEL)}
         {list('workMode', 'Work mode', WORK_MODE_LABEL)}
@@ -173,8 +185,8 @@ export default function DayFilters({ values, patch, sites, compact = false, trai
             {toggles}
           </div>
         </Dropdown>
-        {dayCanClear(values) && <button type="button" className={`${LINK} self-center`} onClick={clear}>Clear all</button>}
-        <span className="ml-auto self-center">{trailing}</span>
+        {dayCanClear(values) && <button type="button" className={LINK} onClick={clear}>Clear all</button>}
+        <span className="ml-auto">{trailing}</span>
       </div>
     );
   }

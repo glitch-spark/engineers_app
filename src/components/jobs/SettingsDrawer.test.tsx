@@ -95,7 +95,8 @@ describe('SettingsDrawer', () => {
 });
 
 describe('SettingsBar', () => {
-  const bar = (accountIds: string[]) => render(<SettingsBar settings={{ ...SETTINGS, accountIds }} profileCount={8} onChange={vi.fn()} />);
+  const onChange = vi.fn();
+  const bar = (accountIds: string[]) => render(<SettingsBar settings={{ ...SETTINGS, accountIds }} profileCount={8} onChange={onChange} />);
   it('summarises the settings', () => {
     bar(['a1', 'a2']);
     expect(screen.getByText(/Working as 2 of 8 profiles/)).toBeTruthy();
@@ -104,5 +105,11 @@ describe('SettingsBar', () => {
   it('asks for a profile when none is selected', () => {
     bar([]);
     expect(screen.getByText('Choose at least one profile')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Pick profiles' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+  it('has no Pick profiles link once a profile is selected', () => {
+    bar(['a1']);
+    expect(screen.queryByRole('button', { name: 'Pick profiles' })).toBeNull();
   });
 });

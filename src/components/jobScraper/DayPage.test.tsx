@@ -79,6 +79,8 @@ describe('DayPage', () => {
 
   it('tabs show counts and set review', async () => {
     renderAt();
+    expect(await screen.findByRole('tablist', { name: 'Review status' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Show:/ })).toBeNull();
     fireEvent.click(await screen.findByRole('tab', { name: 'Approved 412' }));
     await waitFor(() => expect(lastParams().review).toBe('approved'));
     fireEvent.click(screen.getByRole('tab', { name: 'Skipped 866' }));

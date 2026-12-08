@@ -70,10 +70,6 @@ export default function JobsDay() {
         <ScraperControls sites={[]} />
       </>}</SidePanel>}
       {adding && <AddJobDialog open day={day} onClose={() => setAdding(false)} onAdded={() => void approved()} />}
-      {settings && (
-        <SettingsBar settings={settings} profileCount={accounts?.accounts.length ?? 0}
-          modelLabel={models?.models.find((m) => m.id === modelId)?.label ?? modelId} onChange={() => setDrawer(true)} />
-      )}
       {syncError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't sync this day: {messageOf(syncError, 'unknown error')}</p>}
       {(infoError || rowsError) && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load this day: {messageOf(infoError ?? rowsError, 'unknown error')}</p>}
       {step === null ? <LoadingSpinner className="p-6" text="Loading..." /> : (
@@ -86,10 +82,16 @@ export default function JobsDay() {
             <DayReview day={day} variant="jobs" onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)} />
           </div>
         ) : (
-          sync?.runId
+          <div className="space-y-4">
+            {settings && (
+              <SettingsBar settings={settings} profileCount={accounts?.accounts.length ?? 0}
+                modelLabel={models?.models.find((m) => m.id === modelId)?.label ?? modelId} onChange={() => setDrawer(true)} />
+            )}
+            {sync?.runId
             ? <StepTable key={step} day={day} runId={sync.runId} step={step} minMatch={rows?.minMatch ?? settings?.minMatch ?? 80}
                 modelCostUsd={models?.models.find((m) => m.id === modelId)?.estCostUsd ?? null} onChanged={() => void refreshRows()} />
-            : <p className="text-sm text-muted">{syncError ? "Couldn't load this day's jobs." : 'No jobs to show: this day is past retention.'}</p>
+            : <p className="text-sm text-muted">{syncError ? "Couldn't load this day's jobs." : 'No jobs to show: this day is past retention.'}</p>}
+          </div>
         )}
       </StepTabs>
       )}

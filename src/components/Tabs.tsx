@@ -14,9 +14,11 @@ type TabsProps = {
   className?: string;
   /** Accessible name for the tab list, e.g. "Profile sections". */
   ariaLabel?: string;
+  /** Space under the tab row. */
+  navGap?: string;
 };
 
-export default function Tabs({ tabs, value, onChange, children, className, ariaLabel }: TabsProps) {
+export default function Tabs({ tabs, value, onChange, children, className, ariaLabel, navGap = 'mb-6' }: TabsProps) {
   const visible = tabs.filter((t) => !t.hidden);
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const baseId = useId();
@@ -38,7 +40,7 @@ export default function Tabs({ tabs, value, onChange, children, className, ariaL
   return (
     <div className={className}>
       {/* overflow-y-hidden: the active tab's -1px underline would otherwise add a vertical scrollbar. */}
-      <div role="tablist" aria-label={ariaLabel} className="tab-nav mb-6 overflow-x-auto overflow-y-hidden">
+      <div role="tablist" aria-label={ariaLabel} className={`tab-nav ${navGap} overflow-x-auto overflow-y-hidden`}>
         {visible.map((t) => {
           const active = t.key === value;
           return (

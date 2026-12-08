@@ -63,7 +63,7 @@ describe('JobsDay', () => {
     cleanup();
     auth.role = 'staff';
     renderAt();
-    await screen.findByText('Working as 1 of 2 profiles');
+    await screen.findByRole('tab', { name: /^Needs tailoring/ });
     expect(screen.queryByRole('button', { name: /Scraper/ })).toBeNull();
   });
 
@@ -77,13 +77,24 @@ describe('JobsDay', () => {
     expect((await screen.findByRole('link', { name: 'Resume history' })).getAttribute('href')).toBe('/resume/generated');
   });
 
-  it('shows title, back link, settings bar with the model label, and step counts', async () => {
+  it('shows title, back link and step counts', async () => {
     renderAt();
     expect(await screen.findByRole('heading', { name: 'Jobs · Mon 7 Dec' })).toBeTruthy();
     expect(screen.getByRole('link', { name: '← All days' }).getAttribute('href')).toBe('/jobs');
-    expect(await screen.findByText('Working as 1 of 2 profiles')).toBeTruthy();
-    expect(screen.getByText('· Resume Claude Haiku 5.5')).toBeTruthy();
     expect(await screen.findByRole('tab', { name: /^Needs tailoring.*3/ })).toBeTruthy();
+  });
+
+  it('the settings bar (with the model label) is absent on Review and shown on the other steps', async () => {
+    renderAt('/jobs/days/2026-12-07?step=review');
+    await screen.findByText('review body 2026-12-07');
+    expect(screen.queryByText('Working as 1 of 2 profiles')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change…' })).toBeNull();
+    for (const step of ['ready', 'tailored', 'applied']) {
+      cleanup();
+      renderAt(`/jobs/days/2026-12-07?step=${step}`);
+      expect(await screen.findByText('Working as 1 of 2 profiles')).toBeTruthy();
+      expect(screen.getByText('· Resume Claude Haiku 5.5')).toBeTruthy();
+    }
   });
 
   it('defaults to Review when there is something to review, else the first step with work', async () => {
@@ -145,7 +156,7 @@ describe('JobsDay', () => {
     api.listJobRows.mockReturnValue(new Promise((r) => { release = r; }));
     api.getScrapeDay.mockResolvedValue(info(0));
     renderAt();
-    await screen.findByText('Working as 1 of 2 profiles');
+    await screen.findByRole('heading', { name: 'Jobs · Mon 7 Dec' });
     expect(screen.queryByText('review body 2026-12-07')).toBeNull();
     release(rows({ tailored: 1 }));
     await waitFor(() => expect(selected()).toMatch(/^Resumes ready/));
@@ -197,7 +208,7 @@ describe('JobsDay', () => {
   });
 
   it('Change… opens the settings drawer', async () => {
-    renderAt();
+    renderAt('/jobs/days/2026-12-07?step=ready');
     fireEvent.click(await screen.findByRole('button', { name: 'Change…' }));
     expect(screen.getByText('drawer open')).toBeTruthy();
   });

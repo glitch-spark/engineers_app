@@ -17,7 +17,6 @@ import JobPanel, { stepJob } from './JobPanel';
 import { JobsTable, type ExtraColumn } from './JobsTable';
 import ReviewTable, { BulkBar, ReviewRows, type ReviewRowProps } from './ReviewTable';
 import { APPROVE_SM, SKIP_SM } from './reviewFacts';
-import { countLabel } from '../jobs/StepTabs';
 
 const n = (x: number) => x.toLocaleString('en-US');
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -131,7 +130,8 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
     ['new', 'To review', info?.toReview], ['approved', 'Approved', info?.approved], ['skipped', 'Skipped', info?.skipped], ['all', 'All', info?.newJobs],
   ];
   const tab = TABS.some(([k]) => k === values.review) ? values.review : 'new';
-  const tabs = TABS.map(([key, label, count]) => ({ key, label: variant === 'jobs' ? countLabel(label, count ?? 0, key === tab) : `${label} ${n(count ?? 0)}` }));
+  const tabs = TABS.map(([key, label, count]) => ({ key, label: `${label} ${n(count ?? 0)}` }));
+  const show = { value: tab, onChange: (review: string) => patch({ review }), options: TABS.map(([value, label, count]) => ({ value, label, count: count ?? 0 })) };
   const panel = (variant: 'scraper' | 'jobs') => openId && (
     <JobPanel key={openId} id={openId} variant={variant} when={day === teamDay() ? 'today' : `on ${day}`} onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
       onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={changed} onReviewed={(id, status) => mark([id], status)} />
@@ -154,10 +154,9 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
 
   return (
     <div className="space-y-4">
-      <Tabs tabs={tabs} value={tab} onChange={(review) => patch({ review })} ariaLabel="Review status">
-        {variant === 'jobs' ? (
+      {variant === 'jobs' ? (
           <div className="space-y-4">
-            <DayFilters compact trailing={groupToggle} values={values} patch={patch} sites={summary?.sites.map((s) => s.site) ?? []} />
+            <DayFilters compact show={show} trailing={groupToggle} values={values} patch={patch} sites={summary?.sites.map((s) => s.site) ?? []} />
             {selected.size > 0 && (
               <BulkBar count={selected.size} onClear={() => setSel({ key: dataKey, ids: new Set() })}>
                 <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => review('approved', [...selected])}>Approve {selected.size}</button>
@@ -177,7 +176,8 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
               {pagination}
             </div>
           </div>
-        ) : (
+      ) : (
+      <Tabs tabs={tabs} value={tab} onChange={(review) => patch({ review })} ariaLabel="Review status">
         <div className="space-y-4">
           <DayFilters values={values} patch={patch} sites={summary?.sites.map((s) => s.site) ?? []} />
           {groupToggle}
@@ -200,8 +200,8 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
           </div>
           {pagination}
         </div>
-        )}
       </Tabs>
+      )}
       {exporting && settings && (
         <ExportModal dayScope={dayScope} sheet={settings.sheet} isAdmin={isAdmin} onSheetSaved={() => refreshSettings()}
           onClose={() => { onExportClose?.(); void refreshSettings(); }}

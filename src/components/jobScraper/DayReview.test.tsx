@@ -56,6 +56,11 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
+const menu = (name: string | RegExp) => {
+  fireEvent.click(screen.getByRole('button', { name }));
+  return screen.getByRole('group', { name: typeof name === 'string' ? name.split(':')[0] : undefined });
+};
+
 describe('DayReview (jobs variant) table', () => {
   it('has Job / Fit / Posted / Decision columns and none of the old ones', async () => {
     renderAt();
@@ -180,9 +185,9 @@ describe('DayReview (jobs variant) decided rows stay in place', () => {
     await waitFor(() => expect(screen.getAllByText('✓ Approved')).toHaveLength(2));
     await waitFor(() => expect(api.listDayJobs.mock.calls.filter(([, p]) => !p.companyKey).length).toBeGreaterThan(1));
     expect(screen.getAllByText('✓ Approved')).toHaveLength(2);
-    fireEvent.click(screen.getByRole('tab', { name: /^Approved/ }));
+    fireEvent.click(within(menu('Show: To review')).getByRole('radio', { name: /^Approved/ }));
     await waitFor(() => expect(lastParams().review).toBe('approved'));
-    fireEvent.click(screen.getByRole('tab', { name: /^To review/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('radio', { name: /^To review/ }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Senior Backend Engineer' })).toBeNull());
   });
 
@@ -200,16 +205,13 @@ describe('DayReview (jobs variant) decided rows stay in place', () => {
 });
 
 describe('DayReview (jobs variant) filters', () => {
-  const menu = (name: string | RegExp) => {
-    fireEvent.click(screen.getByRole('button', { name }));
-    return screen.getByRole('group', { name: typeof name === 'string' ? name.split(':')[0] : undefined });
-  };
 
   it('one row: search, then Role / Location / Work mode / Posted / Size / More buttons showing their values', async () => {
     renderAt('/jobs/days/2026-12-02?band=le1k&location=us,worldwide&posted=24h');
     await screen.findByRole('button', { name: 'Senior Backend Engineer' });
-    expect(screen.getByLabelText('Search')).toBeTruthy();
-    for (const name of ['Role: Any', 'Location: US +1', 'Work mode: Any', 'Posted: 24 h', 'Size: ≤1k', 'More']) {
+    expect(screen.getByLabelText('Search').closest('div')!.parentElement!.querySelector('label.sr-only')).toBeTruthy();
+    expect(screen.getByLabelText('Search').getAttribute('placeholder')).toBe('Title or company…');
+    for (const name of ['Show: To review', 'Role: Any', 'Location: US +1', 'Work mode: Any', 'Posted: 24 h', 'Size: ≤1k', 'More']) {
       expect(screen.getByRole('button', { name }).getAttribute('aria-expanded')).toBe('false');
     }
     expect(screen.getByRole('checkbox', { name: 'Group by company' })).toBeTruthy();
@@ -278,10 +280,25 @@ describe('DayReview (jobs variant) filters', () => {
     expect(screen.getByRole('button', { name: 'Location: Any' })).toBeTruthy();
   });
 
-  it('keeps the review sub-tabs', async () => {
+  it('has no sub-tab row; Show is the first button after search and lists the counts', async () => {
     renderAt();
-    fireEvent.click(await screen.findByRole('tab', { name: /^Approved 412/ }));
-    await waitFor(() => expect(lastParams().review).toBe('approved'));
+    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    expect(screen.queryByRole('tablist', { name: 'Review status' })).toBeNull();
+    const buttons = screen.getAllByRole('button').map((b) => b.textContent);
+    expect(buttons.findIndex((t) => t?.startsWith('Show:'))).toBeLessThan(buttons.findIndex((t) => t?.startsWith('Role:')));
+    const g = menu('Show: To review');
+    expect(within(g).getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual(['To review 60', 'Approved 412', 'Skipped 866', 'All 1,338']);
+    fireEvent.click(within(g).getByRole('radio', { name: 'Skipped 866' }));
+    await waitFor(() => expect(lastParams().review).toBe('skipped'));
+    expect(screen.getByRole('button', { name: 'Show: Skipped' })).toBeTruthy();
+  });
+
+  it('honours ?review= in the URL, and Show alone does not make Clear all appear', async () => {
+    renderAt('/jobs/days/2026-12-02?review=approved');
+    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    expect(screen.getByRole('button', { name: 'Show: Approved' })).toBeTruthy();
+    expect(lastParams().review).toBe('approved');
+    expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
   });
 });
 

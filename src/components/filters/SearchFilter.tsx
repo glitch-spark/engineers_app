@@ -16,6 +16,7 @@ export default function SearchFilter({
   width = 'w-64',
   description,
   maxLength,
+  hideLabel = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -26,6 +27,8 @@ export default function SearchFilter({
   /** Screen-reader-only hint, linked to the box with `aria-describedby` (e.g. how multiple words are matched). */
   description?: string;
   maxLength?: number;
+  /** Keep the label for screen readers only (a toolbar row where every control is a bare button). */
+  hideLabel?: boolean;
 }) {
   const id = useId();
   const [text, setText] = useState(value);
@@ -75,7 +78,7 @@ export default function SearchFilter({
 
   return (
     <div className={width}>
-      <label htmlFor={id} className="mb-1 block text-xs text-muted">
+      <label htmlFor={id} className={hideLabel ? 'sr-only' : 'mb-1 block text-xs text-muted'}>
         {label}
       </label>
       <div className="relative">
