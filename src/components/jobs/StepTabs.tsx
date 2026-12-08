@@ -22,19 +22,17 @@ export const countLabel = (label: string, count: number, active: boolean) => (
 );
 
 /** The Jobs pipeline's steps; a step with a known count shows it in a pill. The body is the current step's content. */
-export default function StepTabs({ value, counts, onChange, disabled = {}, children }: {
+export default function StepTabs({ value, counts, onChange, children }: {
   value: Step;
   counts: Partial<Record<Step, number>>;
   onChange: (step: Step) => void;
-  /** Steps shown but not selectable, with the reason as their tooltip. */
-  disabled?: Partial<Record<Step, string>>;
   children: ReactNode;
 }) {
   return (
     <Tabs ariaLabel="Steps" navGap="mb-0" value={value} onChange={(k) => onChange(k as Step)}
       tabs={STEPS.map((s) => {
         const n = counts[s];
-        return { key: s, label: n === undefined ? LABEL[s] : countLabel(LABEL[s], n, s === value), disabled: !!disabled[s], title: disabled[s] };
+        return { key: s, label: n === undefined ? LABEL[s] : countLabel(LABEL[s], n, s === value) };
       })}>
       {children}
     </Tabs>

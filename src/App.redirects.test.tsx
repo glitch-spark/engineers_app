@@ -57,10 +57,10 @@ describe('phase 2 redirects', () => {
     expect(await at('/jobs/days/nope')).toBe('/jobs?step=review&day=nope');
   });
 
-  it('/jobs/days/all -> Needs tailoring; an explicit ?step= is kept with the day', async () => {
-    expect(await at('/jobs/days/all')).toBe('/jobs?step=ready');
+  it('/jobs/days/all -> the days list; an explicit ?step= is kept with the day', async () => {
+    expect(await at('/jobs/days/all')).toBe('/jobs');
     cleanup();
-    expect(await at('/jobs/days/all?step=applied')).toBe('/jobs?step=applied');
+    expect(await at('/jobs/days/all?step=applied')).toBe('/jobs');
     cleanup();
     expect(await at('/jobs/days/2026-12-05?step=applied')).toBe('/jobs?step=applied&day=2026-12-05');
   });

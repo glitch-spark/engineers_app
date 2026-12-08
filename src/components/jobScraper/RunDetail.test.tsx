@@ -8,9 +8,11 @@ import RunDetail from './RunDetail';
 
 const api = vi.hoisted(() => ({ getScrapeRun: vi.fn(), cancelScrapeRun: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
+const auth = vi.hoisted(() => ({ role: 'admin' }));
+vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
 vi.mock('../../lib/notify', async (orig) => ({ ...(await orig<object>()), notify: { error: vi.fn(), success: vi.fn() } }));
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); auth.role = 'admin'; });
 
 const site = (s: string, over: Partial<SiteProgress> = {}): SiteProgress => ({
   site: s, status: 'done' as const, found: 5, new: 2, duplicate: 1, possibleDuplicate: 0, invalid: 0, le1k: 1,
@@ -64,6 +66,14 @@ describe('RunDetail', () => {
     await waitFor(() => expect(api.cancelScrapeRun).toHaveBeenCalledWith('r1'));
     cleanup();
     api.getScrapeRun.mockResolvedValue(run());
+    wrap(<RunDetail runId="r1" onClose={() => {}} onChanged={() => {}} />);
+    await screen.findByText('blocked by captcha');
+    expect(screen.queryByRole('button', { name: 'Cancel run' })).toBeNull();
+  });
+
+  it('staff never get Cancel run, even while active', async () => {
+    auth.role = 'staff';
+    api.getScrapeRun.mockResolvedValue(run({ status: 'running' }));
     wrap(<RunDetail runId="r1" onClose={() => {}} onChanged={() => {}} />);
     await screen.findByText('blocked by captcha');
     expect(screen.queryByRole('button', { name: 'Cancel run' })).toBeNull();

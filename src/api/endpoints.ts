@@ -4304,7 +4304,7 @@ export interface JobDay {
   mine: { ready: number; tailored: number; ready_to_apply?: number; applied: number };
 }
 
-/** `tailored` is the page's Prepare step; `ready_to_apply` lists one item per marked profile × job. */
+/** `tailored` is the page's To prepare step; `ready_to_apply` lists one item per marked profile × job. */
 export type JobsStep = 'ready' | 'tailored' | 'ready_to_apply' | 'applied' | 'hidden';
 
 export type ProfileState = 'not_eligible' | 'fixed' | 'low' | 'tailoring' | 'tailored' | 'failed' | 'needs_tailor' | 'no_fit';
@@ -4317,7 +4317,7 @@ export interface JobProfileItem {
   file: string | null;
   tailoredJobId: string | null;
   appliedAt: string | null;
-  /** Marked ready to apply (Prepare → Ready to apply); Bid Track's applied still wins. */
+  /** Marked ready to apply (To prepare → To apply); Bid Track's applied still wins. */
   readyAt?: string | null;
 }
 
@@ -4337,7 +4337,7 @@ export interface JobRowItem {
   origin: string;
   hidden: boolean;
   profiles: JobProfileItem[];
-  /** Ready to apply items: the marked profile, and whether its resume has a cover letter / how many answers. */
+  /** To apply items: the marked profile, and whether its resume has a cover letter / how many answers. */
   accountId?: string;
   coverLetter?: boolean;
   answers?: number;

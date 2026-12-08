@@ -52,7 +52,7 @@ describe('StepTable', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
-  it('Prepare: no "Cover letter & questions" row button; the row and a chip open the panel (a chip at that profile)', async () => {
+  it('To prepare: no "Cover letter & questions" row button; the row and a chip open the panel (a chip at that profile)', async () => {
     const ana = prof('Ana', 'needs_tailor');
     const raj = prof('Raj', 'tailored', { tailoredJobId: 'j2', file: 'Raj.pdf' });
     const lee = prof('Lee', 'tailored', { tailoredJobId: 'j3', file: 'Lee.pdf' });
@@ -325,7 +325,7 @@ describe('StepTable', () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
-  describe('Ready to apply', () => {
+  describe('To apply', () => {
     const item = (rowId: string, who: string, extra = {}) => ({ ...job(rowId, 'Acme', [prof(who, 'tailored', { tailoredJobId: `t-${who}`, file: `${who}.pdf`, readyAt: '2026-12-07', score: who === 'Ana' ? 91 : 70 })]), accountId: who, coverLetter: false, answers: 0, ...extra });
     beforeEach(() => {
       api.listJobRows.mockResolvedValue({ ...page([item('a', 'Ana', { coverLetter: true }), item('a', 'Raj', { answers: 2 })]), counts: { ready: 0, tailored: 0, ready_to_apply: 2, applied: 0, hidden: 0 } });

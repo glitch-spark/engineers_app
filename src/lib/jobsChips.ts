@@ -15,17 +15,17 @@ export const TONE_CLASS: Record<ChipTone, string> = {
   muted: 'bg-zinc-50 text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400',
 };
 
-/** A status in a few words (the panel's pill; the chips add the profile name). Applied > Ready to apply > state. */
+/** A status in a few words (the panel's pill; the chips add the profile name). Applied > To apply > state. */
 export function statusLabel(p: JobProfileItem, minMatch: number): string {
   if (p.appliedAt) return 'Applied';
-  if (p.readyAt) return 'Ready to apply';
+  if (p.readyAt) return 'To apply';
   switch (p.state) {
     case 'fixed': return 'Fixed resume';
     case 'low': return p.score == null ? 'Low match' : `Below ${minMatch}`;
     case 'tailored': return 'Tailored';
     case 'tailoring': return 'Tailoring…';
     case 'failed': return 'Tailoring failed';
-    case 'needs_tailor': return 'Needs tailoring';
+    case 'needs_tailor': return 'To tailor';
     case 'not_eligible': return 'Not eligible';
     case 'no_fit': return 'No fit';
   }
@@ -33,14 +33,14 @@ export function statusLabel(p: JobProfileItem, minMatch: number): string {
 
 export function chipText(p: JobProfileItem, minMatch: number, now = Date.now()): string {
   if (p.appliedAt) return `✓ ${p.name} applied ${relativeTime(p.appliedAt, now)}`;
-  if (p.readyAt) return `${p.name} · ready to apply`;
+  if (p.readyAt) return `${p.name} · to apply`;
   switch (p.state) {
     case 'fixed': return `${p.name} · Fixed ${p.score}`;
     case 'low': return p.score == null ? `${p.name} · low match` : `${p.name} · fixed ${p.score} < ${minMatch}`;
     case 'tailored': return `${p.name} ✓ tailored`;
     case 'tailoring': return `${p.name} · tailoring…`;
     case 'failed': return `${p.name} · tailoring failed`;
-    case 'needs_tailor': return `${p.name} · needs tailoring`;
+    case 'needs_tailor': return `${p.name} · to tailor`;
     case 'not_eligible': return `${p.name} · not eligible`;
     case 'no_fit': return `${p.name} · no fit`;
   }

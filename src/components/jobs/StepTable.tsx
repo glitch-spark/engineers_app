@@ -110,7 +110,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   // An action emptied the last page: go back one.
   useEffect(() => { if (all && data && !data.items.length && pageNo > 1) setPageNo((p) => p - 1); }, [all, data, pageNo]);
   const items = data?.items ?? [];
-  // Ready to apply lists one item per marked profile × job; selection and keys are per item there.
+  // To apply lists one item per marked profile × job; selection and keys are per item there.
   const perProfile = step === 'ready_to_apply' && !showHidden;
   const keyOf = (r: JobRowItem) => (perProfile ? itemKey(r) : r.rowId);
   const keys = items.map(keyOf);
@@ -249,7 +249,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const switchHidden = (on: boolean) => guard(() => { setShowHidden(on); clear(); setOpen(null); });
   const allOn = keys.length > 0 && pickedItems.length === keys.length;
   const live = view !== 'hidden';
-  // What a download takes: PDFs per item on Ready to apply, jobs elsewhere; label it so.
+  // What a download takes: PDFs per item on To apply, jobs elsewhere; label it so.
   const unit = (n: number) => (perProfile ? `PDF${s(n)}` : `job${s(n)}`);
   const total = perProfile ? items.length : ids.length;
 

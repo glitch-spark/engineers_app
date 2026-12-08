@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
+import { useAuth } from '../../auth/useAuth';
 import { notify } from '../../lib/notify';
 import { parseUtc } from '../../lib/jobScraperFilters';
 import ConfirmDialog from '../ConfirmDialog';
@@ -14,6 +15,7 @@ export default function RunDetail({ runId, onClose, onChanged }: { runId: string
   });
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const isAdmin = useAuth().user?.role === 'admin'; // starting and cancelling runs is the admins' (same as the panel)
 
   async function cancel() {
     setBusy(true);
@@ -40,7 +42,7 @@ export default function RunDetail({ runId, onClose, onChanged }: { runId: string
       onClose={onClose}
       footer={run && (
         <div className="flex items-center justify-end gap-2">
-          {active && <button type="button" className="btn" disabled={run.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>}
+          {active && isAdmin && <button type="button" className="btn" disabled={run.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>}
         </div>
       )}
     >

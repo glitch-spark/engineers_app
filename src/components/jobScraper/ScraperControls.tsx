@@ -44,7 +44,7 @@ export default function ScraperControls({ sites }: { sites: string[] }) {
     <div className="space-y-3">
       <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
         Team setting — changes apply to everyone, starting with the next scheduled scrape{next ? ` (${next})` : ''}.
-        {by && at && <p className="mt-0.5 text-xs text-muted">Last changed by {by.name}, {relativeTime(parseUtc(at).toISOString(), Date.now())}</p>}
+        {by && at && <p className="mt-0.5 text-xs text-muted" title={parseUtc(at).toLocaleString()}>Last changed by {by.name}, {relativeTime(parseUtc(at).toISOString(), Date.now())}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
         <OnlineStatus status={data} /> · <ScheduleCard status={data} sites={runnable} onSaved={() => void saved()} />

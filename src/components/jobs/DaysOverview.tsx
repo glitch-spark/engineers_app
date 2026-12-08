@@ -24,7 +24,7 @@ export default function DaysOverview({ onOpen }: { onOpen: (day: string) => void
         <td className="px-3 py-2">{n(d.mine.applied)}</td>
         <td className="px-3 py-2">{n(d.skipped)}</td>
         <td className="px-3 py-2 whitespace-nowrap">
-          <Link className={d.toReview > 0 ? 'btn btn-primary' : 'btn'} to={to}>Open</Link>
+          <span aria-hidden className={`btn-sm ${d.toReview > 0 ? 'btn' : 'btn-outline'} pointer-events-none`}>Open</span> {/* the row and the day link open it; one tab stop */}
         </td>
       </tr>
     );

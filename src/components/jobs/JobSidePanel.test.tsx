@@ -158,7 +158,7 @@ describe('JobSidePanel', () => {
   it('lists every selected profile from the single-row endpoint, whatever the tab', async () => {
     renderPanel(row([prof('Ana', 'tailored', { appliedAt: new Date().toISOString(), tailoredJobId: 'j1' }), prof('Raj', 'needs_tailor')]), 'tailored');
     expect(within(await screen.findByRole('region', { name: 'Ana profile' })).getByText('Applied')).toBeTruthy();
-    expect(screen.getByText(/Needs tailoring/)).toBeTruthy();
+    expect(screen.getByText(/To tailor/)).toBeTruthy();
     expect(screen.getByText(/via Bid Track/)).toBeTruthy();
   });
 
@@ -234,7 +234,7 @@ describe('JobSidePanel', () => {
     cleanup();
     renderPanel(row([{ ...tailoredAna, readyAt: new Date().toISOString() }]), 'ready_to_apply');
     const card = await screen.findByRole('region', { name: 'Ana profile' });
-    expect(within(card).getByText('Ready to apply')).toBeTruthy();
+    expect(within(card).getByText('To apply')).toBeTruthy();
     expect(within(card).queryByRole('button', { name: /Ready to apply:/ })).toBeNull();
     fireEvent.click(within(card).getByRole('button', { name: 'Undo ready' }));
     await waitFor(() => expect(api.setJobRowReady).toHaveBeenCalledWith('a', 'Ana', false));

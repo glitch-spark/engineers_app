@@ -14,21 +14,37 @@ const renderModal = (onSaved = vi.fn(), onClose = vi.fn()) =>
   render(<SheetSettingsModal sheet={sheet} serviceAccount="sa@x.iam" onClose={onClose} onSaved={onSaved} />);
 
 describe('SheetSettingsModal', () => {
-  it('has the two links, the header hint and no tab-name fields', () => {
+  it('has the two links with Open ↗ for filled ones, no descriptive texts and no tab-name fields', () => {
     renderModal();
     expect(screen.getByLabelText('Master sheet (backup)')).toBeTruthy();
-    expect(screen.getByLabelText('Manual sheet (jobs people add)')).toBeTruthy();
-    expect(screen.getAllByText(/sa@x.iam/)).toHaveLength(2);
-    expect(screen.getByText('Link | Company | Source | Added by | Status')).toBeTruthy();
+    expect(screen.getByLabelText('Manual sheet')).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: /^Open / })).toHaveLength(1); // only the filled link
+    expect(screen.queryByText(/Link \| Company/)).toBeNull();
+    expect(screen.queryByText(/jobs people add/)).toBeNull();
     expect(screen.queryByText(/Manual\(Raw\)|Manual\(Filtered\)|Scraped tab/)).toBeNull();
-    expect(screen.getAllByRole('link', { name: 'Open' })).toHaveLength(1); // only the filled link
+  });
+
+  it('the service account shows once, behind a collapsed Sharing help, with Copy', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    renderModal();
+    expect(screen.getAllByText(/sa@x.iam/)).toHaveLength(1);
+    expect((screen.getByText(/Sharing help/).closest('details') as HTMLDetailsElement).open).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('sa@x.iam'));
+  });
+
+  it('Cancel is the quiet button, Save the primary one', () => {
+    renderModal();
+    expect(screen.getByRole('button', { name: 'Save' }).className).toContain('btn-primary');
+    expect(screen.getByRole('button', { name: 'Cancel' }).className).toContain('btn-outline');
   });
 
   it('save sends only the changed link', async () => {
     api.saveSheetSettings.mockResolvedValue({});
     const onSaved = vi.fn();
     renderModal(onSaved);
-    fireEvent.change(screen.getByLabelText('Manual sheet (jobs people add)'), { target: { value: ' https://docs.google.com/spreadsheets/d/manual ' } });
+    fireEvent.change(screen.getByLabelText('Manual sheet'), { target: { value: ' https://docs.google.com/spreadsheets/d/manual ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(api.saveSheetSettings).toHaveBeenCalledWith({ manualSheetUrl: 'https://docs.google.com/spreadsheets/d/manual' });
@@ -46,25 +62,28 @@ describe('SheetSettingsModal', () => {
     api.saveSheetSettings.mockResolvedValue({});
     const onSaved = vi.fn();
     renderModal(onSaved);
-    fireEvent.change(screen.getByLabelText('Manual sheet (jobs people add)'), { target: { value: 'https://evil.example/x' } });
+    fireEvent.change(screen.getByLabelText('Manual sheet'), { target: { value: 'https://evil.example/x' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(screen.getByRole('alert').textContent).toMatch(/Google Sheets/);
     expect(api.saveSheetSettings).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Manual sheet (jobs people add)'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Manual sheet'), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText('Master sheet (backup)'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(api.saveSheetSettings).toHaveBeenCalledWith({ sheetUrl: '' });
   });
 
-  it('inputs are described by their share hint', () => {
+  it('a failed save shows the error inline with the account to share with', async () => {
+    api.saveSheetSettings.mockRejectedValue(new Error('Sheet not found'));
     renderModal();
-    const input = screen.getByLabelText('Master sheet (backup)');
-    expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toContain('sa@x.iam');
+    fireEvent.change(screen.getByLabelText('Manual sheet'), { target: { value: 'https://docs.google.com/spreadsheets/d/m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Sheet not found.*sa@x\.iam/);
   });
 
   it('tolerates a settings response without manualSheetUrl', () => {
     render(<SheetSettingsModal sheet={{ sheetUrl: sheet.sheetUrl } as never} serviceAccount={null} onClose={vi.fn()} onSaved={vi.fn()} />);
-    expect((screen.getByLabelText('Manual sheet (jobs people add)') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Manual sheet') as HTMLInputElement).value).toBe('');
+    expect(screen.queryByText(/Sharing help/)).toBeNull();
   });
 });

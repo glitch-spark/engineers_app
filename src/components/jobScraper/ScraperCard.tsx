@@ -1,8 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import { notify } from '../../lib/notify';
-import { parseUtc, teamDay } from '../../lib/jobScraperFilters';
+import { parseUtc } from '../../lib/jobScraperFilters';
 import { groupSites } from '../../lib/scraperSiteGroups';
 import ConfirmDialog from '../ConfirmDialog';
 import RunDetail from './RunDetail';
@@ -34,20 +33,15 @@ export default function ScraperCard({ status, sites, onChanged, counts, links, c
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [confirmAll, setConfirmAll] = useState(false);
-  const { data: days, mutate } = useSWR('job-scraper-days', () => api.listScrapeDays(30));
-  const tz = status.schedule.timezone;
-  const today = days?.find((d) => d.day === teamDay(tz));
-  const doneAt = today?.scrape?.allSitesDone?.finishedAt;
-  const done = doneAt ? today : null;
+  const [confirmRun, setConfirmRun] = useState(false);
   const active = !!status.activeRun;
   const reason = active ? 'A run is in progress' : '';
 
-  async function run(s: string[] | null) {
+  async function run(s: string[]) {
     setBusy(true);
     try {
       await api.startScrapeRun(s);
-      if (s) setPicked([]);
+      setPicked([]);
       notify.success(status.online ? 'Run queued' : 'Queued — will start when the scraper checks in');
     } catch (e) {
       notify.error(e); // 409 carries the API message
@@ -72,12 +66,10 @@ export default function ScraperCard({ status, sites, onChanged, counts, links, c
   }
 
   const disabled = busy || active;
-  const askAll = () => { void mutate(); setConfirmAll(true); };
 
   return (
     <section className="space-y-3" aria-label="Scraper">
       <div className="flex flex-wrap items-center gap-2">
-        {canRun && <button type="button" className="btn btn-primary" disabled={disabled} onClick={askAll}>Run all sites</button>}
         <input type="search" className="input ml-auto w-48 text-sm" placeholder="🔍 Filter sites…" aria-label="Filter sites"
           value={filter} onChange={(e) => setFilter(e.target.value)} />
         <div className="text-xs">{links}</div>
@@ -92,25 +84,23 @@ export default function ScraperCard({ status, sites, onChanged, counts, links, c
       <div className="border-t border-black/10 pt-3 dark:border-white/10">
         <SiteGroups groups={groupSites(sites, counts, status.siteRuns ?? {})} picked={picked} onPicked={setPicked} disabled={disabled} filter={filter} selectable={canRun} />
       </div>
-      {picked.length > 0 && (
+      {canRun && (
         <div className="sticky -bottom-4 -mx-4 -mb-4 flex flex-wrap items-center gap-2 border-t border-black/10 bg-white px-4 py-3 text-sm dark:border-white/10 dark:bg-zinc-950">
-          <button type="button" className="link ml-auto" onClick={() => setPicked([])}>Clear</button>
-          <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => run(picked)}>
-            <span aria-hidden="true">▶ </span>Run {picked.length} selected
+          {picked.length > 0 && <button type="button" className="link" onClick={() => setPicked([])}>Clear</button>}
+          <button type="button" className="btn btn-primary ml-auto" disabled={disabled || !picked.length} onClick={() => setConfirmRun(true)}>
+            <span aria-hidden="true">▶ </span>Run selected ({picked.length})
           </button>
         </div>
       )}
       {view && status.activeRun && <RunDetail runId={status.activeRun.id} onClose={() => setView(false)} onChanged={onChanged} />}
       <ConfirmDialog
-        open={confirmAll}
-        title={done ? 'Re-run all sites?' : 'Run all sites?'}
+        open={confirmRun}
+        title={`Run ${picked.length} ${picked.length === 1 ? 'site' : 'sites'}?`}
         tone="default"
-        body={<p>{done
-          ? `Today's scrape already finished at ${parseUtc(doneAt!).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: tz })} (${done.newJobs} new jobs). Re-run all sites? It takes about 3–4 hours and only adds jobs posted since.`
-          : 'Run all sites now? It takes about 3–4 hours.'}</p>}
-        confirmLabel={done ? 'Re-run all sites' : 'Run all sites'}
-        onConfirm={() => { setConfirmAll(false); void run(null); }}
-        onCancel={() => setConfirmAll(false)}
+        body={<p>Start a scrape of the {picked.length} ticked {picked.length === 1 ? 'site' : 'sites'} now?</p>}
+        confirmLabel="Run"
+        onConfirm={() => { setConfirmRun(false); void run(picked); }}
+        onCancel={() => setConfirmRun(false)}
       />
       <ConfirmDialog
         open={confirming}
