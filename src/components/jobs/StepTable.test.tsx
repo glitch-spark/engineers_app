@@ -9,10 +9,11 @@ window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEve
 import StepTable from './StepTable';
 import { notify } from '../../lib/notify';
 
-const api = vi.hoisted(() => ({ listAllJobRows: vi.fn(), listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn(), getJobApplyRow: vi.fn(), getJobRow: vi.fn(), cancelJobApplyTailoring: vi.fn(), retryJobApplyRun: vi.fn() }));
+const api = vi.hoisted(() => ({ listAllJobRows: vi.fn(), listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn(), getJobApplyRow: vi.fn(), getJobRow: vi.fn(), cancelJobApplyTailoring: vi.fn(), retryJobApplyRun: vi.fn(), getResumeJob: vi.fn(), regenerateCoverLetter: vi.fn(), listResumeModels: vi.fn() }));
 const dl = vi.hoisted(() => ({ saveResumesAcross: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 vi.mock('../jobApplies/download', () => dl);
+vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 vi.mock('../jobApplies/ExportSheetDialog', () => ({ default: ({ open, runId, scope }: { open: boolean; runId: string[]; scope?: unknown }) => (open ? <p>export dialog {runId.join('+')} {JSON.stringify(scope)}</p> : null) }));
 
 const prof = (name: string, state: string, extra = {}) => ({ accountId: name, name, state, score: 70, file: null, tailoredJobId: null, appliedAt: null, ...extra });
@@ -42,13 +43,57 @@ describe('StepTable', () => {
     api.getJobRow.mockResolvedValue(job('a', 'Acme', [prof('Ana', 'needs_tailor')]));
     renderTable();
     fireEvent.click(await screen.findByRole('button', { name: 'Engineer at Acme' }));
-    expect(await screen.findByText('JD')).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Ana profile' })).toBeTruthy();
     api.listJobRows.mockResolvedValue(page([job('b', 'Beta', [prof('Raj', 'fixed', { score: 90 })])])); // 'a' leaves the tab
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tailor' }));
     await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a'] }));
     // the row leaves this tab after tailoring, yet the panel stays on it
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Engineer at Acme' })).toBeNull());
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('Resumes ready and Applied: the row button and a chip open the panel at that profile; Needs tailoring has no row button', async () => {
+    const ana = prof('Ana', 'needs_tailor');
+    const raj = prof('Raj', 'tailored', { tailoredJobId: 'j2', file: 'Raj.pdf' });
+    const lee = prof('Lee', 'tailored', { tailoredJobId: 'j3', file: 'Lee.pdf' });
+    api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
+    api.getJobRow.mockResolvedValue(job('a', 'Acme', [ana, raj, lee]));
+    api.listResumeModels.mockResolvedValue({ task: 'cover_letter', defaultId: 'm1', providers: [{ id: 'anthropic', label: 'Anthropic' }], models: [{ id: 'm1', label: 'Claude Opus 5.5', provider: 'anthropic', tier: 'premium', bestFor: '', estCostUsd: null, isDefault: true, recommended: true, tag: '' }] });
+    api.getResumeJob.mockResolvedValue({ _id: 'x', status: 'completed', screeningPairs: [], coverLetterText: '' });
+    api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [ana, raj, lee])]));
+    renderTable('tailored');
+    fireEvent.click(await screen.findByRole('button', { name: 'Cover letter & questions' }));
+    // the first profile with a ready resume (Ana has none)
+    expect((await screen.findByRole('region', { name: 'Raj profile' })).getAttribute('data-focused')).toBe('true');
+    cleanup();
+    renderTable('tailored');
+    fireEvent.click(await screen.findByRole('button', { name: /Lee ✓ tailored/ }));
+    expect((await screen.findByRole('region', { name: 'Lee profile' })).getAttribute('data-focused')).toBe('true');
+    expect(screen.getByRole('region', { name: 'Raj profile' }).getAttribute('data-focused')).toBeNull();
+    expect(api.regenerateCoverLetter).not.toHaveBeenCalled();
+    cleanup();
+    renderTable('ready');
+    await screen.findAllByRole('button', { name: 'Engineer at Acme' });
+    expect(screen.queryByRole('button', { name: 'Cover letter & questions' })).toBeNull();
+  });
+
+  it('the whole row opens the panel (click or Enter); checkbox, buttons and links keep their own action', async () => {
+    api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
+    api.getJobRow.mockResolvedValue(job('a', 'Acme', [prof('Ana', 'needs_tailor')]));
+    renderTable();
+    const row = (await screen.findByText('Acme · Remote')).closest('tr')!;
+    fireEvent.click(within(row).getByRole('checkbox', { name: 'Select Acme' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Tailor' }));
+    await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(within(row).getByText('Acme · Remote'));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    cleanup();
+    renderTable();
+    const row2 = (await screen.findByText('Beta · Remote')).closest('tr')!;
+    api.getJobRow.mockResolvedValue(job('b', 'Beta', [prof('Raj', 'fixed', { score: 90 })]));
+    fireEvent.keyDown(row2, { key: 'Enter' });
+    expect(await screen.findByRole('dialog')).toBeTruthy();
   });
 
   it('shows chips per tab: applied shows only applied profiles', async () => {
@@ -145,7 +190,7 @@ describe('StepTable', () => {
     fireEvent.click(await screen.findByLabelText('Select Acme'));
     fireEvent.click(screen.getByRole('button', { name: 'Unhide 1' }));
     await waitFor(() => expect(api.setJobRowHidden).toHaveBeenCalledWith('a', false));
-    expect(api.listJobRows).toHaveBeenCalledWith('2026-12-07', 'hidden', 'r1', { q: '', profile: '' });
+    expect(api.listJobRows).toHaveBeenCalledWith('2026-12-07', 'hidden', 'r1', { profile: '' });
   });
 
   it('polls every 5 s while a profile is tailoring and stops when none is', async () => {
@@ -271,7 +316,7 @@ describe('StepTable', () => {
       render(
         <MemoryRouter>
           <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-            <StepTable day="all" step={step} minMatch={80} modelCostUsd={0.05} onChanged={vi.fn()} q="acme" profile="Ana" dayLink={dayLink} onCounts={onCounts} />
+            <StepTable day="all" step={step} minMatch={80} modelCostUsd={0.05} onChanged={vi.fn()} profile="Ana" dayLink={dayLink} onCounts={onCounts} />
           </SWRConfig>
         </MemoryRouter>,
       );
@@ -289,7 +334,7 @@ describe('StepTable', () => {
       const link = await screen.findByRole('link', { name: 'Sat 5 Dec' });
       expect(link.getAttribute('href')).toBe('/jobs/days/2026-12-05');
       expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('Day');
-      expect(api.listAllJobRows).toHaveBeenCalledWith('ready', { q: 'acme', profile: 'Ana', page: 1, limit: 50 });
+      expect(api.listAllJobRows).toHaveBeenCalledWith('ready', { profile: 'Ana', page: 1, limit: 50 });
       expect(api.listJobRows).not.toHaveBeenCalled();
       expect(dayLink).toHaveBeenCalledWith('2026-12-05');
     });
@@ -392,7 +437,7 @@ describe('StepTable', () => {
       fireEvent.click(screen.getByLabelText('Select Zeta'));
       fireEvent.click(screen.getByRole('button', { name: 'Hide for me' }));
       expect(await screen.findByText('Acme · Remote')).toBeTruthy();
-      await waitFor(() => expect(api.listAllJobRows).toHaveBeenLastCalledWith('ready', { q: 'acme', profile: 'Ana', page: 1, limit: 50 }));
+      await waitFor(() => expect(api.listAllJobRows).toHaveBeenLastCalledWith('ready', { profile: 'Ana', page: 1, limit: 50 }));
     });
 
     it('pages', async () => {
@@ -400,7 +445,7 @@ describe('StepTable', () => {
       renderAll();
       await screen.findByText('Acme · Remote');
       fireEvent.click(screen.getAllByRole('button', { name: /Next/ })[0]);
-      await waitFor(() => expect(api.listAllJobRows).toHaveBeenLastCalledWith('ready', { q: 'acme', profile: 'Ana', page: 2, limit: 50 }));
+      await waitFor(() => expect(api.listAllJobRows).toHaveBeenLastCalledWith('ready', { profile: 'Ana', page: 2, limit: 50 }));
     });
   });
 });

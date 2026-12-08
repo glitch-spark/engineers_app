@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import useSWR from 'swr';
 import {
@@ -16,7 +16,7 @@ import { dayLabel, scoringPoll } from '../../lib/jobsDay';
 import { BulkBar } from '../jobScraper/ReviewTable';
 import { APPROVE_SM, SKIP_SM, checksWarning, postedAge } from '../jobScraper/reviewFacts';
 import ProfileChips from './ProfileChips';
-import JobSidePanel from './JobSidePanel';
+import JobSidePanel, { hasResume } from './JobSidePanel';
 
 const EMPTY: Record<'ready' | 'tailored' | 'applied' | 'hidden', string> = {
   ready: 'Nothing needs tailoring right now.',
@@ -50,15 +50,16 @@ const POLL_CAP = 10 * 60_000; // All days: stop polling a run that looks stuck
  * its own day's run). Jobs with per-profile chips, row and bulk actions. Tailoring is the only AI action here and
  * never asks for cover letters.
  */
-export default function StepTable({ day, runId, step, minMatch, modelCostUsd, onChanged, onCounts, q = '', profile = '', dayLink }: {
+export default function StepTable({ day, runId, step, minMatch, modelCostUsd, onChanged, onCounts, profile = '', leading, dayLink }: {
   /** A day, or "all". */
   day: string;
   /** The day's run (a day); in All days each job carries its own. */
   runId?: string;
   step: 'ready' | 'tailored' | 'applied';
-  /** Search (job title or company) and profile filters. */
-  q?: string;
+  /** Profile filter (an account id). */
   profile?: string;
+  /** The profile filter's control, shown at the left of the toolbar. */
+  leading?: ReactNode;
   /** All days: the click handler of a job's Day link (the page's discard guard). */
   dayLink?: (day: string) => (e: MouseEvent) => void;
   minMatch: number;
@@ -75,14 +76,14 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const [confirm, setConfirm] = useState<{ rowIds: string[]; queued: number; cap: number } | null>(null);
   const [exporting, setExporting] = useState<{ scope: JobApplyExportScope; runIds: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<{ rowId: string; runId?: string } | null>(null);
+  const [open, setOpen] = useState<{ rowId: string; runId?: string; accountId?: string } | null>(null);
   const openId = open?.rowId ?? null;
   const [pageNo, setPageNo] = useState(1);
   const all = day === 'all';
   const [stuck, setStuck] = useState(false); // All days: a page run kept scoring past POLL_CAP
 
-  const { data, error, mutate } = useSWR<JobRowsResult>(['jobs-table', day, view, runId, q, profile, all ? pageNo : 0],
-    () => (all ? listAllJobRows(view, { q, profile, page: pageNo, limit: PAGE }) : listJobRows(day, view, runId, { q, profile })), {
+  const { data, error, mutate } = useSWR<JobRowsResult>(['jobs-table', day, view, runId, profile, all ? pageNo : 0],
+    () => (all ? listAllJobRows(view, { profile, page: pageNo, limit: PAGE }) : listJobRows(day, view, runId, { profile })), {
     revalidateOnFocus: false,
     refreshInterval: (d) => (d?.items.some(isTailoring) ? 5000 : stuck ? 0 : scoringPoll(d?.runStatus)),
   });
@@ -160,7 +161,9 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const profilesFor = (r: JobRowItem) => (step === 'applied' ? r.profiles.filter((p) => p.appliedAt) : r.profiles.filter((p) => !p.appliedAt));
   // Per job, only the profiles this tab shows: applied ones on Applied, the rest on Resumes ready.
   const rowProfiles = (rowIds: string[]) => Object.fromEntries(items.filter((r) => rowIds.includes(r.rowId)).map((r) => [r.rowId, profilesFor(r).map((p) => p.accountId)]));
-  const download = (rowIds: string[]) => void saveResumesAcross(byRun(rowIds).map(([id, ids]) => ({ runId: id, body: { rowProfiles: rowProfiles(ids) } })));
+  // `accountId`: just that profile's resume (the panel's per-profile PDF button).
+  const download = (rowIds: string[], accountId?: string) => void saveResumesAcross(byRun(rowIds).map(([id, ids]) => ({
+    runId: id, body: { rowProfiles: accountId ? Object.fromEntries(ids.map((i) => [i, [accountId]])) : rowProfiles(ids) } })));
   // Each run exports only its own jobs of the scope.
   const openExport = () => setExporting({ scope: { rowProfiles: rowProfiles(picked), appliedOnly: step === 'applied' }, runIds: byRun(picked).map(([id]) => id) });
   const clear = () => setSelected(new Set());
@@ -171,9 +174,14 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-end gap-3 text-sm">
-        {live ? (
+        <div className="mr-auto flex flex-wrap items-center gap-3">
+          {leading}
+          {live
+            ? step !== 'applied' && hiddenCount > 0 && <button type="button" className="link text-[13px]" onClick={() => switchHidden(true)}>Hidden ({hiddenCount})</button>
+            : <button type="button" className="link text-[13px]" onClick={() => switchHidden(false)}>← Back to list</button>}
+        </div>
+        {live && (
           <>
-            {step !== 'applied' && hiddenCount > 0 && <button type="button" className="link mr-auto text-[13px]" onClick={() => switchHidden(true)}>Hidden ({hiddenCount})</button>}
             {step === 'ready' && <ActionMenu label="More actions" className={SKIP_SM} items={[
               { label: `Cancel tailoring${onPage && ' for days on this page'}`, onSelect: () => void run(async () => {
                 const r = await settle(runs.map((id) => cancelJobApplyTailoring(id)));
@@ -192,7 +200,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
               ? <button type="button" className={APPROVE_SM} disabled={busy || !ids.length} onClick={() => void askTailorAll()}>{onPage ? `Tailor ${ids.length}${onPage}` : `Tailor all ${ids.length}`}</button>
               : <button type="button" className={APPROVE_SM} disabled={!ids.length} onClick={() => download(ids)}>{onPage ? `Download ${ids.length}${onPage}` : `Download all ${ids.length}`}</button>}
           </>
-        ) : <button type="button" className="link mr-auto text-[13px]" onClick={() => switchHidden(false)}>← Back to list</button>}
+        )}
       </div>
       {picked.length > 0 && (
         <BulkBar count={picked.length} onClear={clear}>
@@ -205,7 +213,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
       )}
       <div className="panel overflow-x-auto">
         {error && <p role="alert" className="p-6 text-sm text-red-700 dark:text-red-400">Couldn't load jobs: {messageOf(error, 'try again')}</p>}
-        {!error && data && !items.length && <p className="p-6 text-sm text-muted">{q || profile ? 'No jobs match these filters.' : EMPTY[view]}</p>}
+        {!error && data && !items.length && <p className="p-6 text-sm text-muted">{profile ? 'No jobs match these filters.' : EMPTY[view]}</p>}
         {items.length > 0 && (
           <table className="w-full min-w-[760px] text-sm">
             <thead>
@@ -225,7 +233,9 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
               {items.map((r) => {
                 const warning = checksWarning(r.checks);
                 return (
-                  <tr key={r.rowId} className={`align-top ${r.rowId === openId ? 'bg-sky-50 dark:bg-sky-950/40' : ''}`}>
+                  <tr key={r.rowId} tabIndex={0} className={`cursor-pointer align-top hover:bg-zinc-50 dark:hover:bg-zinc-800/40 ${r.rowId === openId ? 'bg-sky-50 dark:bg-sky-950/40' : ''}`}
+                    onClick={(e) => { if (!(e.target as HTMLElement).closest('button, a, input, label, select')) setOpen({ rowId: r.rowId, runId: r.runId }); }}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) setOpen({ rowId: r.rowId, runId: r.runId }); }}>
                     <td className="w-8 py-3 pl-4 pr-2"><input type="checkbox" className="mt-0.5 h-4 w-4" aria-label={`Select ${r.company}`} checked={selected.has(r.rowId)} onChange={() => toggle(r.rowId)} /></td>
                     <td className="px-2 py-3">
                       <button type="button" className="text-left font-semibold text-strong hover:underline" aria-label={`${r.title || '(no title)'} at ${r.company}`} onClick={() => setOpen({ rowId: r.rowId, runId: r.runId })}>{r.title || '(no title)'}</button>
@@ -236,14 +246,17 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
                       <span className={r.topScore != null && r.topScore >= minMatch ? 'font-semibold text-emerald-700 dark:text-emerald-400' : 'text-body'}>{r.topScore ?? '—'}</span>
                     </td>
                     <td className="px-2 py-3 text-[13px] text-muted">{postedAge(r.postedDate) || '—'}</td>
-                    <td className="px-2 py-3"><ProfileChips profiles={live ? profilesFor(r) : r.profiles} minMatch={minMatch} /></td>
+                    <td className="px-2 py-3"><ProfileChips profiles={live ? profilesFor(r) : r.profiles} minMatch={minMatch} onPick={(accountId) => setOpen({ rowId: r.rowId, runId: r.runId, accountId })} /></td>
                     {all && <td className="whitespace-nowrap px-2 py-3 text-[13px]">{r.day && <Link className="link" to={`/jobs/days/${r.day}`} onClick={dayLink?.(r.day)}>{dayLabel(r.day)}</Link>}</td>}
                     <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right">
                       {live && <span className="inline-flex gap-1.5">
                         {step === 'tailored' && <a className={SKIP_SM} href={safeHref(r.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>}
                         {step === 'ready'
                           ? <button type="button" className={APPROVE_SM} disabled={busy || isTailoring(r)} onClick={() => void tailor([r.rowId])}>{isTailoring(r) ? 'Tailoring…' : 'Tailor'}</button>
-                          : <button type="button" className={APPROVE_SM} onClick={() => download([r.rowId])}>PDFs ↓</button>}
+                          : <>
+                            <button type="button" className={SKIP_SM} onClick={() => setOpen({ rowId: r.rowId, runId: r.runId, accountId: profilesFor(r).find(hasResume)?.accountId })}>Cover letter &amp; questions</button>
+                            <button type="button" className={APPROVE_SM} onClick={() => download([r.rowId])}>PDFs ↓</button>
+                          </>}
                       </span>}
                     </td>
                   </tr>
@@ -260,7 +273,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
         onCancel={() => setConfirm(null)}
         onConfirm={() => { const c = confirm; setConfirm(null); if (c) void tailor(c.rowIds); }} />
       {openId && (
-        <JobSidePanel rowId={openId} step={view} minMatch={minMatch} onClose={() => setOpen(null)}
+        <JobSidePanel rowId={openId} focusAccountId={open?.accountId} step={view} minMatch={minMatch} onClose={() => setOpen(null)}
           onTailor={(rowIds) => void tailor(rowIds)} onDownload={download} onHide={(rowIds, h) => void hide(rowIds, h)}
           onChanged={() => { void mutate(); onChanged(); }} />
       )}

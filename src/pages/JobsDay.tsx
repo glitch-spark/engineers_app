@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { type JobRowsResult, type JobsStep, getJobsSettings, getScrapeDay, listAccounts, listJobDays, listJobRows, listJobAppliesResumeModels, syncJobDay } from '../api/endpoints';
@@ -9,6 +9,7 @@ import { useAuth } from '../auth/useAuth';
 import LoadingSpinner from '../components/LoadingSpinner';
 import PageHeader from '../components/PageHeader';
 import DayReview from '../components/jobScraper/DayReview';
+import { Dropdown, ROW } from '../components/jobScraper/DayFilters';
 import { useDiscardGuard } from '../components/jobScraper/useDiscardGuard';
 import ScraperControls from '../components/jobScraper/ScraperControls';
 import SidePanel from '../components/SidePanel';
@@ -36,23 +37,17 @@ export default function JobsDay() {
   const [older, setOlder] = useState(false);
   const [scraper, setScraper] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [search, setSearch] = useState('');
-  const [q, setQ] = useState('');
   const [profile, setProfile] = useState('');
   const admin = useAuth().user?.role === 'admin';
+  const profileId = useId();
   const discard = useDiscardGuard(); // Review's open job may have unsaved edits
-
-  useEffect(() => {
-    const t = window.setTimeout(() => setQ(search.trim()), 300);
-    return () => window.clearTimeout(t);
-  }, [search]);
 
   // Opening the day appends this user's rows; the SWR key also keeps a StrictMode double mount to one call.
   const { data: sync, error: syncError, mutate: resync } = useSWR(all ? null : ['jobs-sync', day], () => syncJobDay(day), NO_REVALIDATE);
-  const filter = { q, profile };
+  const filter = { profile };
   // A day's counts; All days takes them from its table's own response (allCounts).
   const { data: rows, error: rowsError, mutate: refreshRows } = useSWR<JobRowsResult>(
-    !all && sync ? ['jobs-rows', day, q, profile] : null, () => listJobRows(day, 'ready', sync?.runId ?? undefined, filter),
+    !all && sync ? ['jobs-rows', day, profile] : null, () => listJobRows(day, 'ready', sync?.runId ?? undefined, filter),
     { ...NO_REVALIDATE, refreshInterval: (d) => scoringPoll(d?.runStatus) });
   const [allCounts, setAllCounts] = useState<Record<JobsStep, number> | null>(null);
   const { data: info, error: infoError } = useSWR(all ? null : ['job-scraper-day', day] as const, () => getScrapeDay(day));
@@ -93,6 +88,16 @@ export default function JobsDay() {
   if (!all && day && !dayOptions.includes(day)) dayOptions.unshift(day); // a day older than the list
   const profileName = (id: string) => String(accounts?.accounts.find((a) => a._id === id)?.name ?? id);
 
+  const profileFilter = (
+    <Dropdown single label="Profile" value={profile ? profileName(profile) : 'All'}>
+      {[{ id: '', name: 'All profiles' }, ...(settings?.accountIds ?? []).map((id) => ({ id, name: profileName(id) }))].map((o) => (
+        <label key={o.id} className={ROW}>
+          <input type="radio" name={`${profileId}-profile`} value={o.id} checked={profile === o.id} onChange={() => setProfile(o.id)} />{o.name}
+        </label>
+      ))}
+    </Dropdown>
+  );
+
   return (
     <div className="space-y-4">
       <Link to="/jobs" className="link text-sm">← Days list</Link>
@@ -124,21 +129,13 @@ export default function JobsDay() {
             actions={<ActionMenu label="More actions" className="btn text-sm" items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} />} />
         ) : (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <input type="search" className="input w-56 py-1.5 text-sm" placeholder="Search job or company" aria-label="Search job or company"
-                value={search} onChange={(e) => setSearch(e.target.value)} />
-              <select className="input w-auto py-1.5 text-sm" aria-label="Profile" value={profile} onChange={(e) => setProfile(e.target.value)}>
-                <option value="">All profiles</option>
-                {(settings?.accountIds ?? []).map((id) => <option key={id} value={id}>{profileName(id)}</option>)}
-              </select>
-              {settings && (
-                <SettingsBar settings={settings} profileCount={accounts?.accounts.length ?? 0}
-                  modelLabel={models?.models.find((m) => m.id === modelId)?.label ?? modelId} onChange={() => setDrawer(true)} />
-              )}
-            </div>
+            {step === 'ready' && settings && (
+              <SettingsBar settings={settings} profileCount={accounts?.accounts.length ?? 0}
+                modelLabel={models?.models.find((m) => m.id === modelId)?.label ?? modelId} onChange={() => setDrawer(true)} />
+            )}
             {all || runId
-            ? <StepTable key={`${day}|${step}|${q}|${profile}`} day={day} runId={runId ?? undefined} step={step} minMatch={rows?.minMatch ?? settings?.minMatch ?? 80}
-                q={q} profile={profile} dayLink={(d) => discard.link(() => navigate(`/jobs/days/${d}`))}
+            ? <StepTable key={`${day}|${step}|${profile}`} day={day} runId={runId ?? undefined} step={step} minMatch={rows?.minMatch ?? settings?.minMatch ?? 80}
+                profile={profile} leading={profileFilter} dayLink={(d) => discard.link(() => navigate(`/jobs/days/${d}`))}
                 modelCostUsd={models?.models.find((m) => m.id === modelId)?.estCostUsd ?? null} onChanged={() => void refreshRows()} onCounts={all ? setAllCounts : undefined} />
             : <p className="text-sm text-muted">{syncError ? "Couldn't load this day's jobs." : 'No jobs to show: this day is past retention.'}</p>}
           </div>

@@ -12,11 +12,16 @@ const TONE: Record<ChipTone, string> = {
 };
 
 /** Up to 3 profile chips plus "+N more". */
-export default function ProfileChips({ profiles, minMatch }: { profiles: JobProfileItem[]; minMatch: number }) {
+export default function ProfileChips({ profiles, minMatch, onPick }: { profiles: JobProfileItem[]; minMatch: number; onPick?: (accountId: string) => void }) {
   const { shown, more } = capChips(profiles);
   return (
     <span className="flex flex-wrap gap-1">
-      {shown.map((p) => <span key={p.accountId} className={`rounded-md px-1.5 py-0.5 text-xs ${TONE[chipTone(p)]}`}>{chipText(p, minMatch)}</span>)}
+      {shown.map((p) => {
+        const cls = `rounded-md px-1.5 py-0.5 text-xs ${TONE[chipTone(p)]}`;
+        return onPick
+          ? <button key={p.accountId} type="button" className={`${cls} hover:underline`} title="Open this job at this profile" onClick={() => onPick(p.accountId)}>{chipText(p, minMatch)}</button>
+          : <span key={p.accountId} className={cls}>{chipText(p, minMatch)}</span>;
+      })}
       {more > 0 && <span className="px-1.5 py-0.5 text-xs text-muted">+{more} more</span>}
     </span>
   );

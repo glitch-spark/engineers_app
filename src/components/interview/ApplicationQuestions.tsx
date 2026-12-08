@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import type { ResumeJob, ScreeningPair } from '../../api/endpoints';
 import ModelSelect from '../ModelSelect';
+import type { ModelChoice } from '../../lib/useModelChoice';
 import { useModelChoice } from '../../lib/useModelChoice';
 import { notify } from '../../lib/notify';
 import { numberQuestions, parseQuestions } from '../../lib/splitQuestions';
@@ -45,6 +46,18 @@ export function LlmProviderBadge({
         </span>
       )}
     </div>
+  );
+}
+
+/** "Claude Opus 5.5 · change": the picked model as small text; "change" reveals the provider and model selects. */
+function ModelPick({ label, what, choice, disabled }: { label: string; what: string; choice: ModelChoice; disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  if (open) return <ModelSelect label={label} choice={choice} disabled={disabled} />;
+  const name = choice.options.find((o) => o.id === choice.value)?.label ?? 'Default model';
+  return (
+    <p className="text-xs text-muted">
+      {name} · <button type="button" className="link text-xs" aria-label={`Change ${what} model`} onClick={() => setOpen(true)}>change</button>
+    </p>
   );
 }
 
@@ -207,7 +220,7 @@ function unwrapScreeningAnswer(raw: string, index = 0): string {
 }
 
 /** Cover letter for one tailored resume: written only when its button is pressed. */
-export function CoverLetterSection({ job, onChanged }: { job: ResumeJob; onChanged: () => void }) {
+export function CoverLetterSection({ job, onChanged, compact = false }: { job: ResumeJob; onChanged: () => void; compact?: boolean }) {
   const titleId = useId();
   const [coverLetterOpen, setCoverLetterOpen] = useState(false);
   const [coverLetterCopied, setCoverLetterCopied] = useState(false);
@@ -258,7 +271,12 @@ export function CoverLetterSection({ job, onChanged }: { job: ResumeJob; onChang
     <>
     {(job.coverLetterText || job.status === 'completed') && (
       <section className="space-y-2">
-        {job.coverLetterText ? (
+        {job.coverLetterText && compact ? (
+        <>
+          <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm leading-relaxed text-strong dark:border-zinc-800 dark:bg-zinc-900/80">{job.coverLetterText}</pre>
+          <button type="button" className="btn-outline btn-sm" onClick={() => void copyCoverLetter()}>{coverLetterCopied ? 'Copied!' : 'Copy cover letter'}</button>
+        </>
+        ) : job.coverLetterText ? (
         <>
         <button
           type="button"
@@ -310,12 +328,10 @@ export function CoverLetterSection({ job, onChanged }: { job: ResumeJob; onChang
           </p>
         )}
 
-        <ModelSelect
-          label={job.coverLetterText ? 'Regenerate with' : 'Write with'}
-          choice={coverLetterModel}
-          disabled={regenerating}
-        />
-        <button type="button" className="btn" onClick={regenerateCover} disabled={regenerating}>
+        {compact
+          ? <ModelPick label={job.coverLetterText ? 'Regenerate with' : 'Write with'} what="cover letter" choice={coverLetterModel} disabled={regenerating} />
+          : <ModelSelect label={job.coverLetterText ? 'Regenerate with' : 'Write with'} choice={coverLetterModel} disabled={regenerating} />}
+        <button type="button" className={compact && !job.coverLetterText ? 'btn-success' : 'btn'} onClick={regenerateCover} disabled={regenerating}>
           {regenerating ? (
             <><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Writing...</>
           ) : job.coverLetterText ? (
@@ -389,7 +405,7 @@ const MAX_QUESTIONS = 10; // per request (the ask endpoint's limit)
  * Paste an application's questions all at once: they're split (numbered, bulleted or one per line) and listed to
  * check, then answered in one request when "Answer N questions" is pressed.
  */
-export function AskForm({ job, onChanged }: { job: ResumeJob; onChanged: () => void }) {
+export function AskForm({ job, onChanged, compact = false }: { job: ResumeJob; onChanged: () => void; compact?: boolean }) {
   const titleId = useId();
   const [text, setText] = useState('');
   const [asking, setAsking] = useState(false);
@@ -441,7 +457,9 @@ export function AskForm({ job, onChanged }: { job: ResumeJob; onChanged: () => v
       )}
       {ignored.length > 0 && <p className="text-xs text-muted">Ignored answer choices: {ignored.join(', ')}. To keep one as a question, number it (e.g. 3. Gender).</p>}
       {n > MAX_QUESTIONS && <p className="text-xs text-amber-700 dark:text-amber-400">Up to {MAX_QUESTIONS} questions at a time: remove some, or answer them in two goes.</p>}
-      <ModelSelect label="Answer with" choice={screeningModel} disabled={asking} />
+      {compact
+        ? <ModelPick label="Answer with" what="answer" choice={screeningModel} disabled={asking} />
+        : <ModelSelect label="Answer with" choice={screeningModel} disabled={asking} />}
       <div className="flex justify-end">
         <button type="button" className="btn-success" onClick={() => void ask()} disabled={asking || n === 0 || n > MAX_QUESTIONS}>
           {asking ? <><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Answering...</> : n ? `Answer ${n} question${s}` : 'Answer questions'}

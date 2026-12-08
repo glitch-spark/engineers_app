@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, within, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import JobSidePanel from './JobSidePanel';
 
@@ -14,11 +14,11 @@ vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...
 const prof = (name: string, state: string, extra = {}) => ({ accountId: name, name, state, score: 70, file: null, tailoredJobId: null, appliedAt: null, ...extra });
 const row = (profiles: unknown[]) => ({ rowId: 'a', url: 'https://x/a', company: 'Acme', title: 'Engineer', location: 'Remote', postedDate: null, companySize: null, checks: ['No clearance'], topScore: 80, origin: 'scrape', hidden: false, profiles }) as never;
 const handlers = () => ({ onClose: vi.fn(), onTailor: vi.fn(), onDownload: vi.fn(), onHide: vi.fn(), onChanged: vi.fn() });
-const renderPanel = (r: unknown, step: 'ready' | 'tailored' | 'applied' | 'hidden' = 'tailored', h = handlers()) => {
+const renderPanel = (r: unknown, step: 'ready' | 'tailored' | 'applied' | 'hidden' = 'tailored', h = handlers(), focusAccountId?: string) => {
   api.getJobRow.mockResolvedValue(r);
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <JobSidePanel rowId="a" step={step} minMatch={80} {...h} />
+      <JobSidePanel rowId="a" focusAccountId={focusAccountId} step={step} minMatch={80} {...h} />
     </SWRConfig>,
   );
   return h;
@@ -38,7 +38,8 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe('JobSidePanel', () => {
   it('shows facts, checks, profiles and Bid Track lines, and requests nothing generative on open', async () => {
     renderPanel(row([tailoredAna, prof('Raj', 'needs_tailor', { appliedAt: new Date(Date.now() - 2 * 3600e3).toISOString() })]));
-    expect(await screen.findByText('Build things.')).toBeTruthy();
+    expect(await screen.findByText('Profiles')).toBeTruthy();
+    expect(screen.queryByText('Build things.')).toBeNull(); // the description is collapsed by default
     expect(screen.getByText('Acme · Remote')).toBeTruthy();
     expect(screen.getByText('No clearance')).toBeTruthy();
     expect(screen.getByText('Ana_Acme.pdf')).toBeTruthy();
@@ -59,6 +60,44 @@ describe('JobSidePanel', () => {
     expect(api.regenerateCoverLetter.mock.calls[0][0]).toBe('j1');
   });
 
+  it('highlights the picked profile\'s card and focuses its Cover letter section without generating anything', async () => {
+    renderPanel(row([tailoredAna, prof('Raj', 'tailored', { tailoredJobId: 'j2', file: 'Raj.pdf' })]), 'tailored', handlers(), 'Raj');
+    const letter = await screen.findByRole('group', { name: 'Raj cover letter' });
+    await waitFor(() => expect(document.activeElement).toBe(letter));
+    expect(screen.getByRole('region', { name: 'Raj profile' }).getAttribute('data-focused')).toBe('true');
+    expect(screen.getByRole('region', { name: 'Ana profile' }).getAttribute('data-focused')).toBeNull();
+    expect(api.regenerateCoverLetter).not.toHaveBeenCalled();
+    expect(api.askResumeJobScreening).not.toHaveBeenCalled();
+  });
+
+  it('one card per profile comes before the collapsed description; the model is small text until "change"', async () => {
+    renderPanel(row([tailoredAna, prof('Raj', 'needs_tailor')]), 'tailored');
+    await screen.findByRole('group', { name: 'Ana cover letter' });
+    const cards = screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'));
+    expect(cards).toEqual(['Ana profile', 'Raj profile']);
+    const card = screen.getByRole('region', { name: 'Ana profile' });
+    const jd = screen.getByRole('button', { name: /Job description/ });
+    expect(card.compareDocumentPosition(jd) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(jd.getAttribute('aria-expanded')).toBe('false');
+    expect(within(screen.getByRole('region', { name: 'Raj profile' })).getByRole('button', { name: 'Tailor Raj' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Download Ana PDF' })).toBeTruthy();
+    expect(screen.getAllByText(/Claude Opus 5.5/).length).toBeGreaterThan(1);
+    expect(screen.queryByText('Write with')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Change cover letter model' }));
+    expect(screen.getByText('Write with')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Change answer model' }));
+    expect(screen.getByText('Answer with')).toBeTruthy();
+    fireEvent.click(jd);
+    expect(await screen.findByText('Build things.')).toBeTruthy();
+    expect(api.regenerateCoverLetter).not.toHaveBeenCalled();
+  });
+
+  it('the per-profile PDF button downloads just that profile', async () => {
+    const h = renderPanel(row([tailoredAna]), 'tailored');
+    fireEvent.click(await screen.findByRole('button', { name: 'Download Ana PDF' }));
+    expect(h.onDownload).toHaveBeenCalledWith(['a'], 'Ana');
+  });
+
   it('a fixed (uploaded) resume also gets cover letter and questions, on its per-job copy', async () => {
     renderPanel(row([prof('Ana', 'fixed', { score: 90, file: 'Ana.pdf', tailoredJobId: 'f1' }), prof('Raj', 'fixed', { score: 90 })]), 'tailored');
     expect(await screen.findAllByRole('button', { name: 'Write cover letter' })).toHaveLength(1);
@@ -68,7 +107,7 @@ describe('JobSidePanel', () => {
 
   it('hides application questions when no profile has a ready resume', async () => {
     renderPanel(row([prof('Ana', 'needs_tailor')]), 'ready');
-    await screen.findByText('Build things.');
+    await screen.findByText('Profiles');
     expect(screen.queryByText(/Write cover letter/)).toBeNull();
     expect(api.getResumeJob).not.toHaveBeenCalled();
   });
@@ -117,7 +156,7 @@ describe('JobSidePanel', () => {
   it('lists every selected profile from the single-row endpoint, whatever the tab', async () => {
     renderPanel(row([prof('Ana', 'tailored', { appliedAt: new Date().toISOString(), tailoredJobId: 'j1' }), prof('Raj', 'needs_tailor')]), 'tailored');
     expect(await screen.findByText(/✓ Ana applied/)).toBeTruthy();
-    expect(screen.getByText(/Raj · needs tailoring/)).toBeTruthy();
+    expect(screen.getByText(/Needs tailoring/)).toBeTruthy();
     expect(screen.getByText(/via Bid Track/)).toBeTruthy();
   });
 
@@ -131,19 +170,19 @@ describe('JobSidePanel', () => {
     expect(api.tailorJobApplyRow).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
-  it('reads like the Review panel: title, company · location, match · posted · posting, warning, then Resumes, Description, questions', async () => {
+  it('header: title, company · location, posted · posting, warning, then the profile cards', async () => {
     const posted = new Date(Date.now() - 3 * 86400e3).toISOString().slice(0, 10);
     renderPanel({ ...(row([tailoredAna]) as object), postedDate: posted, checks: ['clearance'] }, 'tailored');
     expect(await screen.findByRole('heading', { level: 2, name: 'Engineer' })).toBeTruthy();
     expect(screen.getByText('Acme · Remote')).toBeTruthy();
     const posting = screen.getByRole('link', { name: 'Open posting ↗' });
     expect(posting.getAttribute('href')).toBe('https://x/a');
-    expect(posting.parentElement?.textContent).toMatch(/^Match 80 · posted [23]d ago · Open posting ↗$/);
+    expect(posting.parentElement?.textContent).toMatch(/^posted [23]d ago · Open posting ↗$/);
     expect(screen.getByText('May need a security clearance')).toBeTruthy();
     await screen.findByText(/Write cover letter/);
-    const order = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
-    expect(order.slice(0, 3)).toEqual(['Resumes', 'Description', 'Application questions']); // then ApplicationQuestions' own headings
-    expect(screen.queryByLabelText('Description')).toBeNull(); // the description reads until Edit details
+    const heads = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent?.replace(/\s+/g, ' ').trim());
+    expect([heads[0], heads[heads.length - 1]]).toEqual(['Profiles', 'Job description ▸ Show']);
+    expect(screen.queryByLabelText('Description')).toBeNull();
   });
 
   it('footer: the step action is the green button, Hide for me a quiet link', async () => {
@@ -160,6 +199,7 @@ describe('JobSidePanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
     fireEvent.change(await screen.findByDisplayValue('Build things.'), { target: { value: 'x' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: /Job description/ }));
     expect(screen.getByText('Build things.')).toBeTruthy();
     expect(api.updateJobApplyRowInfo).not.toHaveBeenCalled();
   });

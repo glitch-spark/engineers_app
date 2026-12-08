@@ -34,10 +34,10 @@ const tableCounts = vi.hoisted(() => ({ value: { ready: 5, tailored: 4, applied:
 vi.mock('../components/jobs/StepTable', async () => {
   const { useEffect } = await import('react');
   return {
-    default: ({ step, ...p }: { step: string; day: string; runId?: string; q: string; profile: string; dayLink?: (d: string) => unknown; onCounts?: (c: unknown) => void }) => {
+    default: ({ step, leading, ...p }: { step: string; day: string; runId?: string; profile: string; leading?: React.ReactNode; dayLink?: (d: string) => unknown; onCounts?: (c: unknown) => void }) => {
       const { onCounts } = p;
       useEffect(() => { onCounts?.(tableCounts.value); }, [onCounts]);
-      return <><p>table {step}</p><p data-testid="table-props">{JSON.stringify({ day: p.day, runId: p.runId, q: p.q, profile: p.profile, dayLink: !!p.dayLink })}</p></>;
+      return <>{leading}<p>table {step}</p><p data-testid="table-props">{JSON.stringify({ day: p.day, runId: p.runId, profile: p.profile, dayLink: !!p.dayLink })}</p></>;
     },
   };
 });
@@ -124,7 +124,7 @@ describe('JobsDay', () => {
     expect(review.title).toBe('Pick a day to review');
     expect(screen.getByRole('tab', { name: /^Resumes ready 4/ })).toBeTruthy();
     expect(screen.getByRole('tab', { name: /^Applied 3/ })).toBeTruthy();
-    expect(props()).toEqual({ day: 'all', q: '', profile: '', dayLink: true });
+    expect(props()).toEqual({ day: 'all', profile: '', dayLink: true });
     expect(api.listAllJobRows).not.toHaveBeenCalled(); // no separate counts call
     expect(api.syncJobDay).not.toHaveBeenCalled();
     expect(api.getScrapeDay).not.toHaveBeenCalled();
@@ -139,15 +139,17 @@ describe('JobsDay', () => {
     expect(selected()).toMatch(/^Needs tailoring/);
   });
 
-  it('search and profile filter the steps: counts and table', async () => {
+  it('the Profile dropdown (selected profiles) filters the steps: counts and table; no search box', async () => {
     api.listAccounts.mockResolvedValue({ accounts: [{ _id: 'a1', name: 'Ana' }, { _id: 'a2', name: 'Raj' }] });
     renderAt('/jobs/days/2026-12-07?step=ready');
     await screen.findByText('table ready');
-    fireEvent.change(screen.getByLabelText('Profile'), { target: { value: 'a1' } });
-    expect((screen.getByLabelText('Profile') as HTMLSelectElement).selectedOptions[0].textContent).toBe('Ana');
-    fireEvent.change(screen.getByLabelText('Search job or company'), { target: { value: ' acme ' } });
-    await waitFor(() => expect(props()).toEqual({ day: '2026-12-07', runId: 'r1', q: 'acme', profile: 'a1', dayLink: true }));
-    await waitFor(() => expect(api.listJobRows).toHaveBeenLastCalledWith('2026-12-07', 'ready', 'r1', { q: 'acme', profile: 'a1' }));
+    expect(screen.queryByLabelText('Search job or company')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Profile:\s*All/ }));
+    expect(screen.queryByLabelText('Raj')).toBeNull(); // only the settings' selected profiles
+    fireEvent.click(screen.getByLabelText('Ana'));
+    expect(screen.getByRole('button', { name: /Profile:\s*Ana/ })).toBeTruthy();
+    await waitFor(() => expect(props()).toEqual({ day: '2026-12-07', runId: 'r1', profile: 'a1', dayLink: true }));
+    await waitFor(() => expect(api.listJobRows).toHaveBeenLastCalledWith('2026-12-07', 'ready', 'r1', { profile: 'a1' }));
   });
 
   it('shows title, back link and step counts', async () => {
@@ -157,17 +159,19 @@ describe('JobsDay', () => {
     expect(await screen.findByRole('tab', { name: /^Needs tailoring.*3/ })).toBeTruthy();
   });
 
-  it('the settings bar (with the model label) is absent on Review and shown on the other steps', async () => {
-    renderAt('/jobs/days/2026-12-07?step=review');
-    await screen.findByText('review body 2026-12-07');
-    expect(screen.queryByText('Working as 1 of 2 profiles')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Change…' })).toBeNull();
-    for (const step of ['ready', 'tailored', 'applied']) {
+  it('the settings bar (with the model label) shows only on Needs tailoring', async () => {
+    for (const step of ['review', 'tailored', 'applied']) {
       cleanup();
       renderAt(`/jobs/days/2026-12-07?step=${step}`);
-      expect(await screen.findByText('Working as 1 of 2 profiles')).toBeTruthy();
-      expect(screen.getByText('· Resume Claude Haiku 5.5')).toBeTruthy();
+      await screen.findByRole('tab', { name: /^Needs tailoring/ });
+      await screen.findByText(step === 'review' ? 'review body 2026-12-07' : `table ${step}`);
+      expect(screen.queryByText('Working as 1 of 2 profiles')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Change…' })).toBeNull();
     }
+    cleanup();
+    renderAt('/jobs/days/2026-12-07?step=ready');
+    expect(await screen.findByText('Working as 1 of 2 profiles')).toBeTruthy();
+    expect(screen.getByText('· Resume Claude Haiku 5.5')).toBeTruthy();
   });
 
   it('defaults to Review when there is something to review, else the first step with work', async () => {
