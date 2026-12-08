@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import { notify } from '../../lib/notify';
@@ -23,13 +24,15 @@ export function OnlineStatus({ status, short }: { status: api.ScraperStatus; sho
   );
 }
 
-/** `panel`: the Jobs page side panel; sites are ticked in groups (with 30-day `counts`) and `links` sit beside the run buttons. */
+/** `panel`: the Jobs page side panel; sites are ticked in groups (with 30-day `counts`), `links` sit beside the site filter
+ *  and ticked sites run from a sticky bar. */
 export default function ScraperCard({ status, sites, onChanged, panel }: {
   status: api.ScraperStatus; sites: string[]; onChanged: () => void;
   panel?: { counts: api.ScraperSiteSummary[]; links: ReactNode };
 }) {
   const [ticked, setPicked] = useState<string[]>([]);
   const picked = ticked.filter((id) => sites.includes(id)); // a refreshed site list drops ids the scraper no longer runs
+  const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -77,11 +80,10 @@ export default function ScraperCard({ status, sites, onChanged, panel }: {
     <section className={panel ? 'space-y-3' : 'card p-4 space-y-3'} aria-label="Scraper">
       {panel ? (
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="btn btn-primary" disabled={disabled} onClick={askAll}><span aria-hidden="true">▶ </span>Run all sites</button>
-          <button type="button" className="btn" disabled={disabled || !picked.length} onClick={() => run(picked)}>
-            <span aria-hidden="true">▶ </span>Run selected ({picked.length})
-          </button>
-          <div className="ml-auto text-xs text-muted">{panel.links}</div>
+          <button type="button" className="btn btn-primary" disabled={disabled} onClick={askAll}>Run all sites</button>
+          <input type="search" className="input ml-auto w-48 text-sm" placeholder="🔍 Filter sites…" aria-label="Filter sites"
+            value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <div className="text-xs">{panel.links}</div>
         </div>
       ) : (<>
         <div className="text-sm"><OnlineStatus status={status} /></div>
@@ -108,7 +110,19 @@ export default function ScraperCard({ status, sites, onChanged, panel }: {
       )}
       {panel && (
         <div className="border-t border-black/10 pt-3 dark:border-white/10">
-          <SiteGroups groups={groupSites(sites, panel.counts, status.siteRuns ?? {})} picked={picked} onPicked={setPicked} disabled={disabled} />
+          <SiteGroups groups={groupSites(sites, panel.counts, status.siteRuns ?? {})} picked={picked} onPicked={setPicked} disabled={disabled} filter={filter} />
+        </div>
+      )}
+      {panel && (
+        <div className={`-mx-4 -mb-4 flex flex-wrap items-center gap-2 border-t border-black/10 px-4 py-3 text-sm dark:border-white/10 ${
+          picked.length ? 'sticky -bottom-4 bg-white dark:bg-zinc-950' : ''}`}>
+          <Link to="/job-scraper?tab=all" className="link">Browse all scraped jobs <span aria-hidden="true">↗</span></Link>
+          {picked.length > 0 && <>
+            <button type="button" className="link ml-auto" onClick={() => setPicked([])}>Clear</button>
+            <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => run(picked)}>
+              <span aria-hidden="true">▶ </span>Run {picked.length} selected
+            </button>
+          </>}
         </div>
       )}
       {view && status.activeRun && <RunDetail runId={status.activeRun.id} onClose={() => setView(false)} onChanged={onChanged} />}

@@ -250,7 +250,10 @@ describe('ScraperControls panel layout', () => {
   const panelStatus = () => status({
     online: false,
     sites: ['jobright', 'linkedin', 'dice', 'remoterokcetship', 'remotive', 'greenhouse', 'oddboard'],
-    siteRuns: { dice: { status: 'done', error: null, finishedAt: null }, jobright: { status: 'done', error: null, finishedAt: ago(2) }, linkedin: { status: 'failed', error: 'blocked by captcha', finishedAt: ago(3) } },
+    siteRuns: {
+      dice: { status: 'done', error: null, finishedAt: null }, jobright: { status: 'done', error: null, finishedAt: ago(2) },
+      linkedin: { status: 'failed', error: 'blocked by login wall', finishedAt: ago(3) }, remotive: { status: 'done', error: null, finishedAt: ago(100) },
+    },
   });
   const summary = { days: 30, since: '', totals: { jobs: 0, new: 0, le1k: 0, unknown: 0 }, sites: [
     { site: 'jobright', seen: 3842 }, { site: 'linkedin', seen: 167 }, { site: 'dice', seen: 320 }, { site: 'manual', seen: 50 },
@@ -269,30 +272,59 @@ describe('ScraperControls panel layout', () => {
   );
   const group = (name: string) => screen.getByRole('group', { name });
   const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+  const chevron = (name: string) => screen.getByRole('button', { name });
+  const rowOf = (site: string) => screen.getByText(site).closest('tr')!;
 
-  it('shows one status line, groups with sites, 30-day counts and last runs on open', async () => {
+  it('shows the status line and groups listing full names, counts and last runs on open', async () => {
     renderPanel();
     const large = await screen.findByRole('group', { name: 'Large job boards' });
     expect(screen.getByText(/Offline since/)).toBeTruthy();
     expect(screen.getByText(/Next run .* · Daily/)).toBeTruthy();
-    expect(within(large).getByText('3,842')).toBeTruthy();
-    expect(within(large).getByText(/3 sites · 4,329 jobs/)).toBeTruthy();
-    const names = within(large).getAllByRole('checkbox').slice(1).map((c) => c.closest('label')?.textContent?.trim());
-    expect(names).toEqual(['jobright', 'dice', 'linkedin']); // count desc
-    expect(within(large).getByText(/2h ago/)).toBeTruthy();
-    expect(within(large).getByText('✓ done')).toBeTruthy(); // finished, time unknown
-    expect(within(group('Company career sites (ATS)')).getByText('never')).toBeTruthy();
-    expect(screen.queryByText('manual')).toBeNull();
     expect(screen.getByText(/Size fill: idle/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: /All jobs & Sites/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Edit schedule' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sheet settings' })).toBeTruthy();
+    expect(within(large).getByText(/3 runnable · 4,329 jobs \(30 d\)/)).toBeTruthy();
+    expect(within(large).getAllByRole('row').slice(1).map((r) => r.querySelector('td')?.textContent)).toEqual(['jobright', 'dice', 'linkedin']);
+    expect(within(rowOf('jobright')).getByText('3,842')).toBeTruthy();
+    expect(within(rowOf('jobright')).getByText('✓ 2h ago')).toBeTruthy();
+    expect(within(rowOf('dice')).getByText('✓ done')).toBeTruthy();
+    expect(within(rowOf('linkedin')).getByText('⚠ failed 3h ago — blocked by login wall')).toBeTruthy();
+    expect(within(rowOf('remotive')).getByText('stale · last ok 4d ago')).toBeTruthy();
+    expect(within(rowOf('greenhouse')).getByText('never')).toBeTruthy();
+    expect(screen.queryByText('manual')).toBeNull();
   });
 
-  it('shows a failed site with its reason', async () => {
+  it('sites the scraper does not offer are only in a collapsed Not available group, without checkboxes', async () => {
     renderPanel();
-    const failed = await screen.findByText(/⚠ failed/);
-    expect(failed.getAttribute('title')).toBe('blocked by captcha');
-    expect(screen.getAllByText('blocked by captcha')[0]).toBeTruthy(); // visible, not only a tooltip
+    const na = await screen.findByRole('group', { name: 'Not available to run (1)' });
+    expect(within(na).getByText(/doesn't offer now/)).toBeTruthy();
+    expect(screen.queryByText('jobhabor')).toBeNull();
+    fireEvent.click(chevron('Not available to run (1)'));
+    expect(within(na).getByText('jobhabor')).toBeTruthy();
+    expect(within(na).queryByRole('checkbox')).toBeNull();
+    expect(screen.getAllByRole('checkbox').every((c) => !(c as HTMLInputElement).disabled)).toBe(true);
+  });
+
+  it('chevrons collapse and expand; Other starts collapsed', async () => {
+    renderPanel();
+    await screen.findByRole('group', { name: 'Large job boards' });
+    expect(chevron('Large job boards').getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(chevron('Large job boards'));
+    expect(chevron('Large job boards').getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('jobright')).toBeNull();
+    expect(screen.queryByText('oddboard')).toBeNull();
+    fireEvent.click(chevron('Other / low volume'));
+    expect(screen.getByText('oddboard')).toBeTruthy();
+  });
+
+  it('filter matches names across groups, hides empty groups and opens collapsed ones', async () => {
+    renderPanel();
+    await screen.findByRole('group', { name: 'Large job boards' });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter sites' }), { target: { value: 'ODD' } });
+    expect(screen.queryByRole('group', { name: 'Large job boards' })).toBeNull();
+    expect(within(group('Other / low volume')).getByText('oddboard')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter sites' }), { target: { value: 'zzz' } });
+    expect(screen.getByText(/No sites match/)).toBeTruthy();
   });
 
   it('merges alias counts under the canonical site and runs the real site id', async () => {
@@ -301,52 +333,43 @@ describe('ScraperControls panel layout', () => {
     expect(within(remote).getByText('123')).toBeTruthy();
     expect(within(remote).queryByText(/remoterokcetship/)).toBeNull();
     fireEvent.click(box('remoterocketship'));
-    fireEvent.click(screen.getByRole('button', { name: 'Run selected (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run 1 selected' }));
     await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(['remoterokcetship']));
   });
 
-  it('unknown sites go to Other, collapsed by default', async () => {
-    renderPanel();
-    const other = await screen.findByRole('group', { name: 'Other / low volume' });
-    expect(within(other).queryByText('oddboard')).toBeNull();
-    fireEvent.click(within(other).getByRole('button', { name: /Show/ }));
-    expect(within(other).getByText('oddboard')).toBeTruthy();
-    expect(within(other).getByText('jobhabor')).toBeTruthy();
-  });
-
-  it('group checkbox selects all its runnable sites; partial is indeterminate; Run selected sends exactly the ticked ids', async () => {
+  it('run bar appears with a selection; group checkbox selects all, partial is indeterminate; runs exactly the ticked ids', async () => {
     renderPanel();
     await screen.findByRole('group', { name: 'Large job boards' });
-    const run = () => screen.getByRole('button', { name: /Run selected/ }) as HTMLButtonElement;
-    expect(run().disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /selected/ })).toBeNull();
     fireEvent.click(box('Large job boards'));
     expect([box('jobright'), box('dice'), box('linkedin')].every((c) => c.checked)).toBe(true);
     fireEvent.click(box('dice'));
     expect(box('Large job boards').indeterminate).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.queryByRole('button', { name: /selected/ })).toBeNull();
+    fireEvent.click(box('jobright'));
+    fireEvent.click(box('linkedin'));
     fireEvent.click(box('remotive'));
-    fireEvent.click(run());
-    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(expect.arrayContaining(['jobright', 'linkedin', 'remotive'])));
-    expect(api.startScrapeRun.mock.calls[0][0]).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Run 3 selected' }));
+    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(['jobright', 'linkedin', 'remotive']));
   });
 
   it('a refreshed site list drops ticks the scraper no longer runs', async () => {
     renderPanel();
     fireEvent.click(await screen.findByRole('checkbox', { name: 'dice' }));
     fireEvent.click(box('jobright'));
-    expect(screen.getByRole('button', { name: 'Run selected (2)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Run 2 selected' })).toBeTruthy();
     api.getScraperStatus.mockResolvedValue({ ...panelStatus(), sites: ['jobright'] });
     api.saveScraperSettings.mockResolvedValue({ schedule });
     fireEvent.click(screen.getByRole('button', { name: 'Edit schedule' })); // saving the schedule refreshes the status
     fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Run selected (1)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Run 1 selected' }));
     await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(['jobright']));
   });
 
-  it('sites the scraper cannot run are not selectable', async () => {
+  it('links to the old page All jobs tab', async () => {
     renderPanel();
-    await screen.findByRole('group', { name: 'Other / low volume' });
-    fireEvent.click(screen.getByRole('button', { name: /Show/ }));
-    expect(box('jobhabor').disabled).toBe(true);
+    expect((await screen.findByRole('link', { name: /Browse all scraped jobs/ })).getAttribute('href')).toBe('/job-scraper?tab=all');
   });
 
   it('Run all sites still confirms and runs everything', async () => {

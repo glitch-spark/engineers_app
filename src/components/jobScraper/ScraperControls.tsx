@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import useSWR from 'swr';
 import { useAuth } from '../../auth/useAuth';
 import SheetSettingsModal from './SheetSettingsModal';
@@ -30,15 +29,12 @@ export default function ScraperControls({ sites, layout = 'cards' }: { sites: st
       onSaved={() => { setSheetOpen(false); void refreshSettings(); }} />
   );
   if (layout === 'panel') {
-    const links = <>
-      Size fill: {data.sizeFillRunning ? 'running' : 'idle'}
-      {isAdmin && <> · <button type="button" className="link" disabled={!settings} onClick={() => setSheetOpen(true)}>Sheet settings</button></>}
-      {' · '}<Link to="/job-scraper" className="link">All jobs &amp; Sites <span aria-hidden="true">↗</span></Link>
-    </>;
+    const links = isAdmin && <button type="button" className="link" disabled={!settings} onClick={() => setSheetOpen(true)}>Sheet settings</button>;
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
           <OnlineStatus status={data} short /> · <ScheduleCard inline status={data} sites={runnable} onSaved={() => void mutate()} />
+          <span className="text-xs text-muted">· Size fill: {data.sizeFillRunning ? 'running' : 'idle'}</span>
         </div>
         <ScraperCard status={data} sites={runnable} onChanged={() => void mutate()} panel={{ counts: summary?.sites ?? [], links }} />
         {sheetModal}

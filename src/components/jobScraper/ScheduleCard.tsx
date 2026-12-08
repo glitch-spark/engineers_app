@@ -10,7 +10,7 @@ export default function ScheduleCard({ status, sites, onSaved, inline }: { statu
   const [open, setOpen] = useState(false);
   const s = status.schedule;
   const editor = open && <ScheduleModal schedule={s} sites={sites} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); onSaved(); }} />;
-  const edit = user?.role === 'admin' && <button type="button" className="btn" onClick={() => setOpen(true)}>Edit schedule</button>;
+  const edit = user?.role === 'admin' && <button type="button" className={inline ? 'link' : 'btn'} onClick={() => setOpen(true)}>Edit schedule</button>;
   if (inline) {
     const next = s.enabled && status.nextScheduledAt
       ? `Next run ${parseUtc(status.nextScheduledAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: s.timezone })} (${s.timezone.split('/').pop()!.replace(/_/g, ' ')})`
