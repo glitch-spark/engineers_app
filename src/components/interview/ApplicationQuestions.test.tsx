@@ -73,6 +73,13 @@ describe('Application questions box', () => {
     expect(box().value).toBe('');
   });
 
+  it('says which answer choices it ignored', async () => {
+    renderBox();
+    paste('Are you authorized to work in the US? *\nYes\nNo\nWhy us?');
+    expect(found()).toEqual(['1.Are you authorized to work in the US?×', '2.Why us?×']);
+    expect(screen.getByText('Ignored answer choices: Yes, No. To keep one as a question, number it (e.g. 3. Gender).')).toBeTruthy();
+  });
+
   it('more than 10 questions cannot be sent at once', async () => {
     renderBox();
     paste(Array.from({ length: 11 }, (_, i) => `${i + 1}. Question number ${i + 1}?`).join('\n'));

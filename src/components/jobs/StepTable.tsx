@@ -29,6 +29,19 @@ const s = (n: number) => (n === 1 ? '' : 's');
 // Same words as Job Applies when the daily generation cap leaves nothing to queue.
 const capped = (n: number) => `Daily limit reached · ${n} not queued`;
 
+/** One call per run; one run failing doesn't stop the others. Throws the first error when every run failed. */
+async function settle<T>(calls: Promise<T>[]) {
+  const settled = await Promise.allSettled(calls);
+  const ok = settled.flatMap((x) => (x.status === 'fulfilled' ? [x.value] : []));
+  const bad = settled.flatMap((x) => (x.status === 'rejected' ? [x.reason as unknown] : []));
+  if (bad.length && !ok.length) throw bad[0];
+  return { ok, failed: bad.length, total: settled.length, reason: bad[0] };
+}
+
+/** Some runs failed: "Queued 1 of 2 runs · 1 failed: <why>" (true), else nothing (false). */
+const partial = (r: { failed: number; total: number; reason: unknown }, verb: string) =>
+  r.failed > 0 && !!notify.error(null, `${verb} ${r.total - r.failed} of ${r.total} runs · ${r.failed} failed: ${messageOf(r.reason, 'unknown error')}`);
+
 const PAGE = 50; // All days scope
 const POLL_CAP = 10 * 60_000; // All days: stop polling a run that looks stuck
 
@@ -117,20 +130,14 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
     }
   }
   /** Tailor (or count) per run; one run failing doesn't stop the others. Throws when every run failed. */
-  const tailorRuns = async (rowIds: string[], dryRun?: boolean) => {
-    const settled = await Promise.allSettled(byRun(rowIds).map(([id, ids]) => tailorAllJobApplies(id, dryRun ? { rowIds: ids, dryRun } : { rowIds: ids })));
-    const rs = settled.flatMap((x) => (x.status === 'fulfilled' ? [x.value] : []));
-    const bad = settled.flatMap((x) => (x.status === 'rejected' ? [x.reason as unknown] : []));
-    if (bad.length && !rs.length) throw bad[0];
-    return { queued: sum(rs, 'queued'), skippedCap: sum(rs, 'skippedCap'), failed: bad.length, total: settled.length, reason: bad[0] };
-  };
-  const partial = (r: { failed: number; total: number; reason: unknown }, verb: string) =>
-    r.failed > 0 && notify.error(r.reason, `${verb} ${r.total - r.failed} of ${r.total} runs · ${r.failed} failed`);
+  const tailorRuns = (rowIds: string[], dryRun?: boolean) =>
+    settle(byRun(rowIds).map(([id, ids]) => tailorAllJobApplies(id, dryRun ? { rowIds: ids, dryRun } : { rowIds: ids })));
   const tailor = (rowIds: string[]) => run(async () => {
     const r = await tailorRuns(rowIds);
     if (partial(r, 'Queued')) return;
-    if (r.queued) notify.success(`Tailoring ${r.queued} resume${s(r.queued)}${r.skippedCap ? ` · ${r.skippedCap} skipped (daily limit)` : ''}`);
-    else notify.info(r.skippedCap ? capped(r.skippedCap) : 'Nothing to tailor');
+    const queued = sum(r.ok, 'queued'), cap = sum(r.ok, 'skippedCap');
+    if (queued) notify.success(`Tailoring ${queued} resume${s(queued)}${cap ? ` · ${cap} skipped (daily limit)` : ''}`);
+    else notify.info(cap ? capped(cap) : 'Nothing to tailor');
   }, 'Could not start tailoring');
   const hide = (rowIds: string[], hidden: boolean) => run(() => Promise.all(rowIds.map((id) => setJobRowHidden(id, hidden))), 'Could not update the jobs');
 
@@ -139,8 +146,9 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
     try {
       const r = await tailorRuns(ids, true);
       partial(r, 'Counted');
-      if (r.queued) setConfirm({ rowIds: ids, queued: r.queued, cap: r.skippedCap });
-      else notify.info(r.skippedCap ? capped(r.skippedCap) : 'Nothing to tailor');
+      const queued = sum(r.ok, 'queued'), cap = sum(r.ok, 'skippedCap');
+      if (queued) setConfirm({ rowIds: ids, queued, cap });
+      else notify.info(cap ? capped(cap) : 'Nothing to tailor');
     } catch (e) {
       notify.error(e, 'Could not estimate tailoring');
     } finally {
@@ -167,12 +175,16 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
           <>
             {step !== 'applied' && hiddenCount > 0 && <button type="button" className="link mr-auto text-[13px]" onClick={() => switchHidden(true)}>Hidden ({hiddenCount})</button>}
             {step === 'ready' && <ActionMenu label="More actions" className={SKIP_SM} items={[
-              { label: `Cancel tailoring${onPage}`, onSelect: () => void run(async () => {
-                const cancelled = sum(await Promise.all(runs.map((id) => cancelJobApplyTailoring(id))), 'cancelled');
+              { label: `Cancel tailoring${onPage && ' for days on this page'}`, onSelect: () => void run(async () => {
+                const r = await settle(runs.map((id) => cancelJobApplyTailoring(id)));
+                if (partial(r, 'Cancelled')) return;
+                const cancelled = sum(r.ok, 'cancelled');
                 notify.success(cancelled ? `Cancelled ${cancelled} queued resume${s(cancelled)}` : 'Nothing was waiting in the queue');
               }, 'Could not cancel tailoring') },
-              { label: `Retry failed${onPage}`, onSelect: () => void run(async () => {
-                const reset = sum(await Promise.all(runs.map((id) => retryJobApplyRun(id))), 'reset');
+              { label: `Retry failed${onPage && ' for days on this page'}`, onSelect: () => void run(async () => {
+                const r = await settle(runs.map((id) => retryJobApplyRun(id)));
+                if (partial(r, 'Retried')) return;
+                const reset = sum(r.ok, 'reset');
                 notify.success(reset ? `Reading ${reset} job${s(reset)} again` : 'No job failed to load');
               }, 'Could not retry') },
             ]} />}

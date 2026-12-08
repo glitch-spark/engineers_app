@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { numberQuestions, splitQuestions } from './splitQuestions';
+import { numberQuestions, parseQuestions, splitQuestions } from './splitQuestions';
 
 describe('splitQuestions', () => {
   it('is empty for blank input', () => {
@@ -74,23 +74,27 @@ describe('splitQuestions', () => {
 });
 
 describe('splitQuestions: form pastes', () => {
-  it('drops answer options (Yes / No / short single words) under a question ending in ? or *', () => {
+  it('drops answer choices (Yes / No, or a run of 2+ one-word lines) under a question ending in ? or *, and reports them', () => {
     const paste = [
       'Are you legally authorized to work in the United States? *',
       'Yes',
       'No',
       'Will you now or in the future require sponsorship?',
-      'Yes',
-      'No',
+      'N/A',
       'Which shift do you prefer? *',
       'Mornings',
       'Evenings',
       'LinkedIn Profile',
     ].join('\n');
-    expect(splitQuestions(paste)).toEqual([
-      'Are you legally authorized to work in the United States?', 'Will you now or in the future require sponsorship?',
-      'Which shift do you prefer?', 'LinkedIn Profile',
-    ]);
+    expect(parseQuestions(paste)).toEqual({
+      questions: ['Are you legally authorized to work in the United States?', 'Will you now or in the future require sponsorship?', 'Which shift do you prefer?', 'LinkedIn Profile'],
+      ignored: ['Yes', 'No', 'N/A', 'Mornings', 'Evenings'],
+    });
+  });
+
+  it('a single word after a question that is not Yes/No stays a question; a numbered one always does', () => {
+    expect(parseQuestions('Why us?\nCity\nWhy now?')).toEqual({ questions: ['Why us?', 'City', 'Why now?'], ignored: [] });
+    expect(parseQuestions('1. Why us?\nTrue\nFalse\n3. Gender')).toEqual({ questions: ['Why us?', 'Gender'], ignored: ['True', 'False'] });
   });
 
   it('options under a numbered question are dropped, not glued on', () => {

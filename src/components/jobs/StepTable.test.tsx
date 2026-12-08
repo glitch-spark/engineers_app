@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import { MemoryRouter } from 'react-router-dom';
+import { Toaster } from 'react-hot-toast';
+
+window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never; // the Toaster
 import StepTable from './StepTable';
 import { notify } from '../../lib/notify';
 
@@ -331,22 +334,32 @@ describe('StepTable', () => {
       renderAll();
       expect(await screen.findByRole('button', { name: 'Tailor 1 on this page' })).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-      expect(await screen.findByRole('menuitem', { name: 'Cancel tailoring on this page' })).toBeTruthy();
-      expect(screen.getByRole('menuitem', { name: 'Retry failed on this page' })).toBeTruthy();
+      expect(await screen.findByRole('menuitem', { name: 'Cancel tailoring for days on this page' })).toBeTruthy();
+      expect(screen.getByRole('menuitem', { name: 'Retry failed for days on this page' })).toBeTruthy();
       cleanup();
       api.listAllJobRows.mockResolvedValue({ ...allPage([at(job('b', 'Beta', [prof('Ana', 'tailored')]), 'r2', '2026-12-05')]), pagination: { page: 1, limit: 50, total: 120, totalPages: 3, hasNext: true, hasPrev: false } });
       renderAll('tailored');
       expect(await screen.findByRole('button', { name: 'Download 1 on this page' })).toBeTruthy();
     });
 
-    it('a tailor that fails for one run reports the partial result', async () => {
-      const err = vi.spyOn(notify, 'error').mockImplementation(() => '');
+    it('a tailor that fails for one run shows the partial result and the reason', async () => {
       api.tailorAllJobApplies.mockImplementation(async (id: string) => { if (id === 'r2') throw new Error('daily limit'); return { queued: 1, skippedCap: 0, skipped: 0 }; });
       renderAll();
+      render(<Toaster />);
       fireEvent.click(await screen.findByLabelText('Select all'));
       fireEvent.click(screen.getByRole('button', { name: 'Tailor 2' }));
-      await waitFor(() => expect(err).toHaveBeenCalledWith(expect.any(Error), 'Queued 1 of 2 runs · 1 failed'));
-      err.mockRestore();
+      expect(await screen.findByText('Queued 1 of 2 runs · 1 failed: daily limit')).toBeTruthy();
+    });
+
+    it('Cancel tailoring / Retry failed act on the runs (days) of the page and report a partial failure', async () => {
+      api.listAllJobRows.mockResolvedValue({ ...allPage([at(job('a', 'Acme', []), 'r1', '2026-12-07'), at(job('b', 'Beta', []), 'r2', '2026-12-05')]), pagination: { page: 1, limit: 50, total: 120, totalPages: 3, hasNext: true, hasPrev: false } });
+      api.cancelJobApplyTailoring.mockImplementation(async (id: string) => { if (id === 'r2') throw new Error('gone'); return { cancelled: 1 }; });
+      renderAll();
+      render(<Toaster />);
+      await screen.findByText('Acme · Remote');
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Cancel tailoring for days on this page' }));
+      expect(await screen.findByText('Cancelled 1 of 2 runs · 1 failed: gone')).toBeTruthy();
     });
 
     it('polls while a run on this page is scoring, and stops after 10 minutes with a note', async () => {

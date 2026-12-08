@@ -2,7 +2,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ExportSheetDialog from './ExportSheetDialog';
-import { notify } from '../../lib/notify';
+import { Toaster } from 'react-hot-toast';
+
+window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never; // the Toaster
 
 const api = vi.hoisted(() => ({ exportJobApplySheet: vi.fn(), exportJobApplyChecks: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
@@ -24,15 +26,14 @@ describe('ExportSheetDialog with several runs (Jobs › All days)', () => {
     for (const [, body] of api.exportJobApplySheet.mock.calls) expect(body.rowProfiles).toEqual(scope.rowProfiles);
   });
 
-  it('a run that fails is reported; the others still export', async () => {
-    const err = vi.spyOn(notify, 'error').mockImplementation(() => '');
+  it('a run that fails is reported with its reason; the others still export', async () => {
     api.exportJobApplySheet.mockImplementation(async (id: string, body: { dryRun?: boolean }) => {
       if (id === 'r2' && !body.dryRun) throw new Error('quota');
       return { ...result(2, 0), added: body.dryRun ? 0 : 2 };
     });
-    render(<ExportSheetDialog open runId={['r1', 'r2']} scope={{ rowProfiles: {} }} onClose={vi.fn()} onExported={vi.fn()} />);
+    render(<><Toaster /><ExportSheetDialog open runId={['r1', 'r2']} scope={{ rowProfiles: {} }} onClose={vi.fn()} onExported={vi.fn()} /></>);
     fireEvent.click(await screen.findByRole('button', { name: 'Add 4 rows' }));
-    await waitFor(() => expect(err).toHaveBeenCalledWith(expect.any(Error), 'Exported 1 of 2 runs · 1 failed'));
-    err.mockRestore();
+    expect(await screen.findByText('Exported 1 of 2 runs · 1 failed: quota')).toBeTruthy();
+    expect(api.exportJobApplySheet).toHaveBeenCalledTimes(4);
   });
 });

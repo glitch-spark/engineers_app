@@ -5,7 +5,7 @@ import type { ResumeJob, ScreeningPair } from '../../api/endpoints';
 import ModelSelect from '../ModelSelect';
 import { useModelChoice } from '../../lib/useModelChoice';
 import { notify } from '../../lib/notify';
-import { numberQuestions, splitQuestions } from '../../lib/splitQuestions';
+import { numberQuestions, parseQuestions } from '../../lib/splitQuestions';
 
 function shortModelName(model?: string | null): string {
   if (!model) return '';
@@ -394,7 +394,7 @@ export function AskForm({ job, onChanged }: { job: ResumeJob; onChanged: () => v
   const [text, setText] = useState('');
   const [asking, setAsking] = useState(false);
   const screeningModel = useModelChoice('screening');
-  const questions = splitQuestions(text);
+  const { questions, ignored } = parseQuestions(text);
   const n = questions.length;
   const s = n === 1 ? '' : 's';
 
@@ -439,6 +439,7 @@ export function AskForm({ job, onChanged }: { job: ResumeJob; onChanged: () => v
           ))}
         </ol>
       )}
+      {ignored.length > 0 && <p className="text-xs text-muted">Ignored answer choices: {ignored.join(', ')}. To keep one as a question, number it (e.g. 3. Gender).</p>}
       {n > MAX_QUESTIONS && <p className="text-xs text-amber-700 dark:text-amber-400">Up to {MAX_QUESTIONS} questions at a time: remove some, or answer them in two goes.</p>}
       <ModelSelect label="Answer with" choice={screeningModel} disabled={asking} />
       <div className="flex justify-end">

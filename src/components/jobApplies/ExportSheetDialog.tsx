@@ -4,7 +4,7 @@ import { AlertCircle, Copy, ExternalLink, ListChecks, Loader2, Sheet } from 'luc
 import * as api from '../../api/endpoints';
 import { ApiError } from '../../api/client';
 import Modal from '../Modal';
-import { notify } from '../../lib/notify';
+import { messageOf, notify } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
 
 const GSHEET_RE = /^https:\/\/docs\.google\.com\/spreadsheets\/(?:u\/\d+\/)?d\/[\w-]{10,}/;
@@ -49,7 +49,7 @@ async function exportRuns(runIds: string[], body: Parameters<typeof api.exportJo
 }
 
 const partial = (failed: unknown[], runs: number, verb: string) =>
-  failed.length > 0 && notify.error(failed[0], `${verb} ${runs - failed.length} of ${runs} runs · ${failed.length} failed`);
+  failed.length > 0 && notify.error(null, `${verb} ${runs - failed.length} of ${runs} runs · ${failed.length} failed: ${messageOf(failed[0], 'unknown error')}`);
 
 async function preview(mode: 'apply' | 'checks', runIds: string[], sheetUrl?: string, scope?: api.JobApplyExportScope): Promise<Preview> {
   if (mode === 'checks') {
