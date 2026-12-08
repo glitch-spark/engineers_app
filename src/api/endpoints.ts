@@ -4236,3 +4236,80 @@ export const getRoundLiveSessions = (ivId: string, sid: string) =>
 /** Ready evaluation scores of the profile's interviews, oldest round first. */
 export const getEvaluationTrend = (accountId: string) =>
   apiFetch<{ points: EvaluationTrendPoint[] }>(`/accounts/${accountId}/evaluation-trend`);
+
+// ---------- Jobs page ----------
+
+export interface JobsSettings {
+  accountIds: string[];
+  resumeModel: string | null;
+  minMatch: number;
+}
+
+export interface JobsSettingsOut extends JobsSettings {
+  defaults: { resumeModel: string };
+}
+
+export interface JobDay {
+  day: string;
+  scrape: Record<string, unknown> | null;
+  newJobs: number;
+  approved: number;
+  skipped: number;
+  toReview: number;
+  applied: { people: number; jobs: number };
+  ai: { readings: number; costUsd: number };
+  mine: { ready: number; tailored: number; applied: number };
+}
+
+export type JobsStep = 'ready' | 'tailored' | 'applied' | 'hidden';
+
+export type ProfileState = 'not_eligible' | 'fixed' | 'low' | 'tailoring' | 'tailored' | 'needs_tailor' | 'no_fit';
+
+export interface JobProfileItem {
+  accountId: string;
+  name: string;
+  state: ProfileState;
+  score: number | null;
+  file: string | null;
+  tailoredJobId: string | null;
+  appliedAt: string | null;
+}
+
+export interface JobRowItem {
+  rowId: string;
+  url: string;
+  company: string;
+  title: string;
+  location: string;
+  postedDate: string | null;
+  companySize: string | null;
+  checks: string[];
+  topScore: number | null;
+  origin: string;
+  hidden: boolean;
+  profiles: JobProfileItem[];
+}
+
+export const getJobsSettings = () => apiFetch<JobsSettingsOut>('/jobs/settings');
+
+export const putJobsSettings = (s: JobsSettings) => putJSON<JobsSettingsOut>('/jobs/settings', s);
+
+export const listJobDays = (limit = 30) => apiFetch<JobDay[]>(`/jobs/days?limit=${limit}`);
+
+/** Opens the day: the caller's run with every approved job so far (`runId` null past retention). */
+export const syncJobDay = (day: string) =>
+  postJSON<{ runId: string | null; added: number; status: string | null }>(`/jobs/days/${day}/sync`, {});
+
+export const listJobRows = (day: string, step: JobsStep, runId?: string) =>
+  apiFetch<{ runId: string | null; minMatch: number; items: JobRowItem[]; counts: Record<JobsStep, number> }>(
+    `/jobs/days/${day}/rows?step=${step}${runId ? `&runId=${encodeURIComponent(runId)}` : ''}`);
+
+export const setJobRowHidden = (rowId: string, hidden: boolean) =>
+  putJSON<{ rowId: string; hidden: boolean }>(`/jobs/rows/${rowId}/hidden`, { hidden });
+
+export const addJob = (day: string, body: { url: string; company?: string; description?: string }) =>
+  postJSON<{ rowId: string; runId: string }>(`/jobs/days/${day}/add`, body);
+
+/** `form` carries `file` or `sheetUrl`. */
+export const importJobSheet = (day: string, form: FormData) =>
+  apiFetch<{ added: number; skipped: number }>(`/jobs/days/${day}/import-sheet`, { method: 'POST', body: form });
