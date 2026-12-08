@@ -4313,6 +4313,9 @@ export const listJobRows = (day: string, step: JobsStep, runId?: string) =>
   apiFetch<{ runId: string | null; minMatch: number; items: JobRowItem[]; counts: Record<JobsStep, number> }>(
     `/jobs/days/${day}/rows?step=${step}${runId ? `&runId=${encodeURIComponent(runId)}` : ''}`);
 
+/** One job with ALL the caller's selected profiles (the side panel); the table's rows list only the tab's. */
+export const getJobRow = (rowId: string) => apiFetch<JobRowItem>(`/jobs/rows/${rowId}`);
+
 export const setJobRowHidden = (rowId: string, hidden: boolean) =>
   putJSON<{ rowId: string; hidden: boolean }>(`/jobs/rows/${rowId}/hidden`, { hidden });
 

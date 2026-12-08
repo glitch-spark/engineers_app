@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { SWRConfig } from 'swr';
 import StepTable from './StepTable';
 
-const api = vi.hoisted(() => ({ listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn(), getJobApplyRow: vi.fn() }));
+const api = vi.hoisted(() => ({ listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn(), getJobApplyRow: vi.fn(), getJobRow: vi.fn() }));
 const dl = vi.hoisted(() => ({ saveResumes: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 vi.mock('../jobApplies/download', () => dl);
@@ -34,11 +34,16 @@ afterEach(() => { noCoverLetter(); cleanup(); vi.clearAllMocks(); vi.useRealTime
 describe('StepTable', () => {
   it('opens the side panel from a job row and its Tailor reuses the table handler', async () => {
     api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
+    api.getJobRow.mockResolvedValue(job('a', 'Acme', [prof('Ana', 'needs_tailor')]));
     renderTable();
     fireEvent.click(await screen.findByRole('button', { name: 'Open Acme' }));
     expect(await screen.findByDisplayValue('JD')).toBeTruthy();
+    api.listJobRows.mockResolvedValue(page([job('b', 'Beta', [prof('Raj', 'fixed', { score: 90 })])])); // 'a' leaves the tab
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tailor' }));
     await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a'] }));
+    // the row leaves this tab after tailoring, yet the panel stays on it
+    await waitFor(() => expect(screen.queryByText('Acme', { selector: 'span' })).toBeNull());
+    expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
   it('shows chips per tab: applied shows only applied profiles', async () => {

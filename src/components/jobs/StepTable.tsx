@@ -46,7 +46,6 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
     refreshInterval: (d) => (d?.items.some(isTailoring) ? 5000 : 0),
   });
   const items = data?.items ?? [];
-  const open = items.find((r) => r.rowId === openId);
   const ids = items.map((r) => r.rowId);
   const picked = ids.filter((id) => selected.has(id));
   const hiddenCount = data?.counts.hidden ?? 0;
@@ -151,8 +150,8 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
         body={confirm && `Tailor ${confirm.queued} resume${s(confirm.queued)} for ${confirm.rowIds.length} job${s(confirm.rowIds.length)}${modelCostUsd == null ? '' : ` · about ${formatUsd(modelCostUsd * confirm.queued)}`}`}
         onCancel={() => setConfirm(null)}
         onConfirm={() => { const c = confirm; setConfirm(null); if (c) void tailor(c.rowIds); }} />
-      {open && (
-        <JobSidePanel row={open} step={view} minMatch={minMatch} onClose={() => setOpenId(null)}
+      {openId && (
+        <JobSidePanel rowId={openId} step={view} minMatch={minMatch} onClose={() => setOpenId(null)}
           onTailor={(rowIds) => void tailor(rowIds)} onDownload={download} onHide={(rowIds, h) => void hide(rowIds, h)}
           onChanged={() => { void mutate(); onChanged(); }} />
       )}

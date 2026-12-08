@@ -5,7 +5,7 @@ import { SWRConfig } from 'swr';
 import JobSidePanel from './JobSidePanel';
 
 const api = vi.hoisted(() => ({
-  getJobApplyRow: vi.fn(), updateJobApplyRowInfo: vi.fn(), tailorJobApplyRow: vi.fn(), getResumeJob: vi.fn(),
+  getJobRow: vi.fn(), getJobApplyRow: vi.fn(), updateJobApplyRowInfo: vi.fn(), tailorJobApplyRow: vi.fn(), getResumeJob: vi.fn(),
   regenerateCoverLetter: vi.fn(), askResumeJobScreening: vi.fn(), listResumeModels: vi.fn(),
 }));
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
@@ -15,9 +15,10 @@ const prof = (name: string, state: string, extra = {}) => ({ accountId: name, na
 const row = (profiles: unknown[]) => ({ rowId: 'a', url: 'https://x/a', company: 'Acme', title: 'Engineer', location: 'Remote', postedDate: null, companySize: null, checks: ['No clearance'], topScore: 80, origin: 'scrape', hidden: false, profiles }) as never;
 const handlers = () => ({ onClose: vi.fn(), onTailor: vi.fn(), onDownload: vi.fn(), onHide: vi.fn(), onChanged: vi.fn() });
 const renderPanel = (r: unknown, step: 'ready' | 'tailored' | 'applied' | 'hidden' = 'tailored', h = handlers()) => {
+  api.getJobRow.mockResolvedValue(r);
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <JobSidePanel row={r as never} step={step} minMatch={80} {...h} />
+      <JobSidePanel rowId="a" step={step} minMatch={80} {...h} />
     </SWRConfig>,
   );
   return h;
@@ -101,5 +102,22 @@ describe('JobSidePanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Download PDFs' }));
     expect(h2.onDownload).toHaveBeenCalledWith(['a']);
     expect(screen.queryByRole('button', { name: 'Hide for me' })).toBeNull();
+  });
+
+  it('lists every selected profile from the single-row endpoint, whatever the tab', async () => {
+    renderPanel(row([prof('Ana', 'tailored', { appliedAt: new Date().toISOString(), tailoredJobId: 'j1' }), prof('Raj', 'needs_tailor')]), 'tailored');
+    expect(await screen.findByText(/✓ Ana applied/)).toBeTruthy();
+    expect(screen.getByText(/Raj · needs tailoring/)).toBeTruthy();
+    expect(screen.getByText(/via Bid Track/)).toBeTruthy();
+  });
+
+  it('reports a partial re-tailor failure, still refreshes and clears the edit', async () => {
+    api.tailorJobApplyRow.mockRejectedValueOnce(new Error('daily limit')).mockResolvedValue({ tailored: {} });
+    const h = renderPanel(row([tailoredAna, prof('Raj', 'tailored', { tailoredJobId: 'j2' })]));
+    fireEvent.change(await screen.findByDisplayValue('Build things.'), { target: { value: 'New text' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save & re-tailor' }));
+    await waitFor(() => expect(h.onChanged).toHaveBeenCalled());
+    expect(api.tailorJobApplyRow).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
 });

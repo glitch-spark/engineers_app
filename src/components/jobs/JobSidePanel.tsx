@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
-import type { JobProfileItem, JobRowItem, JobsStep } from '../../api/endpoints';
+import type { JobProfileItem, JobsStep } from '../../api/endpoints';
 import SidePanel from '../SidePanel';
 import ApplicationQuestions from '../interview/ApplicationQuestions';
 import { chipText } from '../../lib/jobsChips';
@@ -27,8 +27,8 @@ function ProfileQuestions({ p, onChanged }: { p: JobProfileItem; onChanged: () =
  * cover letter and application questions. The table's handlers do the step actions; the applied status is read-only
  * (Bid Track records it).
  */
-export default function JobSidePanel({ row, step, minMatch, onClose, onTailor, onDownload, onHide, onChanged }: {
-  row: JobRowItem;
+export default function JobSidePanel({ rowId, step, minMatch, onClose, onTailor, onDownload, onHide, onChanged }: {
+  rowId: string;
   step: JobsStep;
   minMatch: number;
   onClose: () => void;
@@ -38,45 +38,58 @@ export default function JobSidePanel({ row, step, minMatch, onClose, onTailor, o
   /** Rows may have moved: refresh the table. */
   onChanged: () => void;
 }) {
-  const { data } = useSWR(['job-apply-row', row.rowId], () => api.getJobApplyRow(row.rowId));
+  // Every selected profile (the table's rows only list the tab's), and the panel stays on this job when it moves tab.
+  const { data: row, mutate: reloadRow } = useSWR(['jobs-row', rowId], () => api.getJobRow(rowId), {
+    refreshInterval: (d) => (d?.profiles.some((p) => p.state === 'tailoring') ? 5000 : 0),
+  });
+  const { data } = useSWR(['job-apply-row', rowId], () => api.getJobApplyRow(rowId));
   const [edit, setEdit] = useState<{ rowId: string; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
-  const jd = edit?.rowId === row.rowId ? edit.text : (data?.jdText ?? '');
+  const jd = edit?.rowId === rowId ? edit.text : (data?.jdText ?? '');
   const dirty = !!data && jd !== (data.jdText ?? '');
-  const retailor = row.profiles.filter((p) => p.state === 'tailored' && !p.appliedAt);
-  const withResume = row.profiles.filter(hasResume);
-  const rowIds = [row.rowId];
-  const tailoring = row.profiles.some((p) => p.state === 'tailoring');
+  const profiles = row?.profiles ?? [];
+  const retailor = profiles.filter((p) => p.state === 'tailored' && !p.appliedAt);
+  const withResume = profiles.filter(hasResume);
+  const rowIds = [rowId];
+  const tailoring = profiles.some((p) => p.state === 'tailoring');
+  // A previous PDF stays downloadable while its re-tailor runs (the server keeps serving it).
+  const hasPdf = profiles.some((p) => p.tailoredJobId);
 
   async function save(andRetailor: boolean) {
     setSaving(true);
     try {
-      await api.updateJobApplyRowInfo(row.rowId, { jdText: jd });
-      if (andRetailor) {
-        // The old PDF stays downloadable until the new one completes (server side).
-        await Promise.all(retailor.map((p) => api.tailorJobApplyRow(row.rowId, { accountId: p.accountId })));
-        notify.success(`Re-tailoring ${retailor.length} resume${retailor.length === 1 ? '' : 's'}`);
-      } else notify.success('Saved for everyone who uses this link');
-      setEdit(null);
-      onChanged();
+      await api.updateJobApplyRowInfo(rowId, { jdText: jd });
     } catch (e) {
       notify.error(e, 'Could not save the description');
-    } finally {
       setSaving(false);
+      return;
     }
+    // Saved: whatever happens next, the edit is no longer pending.
+    setEdit(null);
+    if (andRetailor) {
+      // The server keeps the old PDF downloadable until the new one completes.
+      const res = await Promise.allSettled(retailor.map((p) => api.tailorJobApplyRow(rowId, { accountId: p.accountId })));
+      const failed = res.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+      if (failed.length) notify.error(failed[0].reason, `Saved; ${res.length - failed.length} of ${res.length} re-tailored`);
+      else notify.success(`Saved; re-tailoring ${res.length} resume${res.length === 1 ? '' : 's'}`);
+    } else notify.success('Saved for everyone who uses this link');
+    void reloadRow();
+    onChanged();
+    setSaving(false);
   }
 
   const btn = 'btn text-sm';
   return (
-    <SidePanel open title={row.company} subtitle={row.title} onClose={onClose} dirty={dirty}
+    <SidePanel open title={row?.company ?? ''} subtitle={row?.title} onClose={onClose} dirty={dirty}
       footer={
         <>
           {step === 'ready' && <button type="button" className={btn} disabled={tailoring} onClick={() => onTailor(rowIds)}>{tailoring ? 'Tailoring…' : 'Tailor'}</button>}
-          {(step === 'tailored' || step === 'applied') && <button type="button" className={btn} onClick={() => onDownload(rowIds)}>Download PDFs</button>}
+          {(step === 'tailored' || step === 'applied' || (step === 'ready' && hasPdf)) && <button type="button" className={btn} onClick={() => onDownload(rowIds)}>Download PDFs</button>}
           {(step === 'ready' || step === 'tailored') && <button type="button" className={btn} onClick={() => onHide(rowIds, true)}>Hide for me</button>}
           {step === 'hidden' && <button type="button" className={btn} onClick={() => onHide(rowIds, false)}>Unhide</button>}
         </>
       }>
+      {!row ? <p role="status" className="text-sm text-muted">Loading…</p> : (
       <div className="space-y-5 text-sm">
         <section className="space-y-1">
           <p className="text-muted">{row.location}{row.postedDate ? ` · ${row.postedDate}` : ''}{row.topScore != null ? ` · Match ${row.topScore}` : ''}</p>
@@ -87,7 +100,7 @@ export default function JobSidePanel({ row, step, minMatch, onClose, onTailor, o
         <section className="space-y-2">
           <label htmlFor="jsp-desc" className="block text-xs font-medium text-muted">Description</label>
           <textarea id="jsp-desc" className="input w-full text-sm" rows={8} value={jd} disabled={!data}
-            onChange={(e) => setEdit({ rowId: row.rowId, text: e.target.value })} />
+            onChange={(e) => setEdit({ rowId, text: e.target.value })} />
           {dirty && (
             <div className="flex gap-2">
               <button type="button" className={btn} disabled={saving} onClick={() => void save(false)}>Save</button>
@@ -99,7 +112,7 @@ export default function JobSidePanel({ row, step, minMatch, onClose, onTailor, o
         <section className="space-y-2">
           <h3 className="text-xs font-medium text-muted">Profiles</h3>
           <ul className="space-y-2">
-            {row.profiles.map((p) => (
+            {profiles.map((p) => (
               <li key={p.accountId} className="rounded border border-zinc-200 p-2 dark:border-zinc-700">
                 <p>{chipText(p, minMatch)}</p>
                 <p className="text-muted">{p.file ?? 'No resume yet'}</p>
@@ -112,10 +125,11 @@ export default function JobSidePanel({ row, step, minMatch, onClose, onTailor, o
         {withResume.length > 0 && (
           <section className="space-y-4">
             <h3 className="text-xs font-medium text-muted">Application questions</h3>
-            {withResume.map((p) => <ProfileQuestions key={p.accountId} p={p} onChanged={onChanged} />)}
+            {withResume.map((p) => <ProfileQuestions key={p.accountId} p={p} onChanged={() => { void reloadRow(); onChanged(); }} />)}
           </section>
         )}
       </div>
+      )}
     </SidePanel>
   );
 }
