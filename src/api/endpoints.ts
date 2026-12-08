@@ -3953,6 +3953,8 @@ export type ScrapedJob = {
   url: string;
   title: string;
   company: string;
+  /** The company is a reposter / aggregator (Workday relist, ClearanceJobs, Jobgether): the real employer is not named. */
+  employerHidden?: boolean;
   companySize: string | null;
   sizeBand: SizeBand;
   role: ScrapedRole;
@@ -4328,6 +4330,8 @@ export interface JobRowItem {
   day?: string | null;
   url: string;
   company: string;
+  /** See ScrapedJob.employerHidden. */
+  employerHidden?: boolean;
   title: string;
   location: string;
   postedDate: string | null;

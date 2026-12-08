@@ -8,6 +8,7 @@ import { notify } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
 import ConfirmDialog from '../ConfirmDialog';
 import LoadingSpinner from '../LoadingSpinner';
+import CompanyLine from '../jobs/CompanyLine';
 import { DECIDED, jobFit, jobWarning, postedAge } from './reviewFacts';
 
 type Field = api.JobEditField;
@@ -241,7 +242,7 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
           <h2 className="text-lg font-bold leading-snug text-strong">{job.title || '(no title)'}</h2>
           <button type="button" className="btn-icon" onClick={() => guard(onClose)} aria-label="Close panel">✕</button>
         </div>
-        <div className="text-body">{[job.company, job.location].filter(Boolean).join(' · ')}</div>
+        <div className="text-body"><CompanyLine company={job.company} location={job.location} employerHidden={job.employerHidden} /></div>
         <div className="text-[13px] text-muted">
           {[jobFit(job), age && `posted ${age} ago`].filter(Boolean).join(' · ')}
         </div>
