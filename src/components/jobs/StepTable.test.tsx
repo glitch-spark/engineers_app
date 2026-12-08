@@ -264,11 +264,11 @@ describe('StepTable', () => {
       minMatch: 80, runStatus: 'done', items, counts: { ready: items.length, tailored: 0, applied: 0, hidden: 0 },
       pagination: { ...p, limit: 50, total: items.length, hasNext: p.page < p.totalPages, hasPrev: p.page > 1 },
     });
-    const renderAll = (step: 'ready' | 'tailored' = 'ready', dayLink = vi.fn(() => vi.fn())) => {
+    const renderAll = (step: 'ready' | 'tailored' = 'ready', dayLink = vi.fn(() => vi.fn()), onCounts = vi.fn()) => {
       render(
         <MemoryRouter>
           <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-            <StepTable day="all" step={step} minMatch={80} modelCostUsd={0.05} onChanged={vi.fn()} q="acme" profile="Ana" dayLink={dayLink} />
+            <StepTable day="all" step={step} minMatch={80} modelCostUsd={0.05} onChanged={vi.fn()} q="acme" profile="Ana" dayLink={dayLink} onCounts={onCounts} />
           </SWRConfig>
         </MemoryRouter>,
       );
@@ -318,6 +318,68 @@ describe('StepTable', () => {
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Cancel tailoring' }));
       await waitFor(() => expect(api.cancelJobApplyTailoring).toHaveBeenCalledTimes(2));
       expect(api.cancelJobApplyTailoring.mock.calls.map((c) => c[0])).toEqual(['r1', 'r2']);
+    });
+
+    it('reports its counts to the page (the tab pills)', async () => {
+      const onCounts = vi.fn();
+      renderAll('ready', vi.fn(() => vi.fn()), onCounts);
+      await waitFor(() => expect(onCounts).toHaveBeenCalledWith({ ready: 2, tailored: 0, applied: 0, hidden: 0 }));
+    });
+
+    it('when the jobs span more pages, bulk actions say they act on this page', async () => {
+      api.listAllJobRows.mockResolvedValue({ ...allPage([at(job('a', 'Acme', [prof('Ana', 'needs_tailor')]), 'r1', '2026-12-07')], { page: 1, totalPages: 3 }), pagination: { page: 1, limit: 50, total: 120, totalPages: 3, hasNext: true, hasPrev: false } });
+      renderAll();
+      expect(await screen.findByRole('button', { name: 'Tailor 1 on this page' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+      expect(await screen.findByRole('menuitem', { name: 'Cancel tailoring on this page' })).toBeTruthy();
+      expect(screen.getByRole('menuitem', { name: 'Retry failed on this page' })).toBeTruthy();
+      cleanup();
+      api.listAllJobRows.mockResolvedValue({ ...allPage([at(job('b', 'Beta', [prof('Ana', 'tailored')]), 'r2', '2026-12-05')]), pagination: { page: 1, limit: 50, total: 120, totalPages: 3, hasNext: true, hasPrev: false } });
+      renderAll('tailored');
+      expect(await screen.findByRole('button', { name: 'Download 1 on this page' })).toBeTruthy();
+    });
+
+    it('a tailor that fails for one run reports the partial result', async () => {
+      const err = vi.spyOn(notify, 'error').mockImplementation(() => '');
+      api.tailorAllJobApplies.mockImplementation(async (id: string) => { if (id === 'r2') throw new Error('daily limit'); return { queued: 1, skippedCap: 0, skipped: 0 }; });
+      renderAll();
+      fireEvent.click(await screen.findByLabelText('Select all'));
+      fireEvent.click(screen.getByRole('button', { name: 'Tailor 2' }));
+      await waitFor(() => expect(err).toHaveBeenCalledWith(expect.any(Error), 'Queued 1 of 2 runs · 1 failed'));
+      err.mockRestore();
+    });
+
+    it('polls while a run on this page is scoring, and stops after 10 minutes with a note', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      api.listAllJobRows.mockResolvedValue({ ...allPage([at(job('a', 'Acme', []), 'r1', '2026-12-07')]), runStatus: 'running' });
+      renderAll();
+      await screen.findByText('Acme · Remote');
+      const n = api.listAllJobRows.mock.calls.length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+      expect(api.listAllJobRows.mock.calls.length).toBeGreaterThan(n);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000); });
+      expect(await screen.findByText(/Still scoring/)).toBeTruthy();
+      const m = api.listAllJobRows.mock.calls.length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(api.listAllJobRows.mock.calls.length).toBe(m);
+    });
+
+    it('goes back a page when an action empties the last one', async () => {
+      api.listAllJobRows.mockImplementation(async (_s: string, p: { page: number }) => (p.page === 2
+        ? { ...allPage([at(job('z', 'Zeta', []), 'r1', '2026-12-07')], { page: 2, totalPages: 2 }) }
+        : allPage([at(job('a', 'Acme', []), 'r1', '2026-12-07')], { page: 1, totalPages: 2 })));
+      renderAll();
+      await screen.findByText('Acme · Remote');
+      fireEvent.click(screen.getAllByRole('button', { name: /Next/ })[0]);
+      await screen.findByText('Zeta · Remote');
+      api.listAllJobRows.mockImplementation(async (_s: string, p: { page: number }) => (p.page === 2
+        ? { ...allPage([], { page: 2, totalPages: 1 }), pagination: { page: 2, limit: 50, total: 1, totalPages: 1, hasNext: false, hasPrev: true } }
+        : allPage([at(job('a', 'Acme', []), 'r1', '2026-12-07')])));
+      api.setJobRowHidden.mockResolvedValue({});
+      fireEvent.click(screen.getByLabelText('Select Zeta'));
+      fireEvent.click(screen.getByRole('button', { name: 'Hide for me' }));
+      expect(await screen.findByText('Acme · Remote')).toBeTruthy();
+      await waitFor(() => expect(api.listAllJobRows).toHaveBeenLastCalledWith('ready', { q: 'acme', profile: 'Ana', page: 1, limit: 50 }));
     });
 
     it('pages', async () => {

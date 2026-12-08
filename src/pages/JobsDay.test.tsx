@@ -29,11 +29,18 @@ vi.mock('../components/jobScraper/DayReview', async () => {
 const auth = vi.hoisted(() => ({ role: 'staff' }));
 vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
 vi.mock('../components/jobScraper/ScraperControls', () => ({ default: () => <p>scraper controls</p> }));
-vi.mock('../components/jobs/StepTable', () => ({
-  default: ({ step, ...p }: { step: string; day: string; runId?: string; q: string; profile: string; dayLink?: (d: string) => unknown }) => (
-    <><p>table {step}</p><p data-testid="table-props">{JSON.stringify({ day: p.day, runId: p.runId, q: p.q, profile: p.profile, dayLink: !!p.dayLink })}</p></>
-  ),
-}));
+// Like the real table, it reports the counts of its response (All days takes the tab pills from it).
+const tableCounts = vi.hoisted(() => ({ value: { ready: 5, tailored: 4, applied: 3, hidden: 0 } }));
+vi.mock('../components/jobs/StepTable', async () => {
+  const { useEffect } = await import('react');
+  return {
+    default: ({ step, ...p }: { step: string; day: string; runId?: string; q: string; profile: string; dayLink?: (d: string) => unknown; onCounts?: (c: unknown) => void }) => {
+      const { onCounts } = p;
+      useEffect(() => { onCounts?.(tableCounts.value); }, [onCounts]);
+      return <><p>table {step}</p><p data-testid="table-props">{JSON.stringify({ day: p.day, runId: p.runId, q: p.q, profile: p.profile, dayLink: !!p.dayLink })}</p></>;
+    },
+  };
+});
 vi.mock('../components/jobs/OlderResumesDialog', () => ({ default: () => <p>older resumes dialog</p> }));
 vi.mock('../components/jobs/SettingsDrawer', () => ({ default: ({ open }: { open: boolean }) => (open ? <p>drawer open</p> : null) }));
 
@@ -86,9 +93,18 @@ describe('JobsDay', () => {
     expect(screen.queryByRole('link', { name: 'Resume history' })).toBeNull();
   });
 
+  it('a single day does not load the days list until the Day picker is used', async () => {
+    renderAt();
+    await screen.findByRole('tab', { name: /^Needs tailoring/ });
+    expect(api.listJobDays).not.toHaveBeenCalled();
+    fireEvent.focus(screen.getByLabelText('Day'));
+    await waitFor(() => expect(api.listJobDays).toHaveBeenCalledTimes(1));
+  });
+
   it('the Day picker offers All days (last 30) and the days, and navigates', async () => {
     renderAt();
     const picker = await screen.findByLabelText('Day') as HTMLSelectElement;
+    fireEvent.focus(picker);
     await waitFor(() => expect([...picker.options].map((o) => o.textContent)).toEqual(['All days (last 30)', 'Mon 7 Dec', 'Sun 6 Dec']));
     expect(picker.value).toBe('2026-12-07');
     fireEvent.change(picker, { target: { value: 'all' } });
@@ -98,17 +114,18 @@ describe('JobsDay', () => {
     expect(await screen.findByRole('heading', { name: 'Jobs · Sun 6 Dec' })).toBeTruthy();
   });
 
-  it('All days: counts across days, Review disabled ("Pick a day to review"), the table spans every day', async () => {
+  it('All days: counts from the table, Review disabled with its reason shown, the table spans every day', async () => {
     renderAt('/jobs/days/all');
     expect(await screen.findByRole('heading', { name: 'Jobs · All days' })).toBeTruthy();
     await waitFor(() => expect(selected()).toMatch(/^Needs tailoring 5/));
-    const review = screen.getByRole('tab', { name: /^Review 12/ }) as HTMLButtonElement;
+    const review = await screen.findByRole('tab', { name: /^Review 12/ }) as HTMLButtonElement;
     expect(review.disabled).toBe(true);
+    expect(review.textContent).toContain('pick a day');
     expect(review.title).toBe('Pick a day to review');
     expect(screen.getByRole('tab', { name: /^Resumes ready 4/ })).toBeTruthy();
     expect(screen.getByRole('tab', { name: /^Applied 3/ })).toBeTruthy();
     expect(props()).toEqual({ day: 'all', q: '', profile: '', dayLink: true });
-    expect(api.listAllJobRows).toHaveBeenCalledWith('ready', { q: '', profile: '', limit: 1 });
+    expect(api.listAllJobRows).not.toHaveBeenCalled(); // no separate counts call
     expect(api.syncJobDay).not.toHaveBeenCalled();
     expect(api.getScrapeDay).not.toHaveBeenCalled();
     // import is per day
@@ -116,9 +133,10 @@ describe('JobsDay', () => {
     expect(screen.queryByRole('menuitem', { name: 'Import jobs from sheet…' })).toBeNull();
   });
 
-  it('All days with ?step=review says to pick a day', async () => {
+  it('All days with ?step=review opens the first usable step instead', async () => {
     renderAt('/jobs/days/all?step=review');
-    expect(await screen.findByText('Pick a day to review: Review works one day at a time.')).toBeTruthy();
+    expect(await screen.findByText('table ready')).toBeTruthy();
+    expect(selected()).toMatch(/^Needs tailoring/);
   });
 
   it('search and profile filter the steps: counts and table', async () => {

@@ -30,16 +30,26 @@ const COUNTS = ['ready', 'readyTemplate', 'readyTailored', 'added', 'waiting', '
 
 /**
  * Apply rows of jobs from several runs (the Jobs page's All days scope): each run exports its own jobs of the scope,
- * one after the other into the same tab; the counts add up.
+ * one after the other into the same tab; the counts add up. A run that fails doesn't stop the others (`failed`);
+ * throws when every run failed.
  */
-async function exportRuns(runIds: string[], body: Parameters<typeof api.exportJobApplySheet>[1]): Promise<api.JobApplyExportResult> {
+async function exportRuns(runIds: string[], body: Parameters<typeof api.exportJobApplySheet>[1]) {
   let out: api.JobApplyExportResult | null = null;
+  const failed: unknown[] = [];
   for (const id of runIds) {
-    const r = await api.exportJobApplySheet(id, body);
-    out = out ? { ...r, ...Object.fromEntries(COUNTS.map((k) => [k, (out![k] ?? 0) + (r[k] ?? 0)])) } : r;
+    try {
+      const r = await api.exportJobApplySheet(id, body);
+      out = out ? { ...r, ...Object.fromEntries(COUNTS.map((k) => [k, (out![k] ?? 0) + (r[k] ?? 0)])) } : r;
+    } catch (e) {
+      failed.push(e);
+    }
   }
-  return out!;
+  if (!out) throw failed[0];
+  return { ...out, failed };
 }
+
+const partial = (failed: unknown[], runs: number, verb: string) =>
+  failed.length > 0 && notify.error(failed[0], `${verb} ${runs - failed.length} of ${runs} runs · ${failed.length} failed`);
 
 async function preview(mode: 'apply' | 'checks', runIds: string[], sheetUrl?: string, scope?: api.JobApplyExportScope): Promise<Preview> {
   if (mode === 'checks') {
@@ -47,6 +57,7 @@ async function preview(mode: 'apply' | 'checks', runIds: string[], sheetUrl?: st
     return { sheetUrl: r.sheetUrl, sheetTitle: r.sheetTitle, serviceAccount: r.serviceAccount, checks: { tab: r.tab, jobs: r.jobs } };
   }
   const r = await exportRuns(runIds, { sheetUrl, dryRun: true, ...scope });
+  partial(r.failed, runIds.length, 'Checked');
   return { sheetUrl: r.sheetUrl, sheetTitle: r.sheetTitle, serviceAccount: r.serviceAccount, apply: r };
 }
 
@@ -155,6 +166,7 @@ export default function ExportSheetDialog({
         exportedToast(`Wrote ${res.jobs} job${s(res.jobs)} to “${res.tab}”`, res.sheetUrl);
       } else {
         const res = await exportRuns(runIds, { sheetUrl: trimmed, ...scope });
+        partial(res.failed, runIds.length, 'Exported');
         exportedToast(
           `Added ${res.added} row${s(res.added)} to “${res.tab}”` +
             (res.waiting ? ` · ${res.waiting} wait for tailoring: export again when they’re ready` : ''),

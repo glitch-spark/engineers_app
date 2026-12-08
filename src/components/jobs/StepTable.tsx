@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import useSWR from 'swr';
 import {
@@ -30,13 +30,14 @@ const s = (n: number) => (n === 1 ? '' : 's');
 const capped = (n: number) => `Daily limit reached · ${n} not queued`;
 
 const PAGE = 50; // All days scope
+const POLL_CAP = 10 * 60_000; // All days: stop polling a run that looks stuck
 
 /**
  * Steps 2 to 4 of a day, or of every day still kept (`day` "all": paged, with a Day column; each job's actions go to
  * its own day's run). Jobs with per-profile chips, row and bulk actions. Tailoring is the only AI action here and
  * never asks for cover letters.
  */
-export default function StepTable({ day, runId, step, minMatch, modelCostUsd, onChanged, q = '', profile = '', dayLink }: {
+export default function StepTable({ day, runId, step, minMatch, modelCostUsd, onChanged, onCounts, q = '', profile = '', dayLink }: {
   /** A day, or "all". */
   day: string;
   /** The day's run (a day); in All days each job carries its own. */
@@ -52,6 +53,8 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   modelCostUsd: number | null;
   /** Counts on the tabs may have moved. */
   onChanged: () => void;
+  /** Each response's counts (All days takes the tab pills from here). */
+  onCounts?: (counts: Record<JobsStep, number>) => void;
 }) {
   const [showHidden, setShowHidden] = useState(false);
   const view: JobsStep = showHidden ? 'hidden' : step;
@@ -63,12 +66,23 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const openId = open?.rowId ?? null;
   const [pageNo, setPageNo] = useState(1);
   const all = day === 'all';
+  const [stuck, setStuck] = useState(false); // All days: a page run kept scoring past POLL_CAP
 
   const { data, error, mutate } = useSWR<JobRowsResult>(['jobs-table', day, view, runId, q, profile, all ? pageNo : 0],
     () => (all ? listAllJobRows(view, { q, profile, page: pageNo, limit: PAGE }) : listJobRows(day, view, runId, { q, profile })), {
     revalidateOnFocus: false,
-    refreshInterval: (d) => (d?.items.some(isTailoring) ? 5000 : scoringPoll(d?.runStatus)),
+    refreshInterval: (d) => (d?.items.some(isTailoring) ? 5000 : stuck ? 0 : scoringPoll(d?.runStatus)),
   });
+  // All days: the server says "running" only for runs of this page's jobs; stop after POLL_CAP and say so.
+  const scoring = all && scoringPoll(data?.runStatus) > 0;
+  useEffect(() => {
+    if (!scoring) return setStuck(false);
+    const t = window.setTimeout(() => setStuck(true), POLL_CAP);
+    return () => window.clearTimeout(t);
+  }, [scoring]);
+  useEffect(() => { if (data) onCounts?.(data.counts); }, [data, onCounts]);
+  // An action emptied the last page: go back one.
+  useEffect(() => { if (all && data && !data.items.length && pageNo > 1) setPageNo((p) => p - 1); }, [all, data, pageNo]);
   const items = data?.items ?? [];
   const ids = items.map((r) => r.rowId);
   const picked = ids.filter((id) => selected.has(id));
@@ -85,6 +99,8 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
     return [...m];
   };
   const runs = runId ? [runId] : [...new Set(items.map((r) => r.runId).filter((r): r is string => !!r))];
+  // All days lists one page at a time: say so when there's more than this page.
+  const onPage = all && (data?.pagination?.total ?? 0) > ids.length ? ' on this page' : '';
   const sum = <T extends object>(rs: T[], k: keyof T) => rs.reduce((n, r) => n + (Number(r[k]) || 0), 0);
 
   async function run(fn: () => Promise<unknown>, fail: string) {
@@ -100,12 +116,19 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
       setBusy(false);
     }
   }
+  /** Tailor (or count) per run; one run failing doesn't stop the others. Throws when every run failed. */
   const tailorRuns = async (rowIds: string[], dryRun?: boolean) => {
-    const rs = await Promise.all(byRun(rowIds).map(([id, ids]) => tailorAllJobApplies(id, dryRun ? { rowIds: ids, dryRun } : { rowIds: ids })));
-    return { queued: sum(rs, 'queued'), skippedCap: sum(rs, 'skippedCap') };
+    const settled = await Promise.allSettled(byRun(rowIds).map(([id, ids]) => tailorAllJobApplies(id, dryRun ? { rowIds: ids, dryRun } : { rowIds: ids })));
+    const rs = settled.flatMap((x) => (x.status === 'fulfilled' ? [x.value] : []));
+    const bad = settled.flatMap((x) => (x.status === 'rejected' ? [x.reason as unknown] : []));
+    if (bad.length && !rs.length) throw bad[0];
+    return { queued: sum(rs, 'queued'), skippedCap: sum(rs, 'skippedCap'), failed: bad.length, total: settled.length, reason: bad[0] };
   };
+  const partial = (r: { failed: number; total: number; reason: unknown }, verb: string) =>
+    r.failed > 0 && notify.error(r.reason, `${verb} ${r.total - r.failed} of ${r.total} runs · ${r.failed} failed`);
   const tailor = (rowIds: string[]) => run(async () => {
     const r = await tailorRuns(rowIds);
+    if (partial(r, 'Queued')) return;
     if (r.queued) notify.success(`Tailoring ${r.queued} resume${s(r.queued)}${r.skippedCap ? ` · ${r.skippedCap} skipped (daily limit)` : ''}`);
     else notify.info(r.skippedCap ? capped(r.skippedCap) : 'Nothing to tailor');
   }, 'Could not start tailoring');
@@ -115,6 +138,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
     setBusy(true);
     try {
       const r = await tailorRuns(ids, true);
+      partial(r, 'Counted');
       if (r.queued) setConfirm({ rowIds: ids, queued: r.queued, cap: r.skippedCap });
       else notify.info(r.skippedCap ? capped(r.skippedCap) : 'Nothing to tailor');
     } catch (e) {
@@ -143,18 +167,18 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
           <>
             {step !== 'applied' && hiddenCount > 0 && <button type="button" className="link mr-auto text-[13px]" onClick={() => switchHidden(true)}>Hidden ({hiddenCount})</button>}
             {step === 'ready' && <ActionMenu label="More actions" className={SKIP_SM} items={[
-              { label: 'Cancel tailoring', onSelect: () => void run(async () => {
+              { label: `Cancel tailoring${onPage}`, onSelect: () => void run(async () => {
                 const cancelled = sum(await Promise.all(runs.map((id) => cancelJobApplyTailoring(id))), 'cancelled');
                 notify.success(cancelled ? `Cancelled ${cancelled} queued resume${s(cancelled)}` : 'Nothing was waiting in the queue');
               }, 'Could not cancel tailoring') },
-              { label: 'Retry failed', onSelect: () => void run(async () => {
+              { label: `Retry failed${onPage}`, onSelect: () => void run(async () => {
                 const reset = sum(await Promise.all(runs.map((id) => retryJobApplyRun(id))), 'reset');
                 notify.success(reset ? `Reading ${reset} job${s(reset)} again` : 'No job failed to load');
               }, 'Could not retry') },
             ]} />}
             {step === 'ready'
-              ? <button type="button" className={APPROVE_SM} disabled={busy || !ids.length} onClick={() => void askTailorAll()}>Tailor all {ids.length}</button>
-              : <button type="button" className={APPROVE_SM} disabled={!ids.length} onClick={() => download(ids)}>Download all {ids.length}</button>}
+              ? <button type="button" className={APPROVE_SM} disabled={busy || !ids.length} onClick={() => void askTailorAll()}>{onPage ? `Tailor ${ids.length}${onPage}` : `Tailor all ${ids.length}`}</button>
+              : <button type="button" className={APPROVE_SM} disabled={!ids.length} onClick={() => download(ids)}>{onPage ? `Download ${ids.length}${onPage}` : `Download all ${ids.length}`}</button>}
           </>
         ) : <button type="button" className="link mr-auto text-[13px]" onClick={() => switchHidden(false)}>← Back to list</button>}
       </div>
@@ -217,6 +241,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
           </table>
         )}
       </div>
+      {stuck && <p role="status" className="text-[13px] text-muted">Still scoring some of these days — refresh the page to check again.</p>}
       {all && <Pagination label="Jobs pages" info={data?.pagination} onPage={(p) => { setPageNo(p); clear(); }} />}
       <ConfirmDialog open={!!confirm} tone="default" title="Tailor all" confirmLabel="Yes, tailor" busy={busy}
         body={confirm && `Tailor ${confirm.queued} resume${s(confirm.queued)} for ${confirm.rowIds.length} job${s(confirm.rowIds.length)}${modelCostUsd == null ? '' : ` · about ${formatUsd(modelCostUsd * confirm.queued)}`}${confirm.cap ? ` · ${confirm.cap} not queued (daily limit)` : ''}`}

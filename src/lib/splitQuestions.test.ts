@@ -73,6 +73,46 @@ describe('splitQuestions', () => {
   });
 });
 
+describe('splitQuestions: form pastes', () => {
+  it('drops answer options (Yes / No / short single words) under a question ending in ? or *', () => {
+    const paste = [
+      'Are you legally authorized to work in the United States? *',
+      'Yes',
+      'No',
+      'Will you now or in the future require sponsorship?',
+      'Yes',
+      'No',
+      'Which shift do you prefer? *',
+      'Mornings',
+      'Evenings',
+      'LinkedIn Profile',
+    ].join('\n');
+    expect(splitQuestions(paste)).toEqual([
+      'Are you legally authorized to work in the United States?', 'Will you now or in the future require sponsorship?',
+      'Which shift do you prefer?', 'LinkedIn Profile',
+    ]);
+  });
+
+  it('options under a numbered question are dropped, not glued on', () => {
+    expect(splitQuestions('1. Can you work on-site in Austin? *\nYes\nNo\n2. Notice period?')).toEqual([
+      'Can you work on-site in Austin?', 'Notice period?',
+    ]);
+  });
+
+  it('strips a) (1) and dash bullets', () => {
+    expect(splitQuestions('a) Why us?\nb) Why now?\n(1) Salary?\n(2) Start date?\n– Visa status?\n— Remote ok?')).toEqual([
+      'Why us?', 'Why now?', 'Salary?', 'Start date?', 'Visa status?', 'Remote ok?',
+    ]);
+  });
+
+  it('a long line that does not end a sentence wraps into the next, even when that one starts with a capital', () => {
+    const paste = 'Please describe the most complex distributed system you have designed and operated in\nProduction, including scale and on-call.\nWhy us?';
+    expect(splitQuestions(paste)).toEqual([
+      'Please describe the most complex distributed system you have designed and operated in Production, including scale and on-call.', 'Why us?',
+    ]);
+  });
+});
+
 describe('numberQuestions', () => {
   it('writes the list back as numbered lines that split the same way', () => {
     const qs = ['Why us?', 'Notice period?'];

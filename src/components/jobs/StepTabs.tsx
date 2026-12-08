@@ -26,7 +26,10 @@ export default function StepTabs({ value, counts, onChange, children, disabled =
 }) {
   return (
     <Tabs ariaLabel="Steps" navGap="mb-0" value={value} onChange={(k) => onChange(k as Step)}
-      tabs={STEPS.map((s) => ({ key: s, label: countLabel(LABEL[s], counts[s], s === value), disabled: !!disabled[s], title: disabled[s] }))}>
+      tabs={STEPS.map((s) => ({
+        key: s, disabled: !!disabled[s], title: disabled[s],
+        label: <>{countLabel(LABEL[s], counts[s], s === value)}{disabled[s] && <span className="text-xs font-normal">· {disabled[s].toLowerCase()}</span>}</>,
+      }))}>
       {children}
     </Tabs>
   );
