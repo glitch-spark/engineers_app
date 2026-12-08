@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SWRConfig } from 'swr';
+import { notify } from '../lib/notify';
 import JobsDay from './JobsDay';
 
 const api = vi.hoisted(() => ({
-  getScrapeDay: vi.fn(), addJob: vi.fn(), syncJobDay: vi.fn(), listJobRows: vi.fn(), getJobsSettings: vi.fn(), listAccounts: vi.fn(), listJobAppliesResumeModels: vi.fn(),
+  getScrapeDay: vi.fn(), previewJobSheet: vi.fn(), importJobSheet: vi.fn(), syncJobDay: vi.fn(), listJobRows: vi.fn(), getJobsSettings: vi.fn(), listAccounts: vi.fn(), listJobAppliesResumeModels: vi.fn(),
 }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 // Like the real DayReview, an approve also refreshes the day's info (the To-review count).
@@ -222,20 +223,68 @@ describe('JobsDay', () => {
     expect(screen.getByText('drawer open')).toBeTruthy();
   });
 
-  it('+ Add job adds to this day and refreshes its rows', async () => {
-    api.addJob.mockResolvedValue({ rowId: 'r1', runId: 'r1' });
+  it('has no Add job button; ⋯ More → Import jobs from sheet… opens the dialog', async () => {
     renderAt();
-    fireEvent.click(await screen.findByRole('button', { name: '+ Add job' }));
-    fireEvent.change(screen.getByLabelText(/Job link/), { target: { value: 'https://x/a' } });
-    fireEvent.change(screen.getByLabelText(/Description/), { target: { value: 'Text' } });
-    const before = api.listJobRows.mock.calls.length;
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    await waitFor(() => expect(api.listJobRows.mock.calls.length).toBeGreaterThan(before));
-    expect(api.addJob).toHaveBeenCalledWith('2026-12-07', expect.objectContaining({ url: 'https://x/a' }));
+    fireEvent.click(await screen.findByRole('button', { name: '⋯ More' }));
+    expect(screen.queryByRole('button', { name: /Add job/ })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Import jobs from sheet…' }));
+    expect(await screen.findByRole('dialog', { name: 'Import jobs from a sheet' })).toBeTruthy();
+    expect(screen.getByText('into Mon 7 Dec')).toBeTruthy();
   });
 
-  it('?add=1 opens Add job (the old /resume lands here)', async () => {
-    renderAt('/jobs/days/2026-12-07?add=1');
-    expect(await screen.findByLabelText(/Job link/)).toBeTruthy();
+  async function openImport() {
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: '⋯ More' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Import jobs from sheet…' }));
+    await screen.findByRole('dialog', { name: 'Import jobs from a sheet' });
+  }
+  const csv = () => new File(['Link\nhttps://x/a'], 'jobs.csv', { type: 'text/csv' });
+  const imp = () => screen.getByRole('button', { name: /^Import \d+ jobs$/ }) as HTMLButtonElement;
+
+  it('import is disabled with a reason until a preview succeeds; a sheet link previews, counts render, import toasts and refreshes rows', async () => {
+    api.previewJobSheet.mockResolvedValue({ title: 'T', total: 5, withDescription: 1, urlOnly: 4, links: 8, duplicates: 2 });
+    api.importJobSheet.mockResolvedValue({ added: 5, skipped: 3, day: '2026-12-07' });
+    vi.spyOn(notify, 'success').mockImplementation(() => '');
+    await openImport();
+    expect(imp().disabled).toBe(true);
+    expect(screen.getByText('Add a file or a sheet link to preview it.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Google Sheet link'), { target: { value: 'https://docs.google.com/spreadsheets/d/x' } });
+    expect(imp().disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByText('5 new')).toBeTruthy();
+    expect(api.previewJobSheet).toHaveBeenCalledWith({ sheetUrl: 'https://docs.google.com/spreadsheets/d/x' });
+    expect(screen.getByText('2 duplicates')).toBeTruthy();
+    expect(screen.getByText('1 invalid links')).toBeTruthy();
+    expect(screen.getByText('Only you see imported jobs')).toBeTruthy();
+    expect(imp().disabled).toBe(false);
+    const before = api.listJobRows.mock.calls.length;
+    fireEvent.click(imp());
+    await waitFor(() => expect(api.listJobRows.mock.calls.length).toBeGreaterThan(before));
+    expect(api.importJobSheet).toHaveBeenCalledWith('2026-12-07', expect.any(FormData));
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Imported 5 · skipped 3'));
+  });
+
+  it('browsing and dropping a file both call preview', async () => {
+    api.previewJobSheet.mockResolvedValue({ title: 'T', total: 1, withDescription: 0, urlOnly: 1 });
+    await openImport();
+    const f = csv();
+    fireEvent.change(screen.getByTestId('sheet-file'), { target: { files: [f] } });
+    await waitFor(() => expect(api.previewJobSheet).toHaveBeenCalledWith({ file: f }));
+    const g = new File(['x'], 'b.xlsx');
+    fireEvent.drop(screen.getByText(/jobs\.csv/).closest('label')!, { dataTransfer: { files: [g] } });
+    await waitFor(() => expect(api.previewJobSheet).toHaveBeenCalledWith({ file: g }));
+  });
+
+  it('Download template saves a CSV with Company, Link, Description', async () => {
+    const make = vi.fn(() => 'blob:x');
+    URL.createObjectURL = make; URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    await openImport();
+    fireEvent.click(screen.getByRole('button', { name: 'Download template' }));
+    expect(click).toHaveBeenCalled();
+    const blob = (make.mock.calls[0] as unknown as [Blob])[0];
+    const text = await new Promise<string>((r) => { const fr = new FileReader(); fr.onload = () => r(String(fr.result)); fr.readAsText(blob); });
+    expect(text).toMatch(/^Company,Link,Description/);
+    click.mockRestore();
   });
 });

@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { getJobsSettings, getScrapeDay, listAccounts, listJobRows, listJobAppliesResumeModels, syncJobDay } from '../api/endpoints';
 import ActionMenu from '../components/ActionMenu';
-import AddJobDialog from '../components/jobs/AddJobDialog';
+import ImportSheetDialog from '../components/jobs/ImportSheetDialog';
 import { useAuth } from '../auth/useAuth';
 import LoadingSpinner from '../components/LoadingSpinner';
 import PageHeader from '../components/PageHeader';
@@ -25,7 +25,7 @@ export default function JobsDay() {
   const { day = '' } = useParams();
   const [params, setParams] = useSearchParams();
   const [drawer, setDrawer] = useState(false);
-  const [adding, setAdding] = useState(params.get('add') === '1');
+  const [importing, setImporting] = useState(false);
   const [scraper, setScraper] = useState(false);
   const [exporting, setExporting] = useState(false);
   const admin = useAuth().user?.role === 'admin';
@@ -65,10 +65,10 @@ export default function JobsDay() {
       <PageHeader title={`Jobs · ${dayLabel(day)}`} action={<>
         <Link to="/resume/generated" className="btn btn-outline">Resume history</Link>
         {admin && <button type="button" className="btn btn-outline" onClick={() => setScraper(true)}>Scraper ⚙</button>}
-        <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>+ Add job</button>
+        <ActionMenu label="More" className="btn btn-outline" items={[{ label: 'Import jobs from sheet…', onSelect: () => setImporting(true) }]}>⋯ More</ActionMenu>
       </>} />
       {admin && <SidePanel open={scraper} wide title="Scraper" onClose={() => setScraper(false)}>{scraper && <ScraperControls sites={[]} />}</SidePanel>}
-      {adding && <AddJobDialog open day={day} onClose={() => setAdding(false)} onAdded={() => void approved()} />}
+      {importing && <ImportSheetDialog day={day} onClose={() => setImporting(false)} onImported={() => void approved()} />}
       {syncError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't sync this day: {messageOf(syncError, 'unknown error')}</p>}
       {(infoError || rowsError) && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load this day: {messageOf(infoError ?? rowsError, 'unknown error')}</p>}
       {step === null ? <LoadingSpinner className="p-6" text="Loading..." /> : (

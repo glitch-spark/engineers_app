@@ -4328,9 +4328,6 @@ export const getJobRow = (rowId: string) => apiFetch<JobRowItem>(`/jobs/rows/${r
 export const setJobRowHidden = (rowId: string, hidden: boolean) =>
   putJSON<{ rowId: string; hidden: boolean }>(`/jobs/rows/${rowId}/hidden`, { hidden });
 
-export const addJob = (day: string, body: { url: string; company?: string; description?: string }) =>
-  postJSON<{ rowId: string; runId: string; day: string }>(`/jobs/days/${day}/add`, body);
-
 /** `day` may be `today` (the scraper's current day); the response carries the resolved day. `form` carries `file` or `sheetUrl`. */
 export const importJobSheet = (day: string, form: FormData) =>
   apiFetch<{ added: number; skipped: number; day: string }>(`/jobs/days/${day}/import-sheet`, { method: 'POST', body: form });

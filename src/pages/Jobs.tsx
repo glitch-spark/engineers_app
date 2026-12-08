@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import useSWR from 'swr';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { listJobDays } from '../api/endpoints';
 import { useAuth } from '../auth/useAuth';
-import AddJobDialog from '../components/jobs/AddJobDialog';
 import AllJobs from '../components/jobScraper/AllJobs';
 import { useDiscardGuard } from '../components/jobScraper/useDiscardGuard';
 import ScraperControls from '../components/jobScraper/ScraperControls';
@@ -20,22 +19,17 @@ const TABS = [{ key: 'days', label: 'Days' }, { key: 'all', label: 'All jobs' }]
 /** `/jobs`: Days (default) or All jobs (`?tab=all`, every stored job; the old Job scraper page redirects here). */
 export default function Jobs() {
   const [params, setParams] = useSearchParams();
-  const [adding, setAdding] = useState(params.get('add') === '1'); // the old /resume (Tailor resume) lands here
   const [scraper, setScraper] = useState(false);
   const admin = useAuth().user?.role === 'admin';
-  const navigate = useNavigate();
   const tab = params.get('tab') === 'all' ? 'all' : 'days';
   const discard = useDiscardGuard(); // All jobs' open job may have unsaved edits
   return (
     <div className="space-y-4">
       <PageHeader title="Jobs" action={<>
         <Link to="/resume/generated" className="btn btn-outline">Resume history</Link>
-        <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>+ Add job</button>
         {admin && <button type="button" className="btn btn-outline" onClick={() => setScraper(true)}>Scraper ⚙</button>}
       </>} />
       {admin && <SidePanel open={scraper} wide title="Scraper" onClose={() => setScraper(false)}>{scraper && <ScraperControls sites={[]} onBrowse={() => setScraper(false)} />}</SidePanel>}
-      {adding && // `today` is resolved by the server in the scraper's timezone; the response names the day to open.
-      <AddJobDialog open day="today" onClose={() => setAdding(false)} onAdded={(d) => discard.guard(() => navigate(`/jobs/days/${d}`))} />}
       {/* Switching tabs drops the other tab's URL filters. */}
       <Tabs tabs={TABS} value={tab} onChange={(t) => discard.guard(() => setParams(t === 'all' ? { tab: 'all' } : {}))} ariaLabel="Jobs views" navGap="mb-4">
         {tab === 'all' ? <AllJobs discard={discard} /> : <DaysTable />}

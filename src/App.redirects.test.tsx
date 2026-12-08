@@ -41,8 +41,8 @@ describe('phase 2 redirects', () => {
     expect(await at('/job-applies/r3')).toBe('/jobs');
   });
 
-  it('/resume -> /jobs?add=1 (Add job opens for today, resolved by the server)', async () => {
-    expect(await at('/resume')).toBe('/jobs?add=1');
+  it('/resume -> /jobs', async () => {
+    expect(await at('/resume')).toBe('/jobs');
   });
 
   it('/job-scraper (old Job scraper page) -> /jobs?tab=all keeping its filters; ?tab=sites -> /jobs', async () => {

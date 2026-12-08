@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import Jobs from './Jobs';
 
-const api = vi.hoisted(() => ({ listJobDays: vi.fn(), addJob: vi.fn() }));
+const api = vi.hoisted(() => ({ listJobDays: vi.fn() }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const auth = vi.hoisted(() => ({ role: 'staff' }));
 vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
@@ -55,20 +55,10 @@ describe('Jobs days table', () => {
     expect((await screen.findByTestId('where')).textContent).toBe('/jobs/days/2026-12-06');
   });
 
-  it('+ Add job adds to today (resolved by the server) and opens the returned day', async () => {
-    api.addJob.mockResolvedValue({ rowId: 'r1', runId: 'run1', day: '2026-12-08' });
+  it('has no Add job button', async () => {
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: '+ Add job' }));
-    fireEvent.change(screen.getByLabelText(/Job link/), { target: { value: 'https://x/a' } });
-    fireEvent.change(screen.getByLabelText(/Description/), { target: { value: 'Text' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    expect((await screen.findByTestId('where')).textContent).toBe('/jobs/days/2026-12-08');
-    expect(api.addJob).toHaveBeenCalledWith('today', expect.objectContaining({ url: 'https://x/a' }));
-  });
-
-  it('?add=1 opens Add job for today (the old /resume redirects here)', async () => {
-    renderPage('/jobs?add=1');
-    expect(await screen.findByLabelText(/Job link/)).toBeTruthy();
+    await screen.findByRole('tab', { name: 'Days' });
+    expect(screen.queryByRole('button', { name: /Add job/ })).toBeNull();
   });
 });
 
@@ -91,20 +81,13 @@ describe('Jobs tabs', () => {
     expect(screen.getByRole('tab', { name: 'All jobs' }).getAttribute('aria-selected')).toBe('true');
   });
 
-  it('unsaved panel edits: the Days tab and Add job → the new day ask "Discard changes?" first', async () => {
-    api.addJob.mockResolvedValue({ rowId: 'r1', runId: 'run1', day: '2026-12-08' });
+  it('unsaved panel edits: the Days tab asks "Discard changes?" first', async () => {
     renderPage('/jobs?tab=all');
     fireEvent.click(await screen.findByRole('button', { name: 'edit the open job' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Days' }));
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Cancel' }));
     expect(screen.getByText('All jobs list')).toBeTruthy();
     expect(search).toBe('?tab=all');
-    fireEvent.click(screen.getByRole('button', { name: '+ Add job' }));
-    fireEvent.change(screen.getByLabelText(/Job link/), { target: { value: 'https://x/a' } });
-    fireEvent.change(screen.getByLabelText(/Description/), { target: { value: 'Text' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Discard' }));
-    expect((await screen.findByTestId('where')).textContent).toBe('/jobs/days/2026-12-08');
   });
 
   it('Scraper ⚙ is admin only; Browse all scraped jobs closes the panel', async () => {
