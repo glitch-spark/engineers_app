@@ -13,9 +13,9 @@ const day = (d: string, toReview: number, mine = { ready: 0, tailored: 0, applie
 });
 
 function Where() { return <p data-testid="where">{useLocation().pathname}</p>; }
-const renderPage = () => render(
+const renderPage = (url = '/jobs') => render(
   <SWRConfig value={{ provider: () => new Map() }}>
-    <MemoryRouter initialEntries={['/jobs']}>
+    <MemoryRouter initialEntries={[url]}>
       <Routes><Route path="/jobs" element={<Jobs />} /><Route path="/jobs/days/:day" element={<Where />} /></Routes>
     </MemoryRouter>
   </SWRConfig>,
@@ -54,5 +54,10 @@ describe('Jobs days table', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect((await screen.findByTestId('where')).textContent).toBe('/jobs/days/2026-12-08');
     expect(api.addJob).toHaveBeenCalledWith('today', expect.objectContaining({ url: 'https://x/a' }));
+  });
+
+  it('?add=1 opens Add job for today (the old /resume redirects here)', async () => {
+    renderPage('/jobs?add=1');
+    expect(await screen.findByLabelText(/Job link/)).toBeTruthy();
   });
 });

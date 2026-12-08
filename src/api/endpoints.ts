@@ -2615,6 +2615,8 @@ export interface JobApplyRun {
   fileName: string;
   /** Google Sheets link when the run came from one. */
   sourceUrl?: string | null;
+  /** Scraper day (YYYY-MM-DD) when the run came from one. */
+  sourceDay?: string | null;
   status: JobApplyRunStatus;
   /** 'screen': fetching and checking jobs (then waits at 'screened'); 'score': scoring the picked profiles. */
   phase: 'screen' | 'score';

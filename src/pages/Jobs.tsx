@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import useSWR from 'swr';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { listJobDays } from '../api/endpoints';
 import AddJobDialog from '../components/jobs/AddJobDialog';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -13,7 +13,8 @@ const n = (x: number) => x.toLocaleString('en-US');
 /** `/jobs`: one row per scraped day; steps 2-4 are this user's profiles, step 1 and Skipped are the whole team's. */
 export default function Jobs() {
   const { data, error, isLoading } = useSWR(['jobs-days'], () => listJobDays(30));
-  const [adding, setAdding] = useState(false);
+  const [params] = useSearchParams();
+  const [adding, setAdding] = useState(params.get('add') === '1'); // the old /resume (Tailor resume) lands here
   const navigate = useNavigate();
   return (
     <div className="space-y-4">

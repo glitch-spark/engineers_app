@@ -24,7 +24,7 @@ export default function JobsDay() {
   const { day = '' } = useParams();
   const [params, setParams] = useSearchParams();
   const [drawer, setDrawer] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(params.get('add') === '1');
   const [scraper, setScraper] = useState(false);
   const [exporting, setExporting] = useState(false);
   const admin = useAuth().user?.role === 'admin';
@@ -65,7 +65,10 @@ export default function JobsDay() {
         {admin && <button type="button" className="btn btn-outline" onClick={() => setScraper(true)}>Scraper ⚙</button>}
         <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>+ Add job</button>
       </>} />
-      {admin && <SidePanel open={scraper} title="Scraper" onClose={() => setScraper(false)}>{scraper && <ScraperControls sites={[]} />}</SidePanel>}
+      {admin && <SidePanel open={scraper} title="Scraper" onClose={() => setScraper(false)}>{scraper && <>
+        <Link to="/job-scraper" className="link text-sm">All jobs &amp; Sites</Link>
+        <ScraperControls sites={[]} />
+      </>}</SidePanel>}
       {adding && <AddJobDialog open day={day} onClose={() => setAdding(false)} onAdded={() => void approved()} />}
       {settings && (
         <SettingsBar settings={settings} profileCount={accounts?.accounts.length ?? 0}

@@ -10,22 +10,23 @@ vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } 
 afterEach(cleanup);
 
 describe('Sidebar', () => {
-  it('staff sees Job scraper in the sidebar', () => {
-    auth.role = 'staff';
-    render(<MemoryRouter><Sidebar isCollapsed={false} /></MemoryRouter>);
-    expect(screen.getByText('Job scraper')).toBeTruthy();
-    expect(screen.queryByText('Users')).toBeNull();
+  it('everyone sees Jobs in place of Auto apply, Job scraper and Tailor resume', () => {
+    for (const role of ['staff', 'admin']) {
+      auth.role = role;
+      render(<MemoryRouter><Sidebar isCollapsed={false} /></MemoryRouter>);
+      expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('href')).toBe('/jobs');
+      ['Auto apply', 'Job scraper', 'Tailor resume'].forEach((old) => expect(screen.queryByText(old)).toBeNull());
+      expect(!!screen.queryByText('Users')).toBe(role === 'admin');
+      cleanup();
+    }
   });
 
-  it('admin sees Jobs above the old Apply items; staff does not', () => {
-    auth.role = 'admin';
-    const { unmount } = render(<MemoryRouter><Sidebar isCollapsed={false} /></MemoryRouter>);
-    const jobs = screen.getByRole('link', { name: 'Jobs' });
-    expect(jobs.getAttribute('href')).toBe('/jobs');
-    expect(jobs.compareDocumentPosition(screen.getByText('Auto apply')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    unmount();
+  it('Jobs stays highlighted on Resume history and Prompts (reached from Jobs)', () => {
     auth.role = 'staff';
-    render(<MemoryRouter><Sidebar isCollapsed={false} /></MemoryRouter>);
-    expect(screen.queryByRole('link', { name: 'Jobs' })).toBeNull();
+    for (const path of ['/jobs/days/2026-12-07', '/resume/generated', '/preferences']) {
+      render(<MemoryRouter initialEntries={[path]}><Sidebar isCollapsed={false} /></MemoryRouter>);
+      expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('aria-current')).toBe('page');
+      cleanup();
+    }
   });
 });

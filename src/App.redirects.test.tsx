@@ -1,11 +1,59 @@
 // @vitest-environment jsdom
-import { describe, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import App from './App';
 
-// Phase 2 (after the parity checklist is ticked): old pages redirect into Jobs. Un-skip with the switch-over.
+// Phase 2: old pages redirect into Jobs. Staff (not admin) so RoleGuard must let /jobs through.
+const api = vi.hoisted(() => ({ getJobApplyRun: vi.fn() }));
+vi.mock('./api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
+vi.mock('./auth/useAuth', () => ({ useAuth: () => ({ user: { role: 'staff' }, ready: true }) }));
+vi.mock('./components/AppShell', () => ({ default: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+function Where() {
+  const { pathname, search } = useLocation();
+  return <p data-testid="where">{pathname + search}</p>;
+}
+vi.mock('./pages/Jobs', () => ({ default: Where }));
+vi.mock('./pages/JobsDay', () => ({ default: Where }));
+vi.mock('./pages/Generated', () => ({ default: Where }));
+vi.mock('./pages/Preferences', () => ({ default: Where }));
+
+window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never; // the Toaster
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+const at = async (url: string) => {
+  render(<MemoryRouter initialEntries={[url]}><App /></MemoryRouter>);
+  return (await screen.findByTestId('where')).textContent;
+};
+
 describe('phase 2 redirects', () => {
-  it.skip('/job-applies and /job-applies/:runId -> /jobs/days/{sourceDay or today}', () => {});
-  it.skip('/resume -> /jobs/days/{today}?add=1', () => {});
-  it.skip('/job-scraper/days/:day -> /jobs/days/:day', () => {});
-  it.skip('/resume/generated stays as Resume history (header link on Jobs)', () => {});
-  it.skip('/preferences -> Profiles -> Default prompts', () => {});
+  it('/job-applies and /job-applies/:runId -> /jobs/days/{sourceDay}, else /jobs', async () => {
+    expect(await at('/job-applies')).toBe('/jobs');
+    cleanup();
+    api.getJobApplyRun.mockResolvedValueOnce({ id: 'r1', sourceDay: '2026-12-05' });
+    expect(await at('/job-applies/r1')).toBe('/jobs/days/2026-12-05');
+    expect(api.getJobApplyRun).toHaveBeenCalledWith('r1');
+    cleanup();
+    api.getJobApplyRun.mockResolvedValueOnce({ id: 'r2', sourceDay: null }); // a legacy sheet run
+    expect(await at('/job-applies/r2')).toBe('/jobs');
+    cleanup();
+    api.getJobApplyRun.mockRejectedValueOnce(new Error('gone')); // expired / deleted
+    expect(await at('/job-applies/r3')).toBe('/jobs');
+  });
+
+  it('/resume -> /jobs?add=1 (Add job opens for today, resolved by the server)', async () => {
+    expect(await at('/resume')).toBe('/jobs?add=1');
+  });
+
+  it('/job-scraper/days/:day -> /jobs/days/:day', async () => {
+    expect(await at('/job-scraper/days/2026-12-04')).toBe('/jobs/days/2026-12-04');
+  });
+
+  it('/resume/generated stays as Resume history (header link on Jobs)', async () => {
+    expect(await at('/resume/generated')).toBe('/resume/generated');
+  });
+
+  it('/preferences stays: Profiles has no Default prompts tab yet', async () => {
+    expect(await at('/preferences')).toBe('/preferences');
+  });
 });

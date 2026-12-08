@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { getJobApplyRun } from './api/endpoints';
 import { Toaster } from 'react-hot-toast';
 import { AuthGuard } from './auth/AuthGuard';
 import { RoleGuard } from './auth/RoleGuard';
@@ -16,16 +18,12 @@ import Users from './pages/Users';
 import Profile from './pages/Profile';
 import InterviewsPage from './pages/interviews/InterviewsPage';
 import InterviewFocus from './pages/InterviewFocus';
-import Resume from './pages/Resume';
 import Generated from './pages/Generated';
 import ResumePromptEval from './pages/ResumePromptEval';
-import JobApplies from './pages/JobApplies';
 import Bidders from './pages/Bidders';
-import JobApplyRun from './pages/JobApplyRun';
 import AccountEdit from './pages/AccountEdit';
 import Preferences from './pages/Preferences';
 import JobScraper from './pages/JobScraper';
-import DayPage from './components/jobScraper/DayPage';
 import Jobs from './pages/Jobs';
 import JobsDay from './pages/JobsDay';
 
@@ -66,6 +64,21 @@ function LegacyInterviewRedirect() {
   return <Navigate to={`/interview/${id}`} replace />;
 }
 
+function JobScraperDayRedirect() {
+  const { day } = useParams<{ day: string }>();
+  return <Navigate to={`/jobs/days/${day}`} replace />;
+}
+
+/** Old Auto apply run: its scraper day in Jobs; a sheet run (no day), or one that's gone, lands on the days list. */
+function JobApplyRunRedirect() {
+  const { runId = '' } = useParams<{ runId: string }>();
+  const [to, setTo] = useState<string | null>(null);
+  useEffect(() => {
+    getJobApplyRun(runId).then((r) => setTo(r.sourceDay ? `/jobs/days/${r.sourceDay}` : '/jobs'), () => setTo('/jobs'));
+  }, [runId]);
+  return to ? <Navigate to={to} replace /> : null;
+}
+
 export default function App() {
   return (
     <>
@@ -102,19 +115,20 @@ export default function App() {
       <Route path="/interviews/live" element={<Navigate to="/interviews/calendar" replace />} />
       <Route path="/interviews/:id" element={<LegacyInterviewRedirect />} />
       <Route path="/interview/:id" element={<Standalone><InterviewFocus /></Standalone>} />
-      <Route path="/resume" element={<Protected><Resume /></Protected>} />
+      {/* `today` is the server's (scraper time zone): Jobs opens Add job for it, then the day the server names. */}
+      <Route path="/resume" element={<Navigate to="/jobs?add=1" replace />} />
       <Route path="/resume/generated" element={<Protected><Generated /></Protected>} />
       <Route path="/resume/eval" element={<Protected><ResumePromptEval /></Protected>} />
       <Route path="/resume/eval/compare" element={<Protected><ResumePromptEval /></Protected>} />
       <Route path="/resume/eval/:runId" element={<Protected><ResumePromptEval /></Protected>} />
-      <Route path="/job-applies" element={<Protected><JobApplies /></Protected>} />
-      <Route path="/job-applies/:runId" element={<Protected><JobApplyRun /></Protected>} />
+      <Route path="/job-applies" element={<Navigate to="/jobs" replace />} />
+      <Route path="/job-applies/:runId" element={<Protected><JobApplyRunRedirect /></Protected>} />
       <Route path="/bidders" element={<Protected><Bidders /></Protected>} />
       <Route path="/bids/review" element={<BidReviewRedirect />} />
       <Route path="/interview-prep" element={<Navigate to="/dashboard" replace />} />
       <Route path="/preferences" element={<Protected><Preferences /></Protected>} />
       <Route path="/job-scraper" element={<Protected><JobScraper /></Protected>} />
-      <Route path="/job-scraper/days/:day" element={<Protected><DayPage /></Protected>} />
+      <Route path="/job-scraper/days/:day" element={<JobScraperDayRedirect />} />
       <Route path="/jobs" element={<Protected><Jobs /></Protected>} />
       <Route path="/jobs/days/:day" element={<Protected><JobsDay /></Protected>} />
       <Route path="/users" element={<Protected><Users /></Protected>} />

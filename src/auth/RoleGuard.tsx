@@ -22,6 +22,7 @@ const STAFF_ALLOWED = [
   '/bids',
   '/preferences',
   '/job-scraper',
+  '/jobs',
 ];
 
 export function RoleGuard({ children }: { children: ReactNode }) {

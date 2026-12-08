@@ -59,6 +59,7 @@ describe('JobsDay', () => {
     renderAt();
     fireEvent.click(await screen.findByRole('button', { name: /Scraper/ }));
     expect(await screen.findByText('scraper controls')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /All jobs/ }).getAttribute('href')).toBe('/job-scraper'); // All jobs / Sites stay
     cleanup();
     auth.role = 'staff';
     renderAt();
@@ -211,5 +212,10 @@ describe('JobsDay', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(api.listJobRows.mock.calls.length).toBeGreaterThan(before));
     expect(api.addJob).toHaveBeenCalledWith('2026-12-07', expect.objectContaining({ url: 'https://x/a' }));
+  });
+
+  it('?add=1 opens Add job (the old /resume lands here)', async () => {
+    renderAt('/jobs/days/2026-12-07?add=1');
+    expect(await screen.findByLabelText(/Job link/)).toBeTruthy();
   });
 });
