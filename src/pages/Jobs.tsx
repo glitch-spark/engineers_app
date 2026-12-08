@@ -73,9 +73,9 @@ export default function Jobs() {
   const { data: models } = useSWR(['jobs-resume-models'], () => listJobAppliesResumeModels());
   const modelId = settings && (settings.resumeModel ?? settings.defaults.resumeModel);
 
-  // Pills: Review = to review on the picked day. Steps 2-5 = the latest table response for the current filters
-  // (Day, Profile), on any tab; with no filter and no such response, the days list's sums. While a new scope loads,
-  // the last counts stay (no blank pills).
+  // Pills: Review = to review on the picked day. On Review and All jobs (no Day / Profile filter there) steps 2-5 are
+  // the days list's live sums (all profiles, all days; refreshed after an approve). On a table step they are the
+  // latest table response for its filters; while a new scope loads the last counts stay (no blank pills).
   const scope = `${filterDay}|${profile}`;
   const tableKey = `${step}|${scope}`;
   const [table, setTable] = useState<{ scope: string; counts: Record<JobsStep, number> } | null>(null);
@@ -83,7 +83,8 @@ export default function Jobs() {
   const mine = days?.reduce((m, d) => ({
     ready: m.ready + d.mine.ready, tailored: m.tailored + d.mine.tailored, ready_to_apply: m.ready_to_apply + (d.mine.ready_to_apply ?? 0), applied: m.applied + d.mine.applied,
   }), { ready: 0, tailored: 0, ready_to_apply: 0, applied: 0 });
-  const stepCounts = table?.scope === scope ? table.counts : scope === '|' ? mine ?? table?.counts : table?.counts ?? mine;
+  const onTable = step !== 'review' && step !== 'all-jobs';
+  const stepCounts = !onTable ? mine ?? table?.counts : table?.scope === scope ? table.counts : table?.counts ?? mine;
   const counts = {
     review: info?.toReview, ready: stepCounts?.ready, prepare: stepCounts?.tailored, 'ready-to-apply': stepCounts?.ready_to_apply, applied: stepCounts?.applied,
   };
@@ -155,6 +156,7 @@ export default function Jobs() {
       {older && <OlderResumesDialog onClose={() => setOlder(false)} />}
       {importing && reviewDay && <ImportSheetDialog day={reviewDay} onClose={() => setImporting(false)} onImported={() => void approved()} />}
       {syncError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't bring in newly approved jobs: {messageOf(syncError, 'unknown error')}</p>}
+      {!onTable && profile && <p className="text-[13px] text-muted">Step counts: all profiles, all days</p>}
       <StepTabs value={step} counts={counts} onChange={(s) => go({ step: s })}>
         {step === 'review' ? (
           reviewDay ? (

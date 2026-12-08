@@ -680,7 +680,7 @@ function ScreeningPanel({
               <h2 id={titleId} className="font-semibold text-strong truncate">{job.companyName}</h2>
               {job.source === 'job_applies' &&
                 (job.jobsDay ? (
-                  <Link to={`/jobs?step=prepare&day=${job.jobsDay}`} className="badge-neutral shrink-0 gap-1 text-[10px] hover:underline"
+                  <Link to={`/jobs/days/${job.jobsDay}`} className="badge-neutral shrink-0 gap-1 text-[10px] hover:underline"
                     title="Open the Jobs page day this resume was tailored on">
                     From Jobs: {job.jobsDay}<span aria-hidden>↗</span>
                   </Link>

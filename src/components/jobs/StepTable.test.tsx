@@ -404,6 +404,40 @@ describe('StepTable', () => {
     expect(onClear).toHaveBeenCalled();
   });
 
+  async function dirtyPanel(step: 'ready' | 'tailored' = 'ready', extraItems: unknown[] = []) {
+    const { useDiscardGuard } = await import('../jobScraper/useDiscardGuard');
+    function Page() { const d = useDiscardGuard(); return <><StepTable day="all" step={step} minMatch={80} modelCostUsd={null} onChanged={vi.fn()} discard={d} />{d.dialog}</>; }
+    api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
+    api.getJobRow.mockImplementation(async (id: string) => job(id, id === 'a' ? 'Acme' : 'Beta', [prof('Ana', 'tailored', { tailoredJobId: 't' }), prof('Raj', 'tailored', { tailoredJobId: 't2' })]));
+    api.getResumeJob.mockResolvedValue({ _id: 't', status: 'completed', screeningPairs: [], coverLetterText: '' });
+    api.listResumeModels.mockResolvedValue({ task: 'cover_letter', defaultId: 'm', providers: [], models: [] });
+    api.listAllJobRows.mockResolvedValue({ minMatch: 80, runStatus: 'done', items: [{ ...job('a', 'Acme', [prof('Ana', 'tailored'), prof('Raj', 'tailored')]), runId: 'r1', day: '2026-12-07' }, ...extraItems],
+      counts: { ready: 1, tailored: 0, applied: 0, hidden: 0 }, pagination: { page: 1, limit: 50, total: 60, totalPages: 2, hasNext: true, hasPrev: false } });
+    render(<MemoryRouter><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><Page /></SWRConfig></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Engineer at Acme' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
+    fireEvent.change(await screen.findByLabelText('Description'), { target: { value: 'Changed' } });
+  }
+
+  it('closing a dirty panel asks exactly once (the panel\'s own confirm)', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await dirtyPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
+    await waitFor(() => expect(screen.queryByLabelText('Description')).toBeNull());
+    confirm.mockRestore();
+  });
+
+  it('changing page keeps the open panel and its edits (no discard prompt); a chip of the same job asks nothing', async () => {
+    await dirtyPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Raj ✓ tailored' }));
+    expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
+    expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('Changed');
+  });
+
   it('unsaved work in the panel (description edit, pasted questions): another row asks "Discard changes?" first', async () => {
     const { useDiscardGuard } = await import('../jobScraper/useDiscardGuard');
     function Page() { const d = useDiscardGuard(); return <><StepTable day="2026-12-07" runId="r1" step="ready" minMatch={80} modelCostUsd={null} onChanged={vi.fn()} discard={d} />{d.dialog}</>; }

@@ -134,8 +134,8 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const onPage = all && (data?.pagination?.total ?? 0) > items.length ? ' on this page' : '';
   const sum = <T extends object>(rs: T[], k: keyof T) => rs.reduce((n, r) => n + (Number(r[k]) || 0), 0);
   const guard = (fn: () => void) => (discard ? discard.guard(fn) : fn());
-  const openRow = (o: { rowId: string; runId?: string; accountId?: string }) =>
-    (o.rowId === open?.rowId && o.accountId === open?.accountId ? undefined : guard(() => setOpen(o)));
+  // Another job asks first; the same job at another profile keeps the panel (and its edits), so nothing to ask.
+  const openRow = (o: { rowId: string; runId?: string; accountId?: string }) => (o.rowId === open?.rowId ? setOpen(o) : guard(() => setOpen(o)));
 
   async function run(fn: () => Promise<unknown>, fail: string) {
     setBusy(true);
@@ -380,13 +380,14 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
         )}
       </div>
       {stuck && <p role="status" className="text-[13px] text-muted">Still scoring some of these days — refresh the page to check again.</p>}
-      {all && <Pagination label="Jobs pages" info={data?.pagination} onPage={(p) => guard(() => { setPageNo(p); clear(); })} />}
+      {/* The open panel stays across pages (it loads its own job), so a page change loses nothing: no prompt. */}
+      {all && <Pagination label="Jobs pages" info={data?.pagination} onPage={(p) => { setPageNo(p); clear(); }} />}
       <ConfirmDialog open={!!confirm} tone="default" title="Tailor all" confirmLabel="Yes, tailor" busy={busy}
         body={confirm && `Tailor ${confirm.queued} resume${s(confirm.queued)} for ${confirm.rowIds.length} job${s(confirm.rowIds.length)}${modelCostUsd == null ? '' : ` · about ${formatUsd(modelCostUsd * confirm.queued)}`}${confirm.cap ? ` · ${confirm.cap} not queued (daily limit)` : ''}`}
         onCancel={() => setConfirm(null)}
         onConfirm={() => { const c = confirm; setConfirm(null); if (c) void tailor(c.rowIds); }} />
       {openId && (
-        <JobSidePanel rowId={openId} focusAccountId={open?.accountId} step={view} minMatch={minMatch} onClose={() => guard(() => setOpen(null))}
+        <JobSidePanel rowId={openId} focusAccountId={open?.accountId} step={view} minMatch={minMatch} onClose={() => setOpen(null)}
           onTailor={(rowIds) => void tailor(rowIds)} onDownload={downloadRows} onHide={(rowIds, h) => void hide(rowIds, h)}
           onChanged={() => { void mutate(); onChanged(); }} onDirty={discard?.onDirty} />
       )}

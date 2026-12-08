@@ -287,8 +287,24 @@ describe('Jobs pipeline', () => {
     await waitFor(() => expect(screen.getByRole('tab', { name: /^Prepare 4/ })).toBeTruthy());
     fireEvent.click(screen.getByRole('tab', { name: /^Applied/ }));
     expect(screen.getByRole('tab', { name: /^Prepare 4/ })).toBeTruthy(); // same filters: the last counts stay
+  });
+
+  it('on Review the step pills are the live days-list counts (all profiles), refreshed after an approve; a muted note says so under a Profile filter', async () => {
+    renderAt('/jobs?step=ready');
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Prepare 4/ })).toBeTruthy()); // the table's
     fireEvent.click(screen.getByRole('tab', { name: /^Review/ }));
-    expect(screen.getByRole('tab', { name: /^Applied 3/ })).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Prepare 1/ })).toBeTruthy()); // the days list's
+    api.listJobDays.mockResolvedValue([jobDay('2026-12-08', 0, { ready: 1, tailored: 2, ready_to_apply: 1, applied: 0 }), jobDay('2026-12-07', 11)]);
+    fireEvent.click(await screen.findByText('review body 2026-12-07'));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Prepare 2/ })).toBeTruthy());
+    expect(screen.queryByText('Step counts: all profiles, all days')).toBeNull();
+    cleanup();
+    renderAt('/jobs?step=ready');
+    await screen.findByText('table ready');
+    fireEvent.click(screen.getByRole('button', { name: /Profile:\s*All/ }));
+    fireEvent.click(screen.getByLabelText('Ana'));
+    fireEvent.click(screen.getByRole('tab', { name: /^All jobs/ }));
+    expect(await screen.findByText('Step counts: all profiles, all days')).toBeTruthy();
   });
 
   it('a failed page sync is not retried in a loop', async () => {
