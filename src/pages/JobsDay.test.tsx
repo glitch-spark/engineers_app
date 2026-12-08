@@ -7,7 +7,7 @@ import { SWRConfig } from 'swr';
 import JobsDay from './JobsDay';
 
 const api = vi.hoisted(() => ({
-  getScrapeDay: vi.fn(), syncJobDay: vi.fn(), listJobRows: vi.fn(), getJobsSettings: vi.fn(), listAccounts: vi.fn(), listResumeModels: vi.fn(),
+  getScrapeDay: vi.fn(), addJob: vi.fn(), syncJobDay: vi.fn(), listJobRows: vi.fn(), getJobsSettings: vi.fn(), listAccounts: vi.fn(), listResumeModels: vi.fn(),
 }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 // Like the real DayReview, an approve also refreshes the day's info (the To-review count).
@@ -140,5 +140,17 @@ describe('JobsDay', () => {
     renderAt();
     fireEvent.click(await screen.findByRole('button', { name: 'Change…' }));
     expect(screen.getByText('drawer open')).toBeTruthy();
+  });
+
+  it('+ Add job adds to this day and refreshes its rows', async () => {
+    api.addJob.mockResolvedValue({ rowId: 'r1', runId: 'r1' });
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: '+ Add job' }));
+    fireEvent.change(screen.getByLabelText(/Job link/), { target: { value: 'https://x/a' } });
+    fireEvent.change(screen.getByLabelText(/Description/), { target: { value: 'Text' } });
+    const before = api.listJobRows.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(api.listJobRows.mock.calls.length).toBeGreaterThan(before));
+    expect(api.addJob).toHaveBeenCalledWith('2026-12-07', expect.objectContaining({ url: 'https://x/a' }));
   });
 });

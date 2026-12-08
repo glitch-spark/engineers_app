@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import useSWR from 'swr';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { listJobDays } from '../api/endpoints';
+import AddJobDialog from '../components/jobs/AddJobDialog';
 import LoadingSpinner from '../components/LoadingSpinner';
 import PageHeader from '../components/PageHeader';
 import { dayLabel } from '../lib/jobsDay';
@@ -11,9 +13,14 @@ const n = (x: number) => x.toLocaleString('en-US');
 /** `/jobs`: one row per scraped day; steps 2-4 are this user's profiles, step 1 and Skipped are the whole team's. */
 export default function Jobs() {
   const { data, error, isLoading } = useSWR(['jobs-days'], () => listJobDays(30));
+  const [adding, setAdding] = useState(false);
+  const navigate = useNavigate();
+  // The newest day the days list knows (the scraper's day, in its timezone); before any scrape, the local date.
+  const today = data?.[0]?.day ?? new Date().toLocaleDateString('en-CA');
   return (
     <div className="space-y-4">
-      <PageHeader title="Jobs" />
+      <PageHeader title="Jobs" action={<button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>+ Add job</button>} />
+      {adding && <AddJobDialog open day={today} onClose={() => setAdding(false)} onAdded={() => navigate(`/jobs/days/${today}`)} />}
       {error && !data ? (
         <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load days: {error instanceof Error ? error.message : String(error)}</p>
       ) : isLoading && !data ? (

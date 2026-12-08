@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import Jobs from './Jobs';
 
-const api = vi.hoisted(() => ({ listJobDays: vi.fn() }));
+const api = vi.hoisted(() => ({ listJobDays: vi.fn(), addJob: vi.fn() }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 
 const day = (d: string, toReview: number, mine = { ready: 0, tailored: 0, applied: 0 }) => ({
@@ -43,5 +43,16 @@ describe('Jobs days table', () => {
     renderPage();
     fireEvent.click(await screen.findByRole('link', { name: /Sun 6 Dec/ }));
     expect((await screen.findByTestId('where')).textContent).toBe('/jobs/days/2026-12-06');
+  });
+
+  it('+ Add job adds to the newest day and opens it', async () => {
+    api.addJob.mockResolvedValue({ rowId: 'r1', runId: 'run1' });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: '+ Add job' }));
+    fireEvent.change(screen.getByLabelText(/Job link/), { target: { value: 'https://x/a' } });
+    fireEvent.change(screen.getByLabelText(/Description/), { target: { value: 'Text' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect((await screen.findByTestId('where')).textContent).toBe('/jobs/days/2026-12-07');
+    expect(api.addJob).toHaveBeenCalledWith('2026-12-07', expect.objectContaining({ url: 'https://x/a' }));
   });
 });

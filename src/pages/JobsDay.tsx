@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { getJobsSettings, getScrapeDay, listAccounts, listJobRows, listResumeModels, syncJobDay } from '../api/endpoints';
+import AddJobDialog from '../components/jobs/AddJobDialog';
 import LoadingSpinner from '../components/LoadingSpinner';
 import PageHeader from '../components/PageHeader';
 import DayReview from '../components/jobScraper/DayReview';
@@ -19,6 +20,7 @@ export default function JobsDay() {
   const { day = '' } = useParams();
   const [params, setParams] = useSearchParams();
   const [drawer, setDrawer] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   // Opening the day appends this user's rows; the SWR key also keeps a StrictMode double mount to one call.
   const { data: sync, error: syncError, mutate: resync } = useSWR(['jobs-sync', day], () => syncJobDay(day), NO_REVALIDATE);
@@ -50,7 +52,8 @@ export default function JobsDay() {
   return (
     <div className="space-y-4">
       <Link to="/jobs" className="link text-sm">← All days</Link>
-      <PageHeader title={`Jobs · ${dayLabel(day)}`} />
+      <PageHeader title={`Jobs · ${dayLabel(day)}`} action={<button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>+ Add job</button>} />
+      {adding && <AddJobDialog open day={day} onClose={() => setAdding(false)} onAdded={() => void approved()} />}
       {settings && (
         <SettingsBar settings={settings} profileCount={accounts?.accounts.length ?? 0}
           modelLabel={models?.models.find((m) => m.id === modelId)?.label ?? modelId} onChange={() => setDrawer(true)} />
