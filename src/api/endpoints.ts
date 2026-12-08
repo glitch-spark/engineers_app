@@ -2052,6 +2052,8 @@ export interface ResumeJob {
   jobApplyRowId?: string | null;
   jobApplyRunId?: string | null;
   jobApplyRunName?: string | null;
+  /** Tailored on the Jobs page: the day it belongs to (no Auto apply run link then). */
+  jobsDay?: string | null;
   userId: string;
   accountId: string;
   profileName: string;
