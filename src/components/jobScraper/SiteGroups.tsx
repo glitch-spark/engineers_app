@@ -17,8 +17,8 @@ function LastRun({ run }: { run: SiteRow['run'] }) {
   return <span className="text-green-700 dark:text-green-400">✓ {when || 'done'}</span>;
 }
 
-function Group({ group, picked, onChange, disabled, filtering }: {
-  group: SiteGroup; picked: Set<string>; onChange: (ids: string[], on: boolean) => void; disabled: boolean; filtering: boolean;
+function Group({ group, picked, onChange, disabled, filtering, selectable }: {
+  group: SiteGroup; picked: Set<string>; onChange: (ids: string[], on: boolean) => void; disabled: boolean; filtering: boolean; selectable: boolean;
 }) {
   const runnable = group.name !== UNAVAILABLE;
   const [open, setOpen] = useState(group.name !== OTHER && runnable);
@@ -34,7 +34,7 @@ function Group({ group, picked, onChange, disabled, filtering }: {
         <button type="button" className="btn-icon w-6" aria-label={title} aria-expanded={shown} onClick={() => (filtering ? setOpenFiltered : setOpen)(!shown)}>
           <span aria-hidden="true">{shown ? '▾' : '▸'}</span>
         </button>
-        {runnable ? (
+        {runnable && selectable ? (
           <label className="flex items-center gap-2 font-medium">
             <input type="checkbox" checked={on === ids.length} disabled={disabled}
               ref={(el) => { if (el) el.indeterminate = on > 0 && on < ids.length; }}
@@ -55,7 +55,7 @@ function Group({ group, picked, onChange, disabled, filtering }: {
             {group.sites.map((s) => (
               <tr key={s.name} className="align-top">
                 <td className="py-0.5 pr-2 break-all">
-                  {runnable ? (
+                  {runnable && selectable ? (
                     <label className="flex items-start gap-2">
                       <input type="checkbox" className="mt-1" checked={s.ids.every((id) => picked.has(id))} disabled={disabled}
                         onChange={(e) => onChange(s.ids, e.target.checked)} />
@@ -74,9 +74,9 @@ function Group({ group, picked, onChange, disabled, filtering }: {
   );
 }
 
-/** Sites by group with 30-day job counts and last run; ticks pick the scraper's own site ids. `filter` matches names. */
-export default function SiteGroups({ groups, picked, onPicked, disabled, filter = '' }: {
-  groups: SiteGroup[]; picked: string[]; onPicked: (ids: string[]) => void; disabled: boolean; filter?: string;
+/** Sites by group with 30-day job counts and last run; ticks (`selectable`) pick the scraper's own site ids. `filter` matches names. */
+export default function SiteGroups({ groups, picked, onPicked, disabled, filter = '', selectable = true }: {
+  groups: SiteGroup[]; picked: string[]; onPicked: (ids: string[]) => void; disabled: boolean; filter?: string; selectable?: boolean;
 }) {
   const set = new Set(picked);
   const change = (ids: string[], on: boolean) => onPicked(on ? [...new Set([...picked, ...ids])] : picked.filter((id) => !ids.includes(id)));
@@ -91,7 +91,7 @@ export default function SiteGroups({ groups, picked, onPicked, disabled, filter 
   if (!shown.length) return <p className="text-sm text-muted">No sites match “{filter.trim()}”.</p>;
   return (
     <div className="space-y-3">
-      {shown.map((g) => <Group key={g.name} group={g} picked={set} onChange={change} disabled={disabled} filtering={!!q} />)}
+      {shown.map((g) => <Group key={g.name} group={g} picked={set} onChange={change} disabled={disabled} filtering={!!q} selectable={selectable} />)}
     </div>
   );
 }

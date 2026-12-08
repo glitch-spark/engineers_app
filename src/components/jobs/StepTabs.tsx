@@ -2,12 +2,12 @@ import type { ReactNode } from 'react';
 import Tabs from '../Tabs';
 
 /** The pipeline's steps as the URL names them (`?step=`). */
-export type Step = 'review' | 'ready' | 'prepare' | 'ready-to-apply' | 'applied' | 'all-jobs';
-export const STEPS: Step[] = ['review', 'ready', 'prepare', 'ready-to-apply', 'applied', 'all-jobs'];
+export type Step = 'review' | 'ready' | 'prepare' | 'ready-to-apply' | 'applied';
+export const STEPS: Step[] = ['review', 'ready', 'prepare', 'ready-to-apply', 'applied'];
 const LABEL: Record<Step, string> = {
-  review: 'Review', ready: 'Needs tailoring', prepare: 'Prepare', 'ready-to-apply': 'Ready to apply', applied: 'Applied', 'all-jobs': 'All jobs',
+  review: 'To review', ready: 'To tailor', prepare: 'To prepare', 'ready-to-apply': 'To apply', applied: 'Applied',
 };
-/** The jobs API's name of each table step (Prepare is the API's `tailored`). */
+/** The jobs API's name of each table step (To prepare is the API's `tailored`). */
 export const API_STEP = { ready: 'ready', prepare: 'tailored', 'ready-to-apply': 'ready_to_apply', applied: 'applied' } as const;
 export type TableStep = keyof typeof API_STEP;
 
@@ -22,17 +22,19 @@ export const countLabel = (label: string, count: number, active: boolean) => (
 );
 
 /** The Jobs pipeline's steps; a step with a known count shows it in a pill. The body is the current step's content. */
-export default function StepTabs({ value, counts, onChange, children }: {
+export default function StepTabs({ value, counts, onChange, disabled = {}, children }: {
   value: Step;
   counts: Partial<Record<Step, number>>;
   onChange: (step: Step) => void;
+  /** Steps shown but not selectable, with the reason as their tooltip. */
+  disabled?: Partial<Record<Step, string>>;
   children: ReactNode;
 }) {
   return (
     <Tabs ariaLabel="Steps" navGap="mb-0" value={value} onChange={(k) => onChange(k as Step)}
       tabs={STEPS.map((s) => {
         const n = counts[s];
-        return { key: s, label: n === undefined ? LABEL[s] : countLabel(LABEL[s], n, s === value) };
+        return { key: s, label: n === undefined ? LABEL[s] : countLabel(LABEL[s], n, s === value), disabled: !!disabled[s], title: disabled[s] };
       })}>
       {children}
     </Tabs>

@@ -14,7 +14,7 @@ import { saveResumesAcross } from '../jobApplies/download';
 import { formatUsd } from '../../lib/modelCost';
 import { notify, messageOf } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
-import { dayLabel, scoringPoll } from '../../lib/jobsDay';
+import { scoringPoll } from '../../lib/jobsDay';
 import { BulkBar } from '../jobScraper/ReviewTable';
 import { APPROVE_SM, SKIP_SM, checksWarning, postedAge } from '../jobScraper/reviewFacts';
 import ProfileChips from './ProfileChips';
@@ -22,9 +22,9 @@ import JobSidePanel, { canMark } from './JobSidePanel';
 import type { DiscardGuard } from '../jobScraper/useDiscardGuard';
 
 const EMPTY: Record<JobsStep, string> = {
-  ready: 'Nothing needs tailoring right now.',
+  ready: 'Nothing to tailor right now.',
   tailored: 'Nothing to prepare yet. Jobs come here once a profile has a resume for them.',
-  ready_to_apply: 'Nothing ready to apply. Mark jobs ready in Prepare.',
+  ready_to_apply: 'Nothing to apply yet. Mark jobs ready in To prepare.',
   applied: 'Nothing applied yet. Jobs show up here once Bid Track records an application.',
   hidden: 'Nothing hidden.',
 };
@@ -61,7 +61,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   day: string;
   /** The day's run (a day); in All days each job carries its own. */
   runId?: string;
-  /** The API's step: `tailored` is Prepare; `ready_to_apply` lists one item per marked profile × job. */
+  /** The API's step: `tailored` is To prepare; `ready_to_apply` lists one item per marked profile × job. */
   step: Exclude<JobsStep, 'hidden'>;
   /** Profile filter (an account id). */
   profile?: string;
@@ -178,7 +178,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   }
 
   const toggle = (key: string) => setSelected((p) => { const n = new Set(p); if (n.has(key)) n.delete(key); else n.add(key); return n; });
-  // Per job, only the profiles this tab shows: applied ones on Applied, the marked one on Ready to apply, the rest on Prepare.
+  // Per job, only the profiles this tab shows: applied ones on Applied, the marked one on To apply, the rest on To prepare.
   const profilesFor = (r: JobRowItem) => (step === 'applied' ? r.profiles.filter((p) => p.appliedAt) : r.profiles.filter((p) => !p.appliedAt));
   /** rowId → the profiles whose PDFs these items stand for. */
   const planOf = (its: JobRowItem[]) => {
@@ -211,11 +211,11 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
     const r = await settle(byRun([...new Set(its.map((i) => i.rowId))]).map(([, rows]) =>
       setJobRowsReady(its.filter((i) => rows.includes(i.rowId) && i.accountId).map((i) => ({ rowId: i.rowId, accountId: i.accountId! })), false)));
     if (partial(r, 'Undid')) return;
-    notify.success(`Moved ${its.length} back to Prepare`);
+    notify.success(`Moved ${its.length} back to To prepare`);
   }, 'Could not undo');
   const dayCell = (r: JobRowItem) => {
     const l = r.day ? dayLink?.(r.day) : undefined;
-    return r.day && (l ? <Link className="link" to={l.to} onClick={l.onClick}>{dayLabel(r.day)}</Link> : dayLabel(r.day));
+    return r.day && (l ? <Link className="link" to={l.to} onClick={l.onClick}>{r.day}</Link> : r.day);
   };
   /**
    * Copy what applying needs (the item's resume record): its cover letter or its answers. Safari only allows a

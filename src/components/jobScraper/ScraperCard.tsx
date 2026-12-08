@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import { notify } from '../../lib/notify';
@@ -24,10 +23,10 @@ export function OnlineStatus({ status }: { status: api.ScraperStatus }) {
 }
 
 /** The Scraper side panel's run controls: sites are ticked in groups (with 30-day `counts`), `links` sit beside the site
- *  filter and ticked sites run from a sticky bar. `onBrowse`: the All jobs link was followed. */
-export default function ScraperCard({ status, sites, onChanged, counts, links, onBrowse }: {
+ *  filter and ticked sites run from a sticky bar. `canRun`: admins only (the run buttons and site ticks are hidden otherwise). */
+export default function ScraperCard({ status, sites, onChanged, counts, links, canRun }: {
   status: api.ScraperStatus; sites: string[]; onChanged: () => void;
-  counts: api.ScraperSiteSummary[]; links: ReactNode; onBrowse?: () => void;
+  counts: api.ScraperSiteSummary[]; links: ReactNode; canRun: boolean;
 }) {
   const [ticked, setPicked] = useState<string[]>([]);
   const picked = ticked.filter((id) => sites.includes(id)); // a refreshed site list drops ids the scraper no longer runs
@@ -78,7 +77,7 @@ export default function ScraperCard({ status, sites, onChanged, counts, links, o
   return (
     <section className="space-y-3" aria-label="Scraper">
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn btn-primary" disabled={disabled} onClick={askAll}>Run all sites</button>
+        {canRun && <button type="button" className="btn btn-primary" disabled={disabled} onClick={askAll}>Run all sites</button>}
         <input type="search" className="input ml-auto w-48 text-sm" placeholder="🔍 Filter sites…" aria-label="Filter sites"
           value={filter} onChange={(e) => setFilter(e.target.value)} />
         <div className="text-xs">{links}</div>
@@ -87,23 +86,21 @@ export default function ScraperCard({ status, sites, onChanged, counts, links, o
       {status.activeRun && (
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn" onClick={() => setView(true)}>View run</button>
-          <button type="button" className="btn" disabled={busy || status.activeRun.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>
+          {canRun && <button type="button" className="btn" disabled={busy || status.activeRun.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>}
         </div>
       )}
       <div className="border-t border-black/10 pt-3 dark:border-white/10">
-        <SiteGroups groups={groupSites(sites, counts, status.siteRuns ?? {})} picked={picked} onPicked={setPicked} disabled={disabled} filter={filter} />
+        <SiteGroups groups={groupSites(sites, counts, status.siteRuns ?? {})} picked={picked} onPicked={setPicked} disabled={disabled} filter={filter} selectable={canRun} />
       </div>
-      <div className={`-mx-4 -mb-4 flex flex-wrap items-center gap-2 border-t border-black/10 px-4 py-3 text-sm dark:border-white/10 ${
-        picked.length ? 'sticky -bottom-4 bg-white dark:bg-zinc-950' : ''}`}>
-        <Link to="/jobs?step=all-jobs" className="link" onClick={onBrowse}>Browse all scraped jobs <span aria-hidden="true">↗</span></Link>
-        {picked.length > 0 && <>
+      {picked.length > 0 && (
+        <div className="sticky -bottom-4 -mx-4 -mb-4 flex flex-wrap items-center gap-2 border-t border-black/10 bg-white px-4 py-3 text-sm dark:border-white/10 dark:bg-zinc-950">
           <button type="button" className="link ml-auto" onClick={() => setPicked([])}>Clear</button>
           <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => run(picked)}>
             <span aria-hidden="true">▶ </span>Run {picked.length} selected
           </button>
-        </>}
-      </div>
-      {view && status.activeRun && <RunDetail runId={status.activeRun.id} onClose={() => setView(false)} onChanged={onChanged} onViewJobs={() => { setView(false); onBrowse?.(); }} />}
+        </div>
+      )}
+      {view && status.activeRun && <RunDetail runId={status.activeRun.id} onClose={() => setView(false)} onChanged={onChanged} />}
       <ConfirmDialog
         open={confirmAll}
         title={done ? 'Re-run all sites?' : 'Run all sites?'}

@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
@@ -9,8 +8,7 @@ import LoadingSpinner from '../LoadingSpinner';
 import SidePanel from '../SidePanel';
 import { StatusBadge, fmtDays, isActive, triggerLabel } from './runStatus';
 
-/** `onViewJobs`: View jobs (the run's jobs on Jobs › All jobs) was followed. */
-export default function RunDetail({ runId, onClose, onChanged, onViewJobs }: { runId: string; onClose: () => void; onChanged: () => void; onViewJobs?: () => void }) {
+export default function RunDetail({ runId, onClose, onChanged }: { runId: string; onClose: () => void; onChanged: () => void }) {
   const { data: run, error, mutate } = useSWR(['job-scraper-run', runId] as const, () => api.getScrapeRun(runId), {
     refreshInterval: (d) => (d && isActive(d) ? 5000 : 0),
   });
@@ -41,8 +39,7 @@ export default function RunDetail({ runId, onClose, onChanged, onViewJobs }: { r
       subtitle={run && `${triggerLabel(run)} · ${parseUtc(run.startedAt ?? run.createdAt).toLocaleString()}`}
       onClose={onClose}
       footer={run && (
-        <div className="flex items-center justify-between gap-2">
-          <Link className="btn" to={`/jobs?step=all-jobs&run=${encodeURIComponent(run.id)}`} onClick={onViewJobs}>View jobs</Link>
+        <div className="flex items-center justify-end gap-2">
           {active && <button type="button" className="btn" disabled={run.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>}
         </div>
       )}

@@ -3,7 +3,6 @@ import { DEFAULT_PAGE_SIZE } from '../components/Pagination';
 import {
   JOB_SCRAPER_URL_DEFAULTS,
   teamDay,
-  jobScraperCanClear,
   jobScraperExportBody,
   jobScraperListParams,
   parseJobScraperValues,
@@ -43,10 +42,6 @@ describe('jobScraperFilters', () => {
     expect(p.dup).toBe('hide');
   });
 
-  it('canClear false on defaults and true after a band', () => {
-    expect(jobScraperCanClear(v())).toBe(false);
-    expect(jobScraperCanClear(v({ band: 'le1k' }))).toBe(true);
-  });
 
   it('nonswe filter maps to api and export params', () => {
     expect(jobScraperListParams(parseJobScraperValues(v({ nonswe: 'show' }))).nonswe).toBe('show');
@@ -54,13 +49,12 @@ describe('jobScraperFilters', () => {
     expect(jobScraperExportBody(parseJobScraperValues(v({ nonswe: 'show' })), 'scraped').nonswe).toBe('show');
   });
 
-  it('location: unknown values dropped; list param comma-joined, export body an array; a filter for Clear', () => {
+  it('location: unknown values dropped; list param comma-joined, export body an array', () => {
     const f = parseJobScraperValues(v({ location: 'us,mars,worldwide' }));
     expect(f.location).toEqual(['us', 'worldwide']);
     expect(jobScraperListParams(f).location).toBe('us,worldwide');
     expect('location' in jobScraperListParams(parseJobScraperValues(v()))).toBe(false);
     expect(jobScraperExportBody(f, 'scraped').location).toEqual(['us', 'worldwide']);
-    expect(jobScraperCanClear(v({ location: 'us' }))).toBe(true);
   });
 
   it('closed filter maps to api param', () => {

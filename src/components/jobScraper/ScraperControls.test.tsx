@@ -34,12 +34,31 @@ const confirmRunAll = async () => fireEvent.click(within(await screen.findByRole
 describe('ScraperControls', () => {
   afterEach(() => { auth.role = 'admin'; });
 
-  it('staff does not see Edit schedule', async () => {
+  it('staff can edit the schedule but sees no Run all, Run selected, Cancel or site ticks; a team-setting notice says who changed it last', async () => {
     auth.role = 'staff';
-    api.getScraperStatus.mockResolvedValue(status());
+    api.getScraperStatus.mockResolvedValue(status({
+      activeRun: { id: 'r1', status: 'running', cancelRequested: false, sites: ['all'] },
+      schedule: { ...schedule, updatedBy: { id: 'u1', name: 'Ana Lee' }, savedAt: new Date(Date.now() - 3 * 3600_000).toISOString().replace('Z', '') },
+    }));
     renderTab();
     await screen.findByText(/Next run/);
-    expect(screen.queryByRole('button', { name: 'Edit schedule' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit schedule' })).toBeTruthy();
+    expect(screen.getByText(/Team setting — changes apply to everyone, starting with the next scheduled scrape \(Tue 07:00 \(New York\)\)\./)).toBeTruthy();
+    expect(screen.getByText('Last changed by Ana Lee, 3h ago')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'View run' })).toBeTruthy();
+    for (const name of ['Run all sites', 'Cancel run', 'Sheet settings']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('saving the schedule toasts that it is for the whole team and starts no run', async () => {
+    auth.role = 'staff';
+    api.getScraperStatus.mockResolvedValue(status());
+    api.saveScraperSettings.mockResolvedValue({ schedule });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit schedule' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Saved for the whole team. Applies from the next scrape (Tue 07:00 (New York)).'));
+    expect(api.startScrapeRun).not.toHaveBeenCalled();
   });
 
   const sheet = (sheetUrl: string) => ({ sheet: { sheetUrl, manualSheetUrl: 'https://m' }, serviceAccount: null });
@@ -233,10 +252,9 @@ describe('ScraperControls site groups', () => {
     api.getScraperSettings.mockResolvedValue({ sheet: { sheetUrl: '', manualSheetUrl: '' }, serviceAccount: null });
     api.startScrapeRun.mockResolvedValue({});
   });
-  const onBrowse = vi.fn();
   const renderPanel = () => render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <MemoryRouter><ScraperControls sites={[]} onBrowse={onBrowse} /></MemoryRouter>
+      <MemoryRouter><ScraperControls sites={[]} /></MemoryRouter>
     </SWRConfig>,
   );
   const group = (name: string) => screen.getByRole('group', { name });
@@ -351,12 +369,10 @@ describe('ScraperControls site groups', () => {
     await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(['jobright']));
   });
 
-  it('Browse all scraped jobs goes to the Jobs All jobs tab and tells the page (it closes the panel)', async () => {
+  it('no link to an all-jobs list', async () => {
     renderPanel();
-    const link = await screen.findByRole('link', { name: /Browse all scraped jobs/ });
-    expect(link.getAttribute('href')).toBe('/jobs?step=all-jobs');
-    fireEvent.click(link);
-    expect(onBrowse).toHaveBeenCalled();
+    await screen.findByRole('button', { name: 'Run all sites' });
+    expect(screen.queryByRole('link', { name: /Browse all scraped jobs/ })).toBeNull();
   });
 
   it('Run all sites still confirms and runs everything', async () => {

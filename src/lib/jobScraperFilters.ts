@@ -133,16 +133,6 @@ export function jobScraperExportBody(f: JobScraperFilters, target: ExportBody['t
   return body;
 }
 
-/** Whether any filter differs from its default (the Clear button). Sort, page and limit are not filters. */
-export function jobScraperCanClear(values: JobScraperUrlValues): boolean {
-  return JOB_SCRAPER_CLEAR_KEYS.some((k) => values[k].trim() !== JOB_SCRAPER_URL_DEFAULTS[k]);
-}
-
-/** What Clear puts back. */
-export const JOB_SCRAPER_CLEAR_KEYS: JobScraperKey[] = [
-  'site', 'band', 'role', 'location', 'from', 'to', 'exported', 'source', 'dup', 'q', 'run', 'closed', 'nonswe',
-];
-
 /** Backend timestamps are naive UTC (no "Z"); parse them as UTC. */
 export const parseUtc = (iso: string) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
 

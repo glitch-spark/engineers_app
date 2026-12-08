@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import { importJobSheet, previewJobSheet, type JobSheetPreview, type JobSheetSource } from '../../api/endpoints';
-import { dayLabel } from '../../lib/jobsDay';
 import { messageOf, notify } from '../../lib/notify';
 import Modal from '../Modal';
 
@@ -82,7 +81,7 @@ export default function ImportSheetDialog({ day, onClose, onImported }: { day: s
   return (
     <Modal open onClose={onClose} title="Import jobs from a sheet">
       <div className="space-y-3">
-        <p className="text-sm text-muted">into {dayLabel(day)}</p>
+        <p className="text-sm text-muted">into {day}</p>
         <label
           className={`block cursor-pointer rounded-xl border-2 border-dashed p-5 text-center text-sm transition hover:border-primary [&:has(:focus-visible)]:ring-2 [&:has(:focus-visible)]:ring-sky-600 ${over ? 'border-primary bg-sky-50/40 dark:bg-sky-950/20' : 'border-zinc-200 dark:border-zinc-700'}`}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }}

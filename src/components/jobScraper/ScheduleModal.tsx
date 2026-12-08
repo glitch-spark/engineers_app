@@ -34,7 +34,6 @@ export default function ScheduleModal({ schedule, sites, onClose, onSaved }: {
     setSaving(true);
     try {
       await api.saveScraperSettings({ enabled, time, timezone: tz, sites: [site], days });
-      notify.success('Schedule saved');
       onSaved();
     } catch (e) {
       notify.error(e);

@@ -10,10 +10,13 @@ import { useDocumentTitle } from '../lib/useDocumentTitle';
  */
 export default function PageHeader({
   title,
+  heading,
   action,
   backTo,
 }: {
   title: string;
+  /** Replaces the `<h1>` (a breadcrumb title); `title` still names the document. */
+  heading?: ReactNode;
   action?: ReactNode;
   backTo?: string;
 }) {
@@ -26,7 +29,7 @@ export default function PageHeader({
             <ArrowLeft className="h-5 w-5" aria-hidden />
           </Link>
         )}
-        <h1 className="page-title truncate">{title}</h1>
+        {heading ?? <h1 className="page-title truncate">{title}</h1>}
       </div>
       {action && <div className="flex max-w-full shrink-0 flex-wrap gap-2">{action}</div>}
     </header>

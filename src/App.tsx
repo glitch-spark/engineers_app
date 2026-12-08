@@ -62,16 +62,6 @@ function LegacyInterviewRedirect() {
   return <Navigate to={`/interview/${id}`} replace />;
 }
 
-/** The old Job scraper page: its All jobs tab (same filter params) is the Jobs All jobs step; the Sites report is in the Scraper panel. */
-function JobScraperRedirect() {
-  const [params] = useSearchParams();
-  if (params.get('tab') === 'sites') return <Navigate to="/jobs" replace />;
-  const next = new URLSearchParams(params);
-  next.delete('days');
-  next.delete('tab');
-  return <Navigate to={`/jobs?${new URLSearchParams([['step', 'all-jobs'], ...next])}`} replace />;
-}
-
 function JobScraperDayRedirect() {
   const { day } = useParams<{ day: string }>();
   return <Navigate to={`/jobs?step=review&day=${day}`} replace />;
@@ -174,7 +164,7 @@ export default function App() {
       <Route path="/interview-prep" element={<Navigate to="/dashboard" replace />} />
       {/* The old Prompts tab of Resume history: global prompts now live under Profiles. */}
       <Route path="/preferences" element={<Navigate to="/accounts/shared-prompts" replace />} />
-      <Route path="/job-scraper" element={<JobScraperRedirect />} />
+      <Route path="/job-scraper" element={<Navigate to="/jobs" replace />} /> {/* the old Job scraper page: the days list (its Sites report is in the Scraper panel) */}
       <Route path="/job-scraper/days/:day" element={<JobScraperDayRedirect />} />
       <Route path="/jobs" element={<Protected><Jobs /></Protected>} />
       <Route path="/jobs/days/:day" element={<Protected><JobsDayRedirect /></Protected>} />

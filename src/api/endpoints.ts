@@ -2122,7 +2122,7 @@ export function enqueueResumeJob(body: {
 }
 
 export function listResumeJobs(params?: {
-  /** Only resumes not tied to a Jobs-page run (Jobs › ⋯ More › "Older resumes"). */
+  /** Only resumes not tied to a Jobs-page run. */
   older?: boolean;
   accountId?: string;
   company?: string;
@@ -4006,10 +4006,6 @@ export type ScraperSummary = {
   totals: { jobs: number; new: number; le1k: number; unknown: number };
 };
 
-export function listScrapedJobs(params: ScrapedJobsParams) {
-  return apiFetch<{ jobs: DayJob[]; pagination: Pagination; detailsPending: number }>(`/job-scraper/jobs${qs(params)}`);
-}
-
 export function getScraperSummary(days: number) {
   return apiFetch<ScraperSummary>(`/job-scraper/summary${qs({ days })}`);
 }
@@ -4030,7 +4026,11 @@ export type SiteProgress = {
   finishedAt: string | null;
 };
 /** `days`: local weekdays that run, Monday=0 … Sunday=6; missing (older backend) means every day. */
-export type ScrapeSchedule = { enabled: boolean; time: string; timezone: string; sites: string[]; days?: number[] };
+export type ScrapeSchedule = {
+  enabled: boolean; time: string; timezone: string; sites: string[]; days?: number[];
+  /** Who saved it last and when (naive-UTC); the schedule is a team setting any signed-in user may change. */
+  updatedBy?: { id: string; name: string } | null; savedAt?: string | null;
+};
 /** Timestamps are naive-UTC ISO strings (no "Z"). */
 export type ScrapeRun = {
   id: string;
@@ -4099,7 +4099,6 @@ export type ExportResult = {
 export const exportScrapedJobs = (body: ExportBody) => postJSON<ExportResult>('/job-scraper/export', body);
 export type ManualImportResult = { imported: number; duplicate: number; skipped: number; detailsQueued: number; remaining: number; tab: string; sheetUrl: string };
 export const importManualJobs = () => postJSON<ManualImportResult>('/job-scraper/manual-import', {});
-export const retryJobDetails = (id: string) => postJSON<{ id: string; details: string }>(`/job-scraper/jobs/${id}/retry-details`, {});
 /** `null` or an empty list runs every site. */
 export const startScrapeRun = (sites: string[] | null) => postJSON<ScrapeRun>('/job-scraper/runs', { sites: sites ?? [] });
 export const cancelScrapeRun = (id: string) => postJSON<ScrapeRun>(`/job-scraper/runs/${encodeURIComponent(id)}/cancel`, {});

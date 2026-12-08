@@ -114,7 +114,7 @@ describe('StepTable', () => {
     expect(await screen.findByText('Nothing to prepare yet. Jobs come here once a profile has a resume for them.')).toBeTruthy();
     cleanup();
     renderTable('ready_to_apply');
-    expect(await screen.findByText('Nothing ready to apply. Mark jobs ready in Prepare.')).toBeTruthy();
+    expect(await screen.findByText('Nothing to apply yet. Mark jobs ready in To prepare.')).toBeTruthy();
   });
 
   it('Tailor on a row tailors just that row, disabled while tailoring', async () => {
@@ -218,7 +218,7 @@ describe('StepTable', () => {
     api.listJobRows.mockResolvedValue({ ...page([]), runStatus: 'running' });
     const onChanged = vi.fn();
     renderTable('ready', onChanged);
-    await screen.findByText('Nothing needs tailoring right now.');
+    await screen.findByText('Nothing to tailor right now.');
     const n = api.listJobRows.mock.calls.length;
     api.listJobRows.mockResolvedValue({ ...page([job('a', 'Acme', [prof('Ana', 'needs_tailor')])]), runStatus: 'done' });
     await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
@@ -483,7 +483,7 @@ describe('StepTable', () => {
 
     it('lists every day with the filters, and a Day column whose link goes through the page guard', async () => {
       const dayLink = renderAll();
-      const link = await screen.findByRole('link', { name: 'Sat 5 Dec' });
+      const link = await screen.findByRole('link', { name: '2026-12-05' });
       expect(link.getAttribute('href')).toBe('/jobs?step=ready&day=2026-12-05'); // sets the Day filter, not a day page
       expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('Day');
       expect(api.listAllJobRows).toHaveBeenCalledWith('ready', { profile: 'Ana', page: 1, limit: 50 });
