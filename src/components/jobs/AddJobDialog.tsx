@@ -77,7 +77,7 @@ export default function AddJobDialog({ open, day, onClose, onAdded }: { open: bo
         if (!row) notify.warn('Still reading this job after a minute. It was added; tailor it from the table once it is scored.');
       }
       if (tailor && row) {
-        const ids = row.profiles.filter((p) => TAILORABLE.includes(p.state)).map((p) => p.accountId);
+        const ids = row.profiles.filter((p) => TAILORABLE.includes(p.state) && !p.appliedAt).map((p) => p.accountId);
         const res = await Promise.allSettled(ids.map((accountId) => tailorJobApplyRow(id, { accountId })));
         const failed = res.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
         if (failed.length) notify.error(failed[0].reason, `Could not tailor ${failed.length} profile(s)`);

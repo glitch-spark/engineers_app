@@ -10,7 +10,7 @@ vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...
 
 const prof = (accountId: string, state: string) => ({ accountId, name: accountId, state, score: null, file: null, tailoredJobId: null, appliedAt: null });
 const item = (profiles: unknown[], extra = {}) => ({ rowId: 'r1', url: 'https://x/a', company: '', title: '', location: '', postedDate: null, companySize: null, checks: [], topScore: null, origin: 'added', hidden: false, profiles, ...extra });
-const scored = item([prof('a', 'needs_tailor'), prof('b', 'low'), prof('c', 'fixed'), prof('d', 'tailored'), prof('e', 'no_fit'), prof('f', 'not_eligible')], { topScore: 70 });
+const scored = item([prof('a', 'needs_tailor'), prof('b', 'low'), { ...prof('g', 'needs_tailor'), appliedAt: '2026-12-07T10:00:00' }, prof('c', 'fixed'), prof('d', 'tailored'), prof('e', 'no_fit'), prof('f', 'not_eligible')], { topScore: 70 });
 
 const renderDialog = () => {
   const onAdded = vi.fn(), onClose = vi.fn();
