@@ -85,11 +85,19 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   // Group/panel actions may approve too; the shell's sync is idempotent, so over-calling is harmless.
   const changed = () => { refreshDay(); onApproved?.(); };
 
+  // Jobs page: rows decided this session stay listed (with Undo) until the day, tab, filters or page change.
+  const [decided, setDecided] = useState<{ key: string; map: Record<string, api.ReviewStatus> }>({ key: dataKey, map: {} });
+  if (decided.key !== dataKey) setDecided({ key: dataKey, map: {} }); // like the selection: dropped even when changed back
+  const decidedMap = decided.key === dataKey ? decided.map : {};
+  const mark = (ids: string[], status: api.ReviewStatus) =>
+    setDecided((d) => ({ key: dataKey, map: { ...(d.key === dataKey ? d.map : {}), ...Object.fromEntries(ids.map((id) => [id, status])) } }));
+
   async function review(status: api.ReviewStatus, ids: string[] | 'matching') {
     setBusy(true);
     try {
       const r = await api.reviewDayJobs(day, ids === 'matching' ? { status, filters: dayReviewFilters(params) } : { status, ids });
       notify.success(`${n(r.updated)} ${r.updated === 1 ? 'job' : 'jobs'} ${DONE_LABEL[status]}`);
+      mark(ids === 'matching' ? jobs.map((j) => j.id) : ids, status);
       setSel({ key: dataKey, ids: new Set() });
       refreshDay();
       if (status === 'approved') onApproved?.();
@@ -126,7 +134,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   const tabs = TABS.map(([key, label, count]) => ({ key, label: variant === 'jobs' ? countLabel(label, count ?? 0, key === tab) : `${label} ${n(count ?? 0)}` }));
   const panel = (variant: 'scraper' | 'jobs') => openId && (
     <JobPanel key={openId} id={openId} variant={variant} when={day === teamDay() ? 'today' : `on ${day}`} onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
-      onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={changed} />
+      onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={changed} onReviewed={(id, status) => mark([id], status)} />
   );
   const groupToggle = (
     <label className="flex items-center gap-2 text-sm">
@@ -142,7 +150,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   );
   const pagination = <Pagination info={data?.pagination} onPage={(page) => patch({ page: String(page) })} pageSize={Number(params.limit)}
     onPageSize={(limit) => patch({ limit: String(limit) })} label="Day jobs pagination" />;
-  const rowProps: ReviewRowProps = { onOpen: setOpenId, selectedId: openId, busy, onReview: (status, ids) => void review(status, ids) };
+  const rowProps: ReviewRowProps = { onOpen: setOpenId, selectedId: openId, busy, onReview: (status, ids) => void review(status, ids), decided: decidedMap };
 
   return (
     <div className="space-y-4">
@@ -160,8 +168,8 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
             )}
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
               <ReviewTable jobs={jobs} loading={isLoading} error={error ? errText(error) : undefined} selected={selected} onSelect={select} {...rowProps}
-                groups={grouped && <CompanyGroups day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(baseParams)} onChanged={changed}
-                  onOpen={setOpenId} selectedId={openId} onIds={setGroupIds} rows={(groupJobs) => <ReviewRows jobs={groupJobs} {...rowProps} />} />} />
+                groups={grouped && <CompanyGroups key={dataKey} day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(baseParams)} onChanged={changed}
+                  onDecided={mark} onOpen={setOpenId} selectedId={openId} onIds={setGroupIds} rows={(groupJobs) => <ReviewRows jobs={groupJobs} {...rowProps} />} />} />
               <div className="lg:sticky lg:top-20">
                 {panel('jobs') || <aside aria-label="Job details" className="panel p-5 text-sm text-body">Click a job to read it here.</aside>}
               </div>

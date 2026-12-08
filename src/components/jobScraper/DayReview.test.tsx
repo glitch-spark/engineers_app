@@ -82,11 +82,11 @@ describe('DayReview (jobs variant) table', () => {
   it('Approve / Skip review one job; approve tells the page', async () => {
     renderAt();
     const r = (await screen.findByRole('button', { name: 'Senior Backend Engineer' })).closest('tr') as HTMLElement;
-    fireEvent.click(within(r).getByRole('button', { name: 'Approve' }));
+    fireEvent.click(within(r).getByRole('button', { name: 'Approve Senior Backend Engineer' }));
     await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalledWith('2026-12-02', { status: 'approved', ids: ['j1'] }));
     await waitFor(() => expect(onApproved).toHaveBeenCalled());
-    fireEvent.click(within(row('Senior Backend Engineer')).getByRole('button', { name: 'Skip' }));
-    await waitFor(() => expect(api.reviewDayJobs).toHaveBeenLastCalledWith('2026-12-02', { status: 'skipped', ids: ['j1'] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip Cyber Systems Engineer' }));
+    await waitFor(() => expect(api.reviewDayJobs).toHaveBeenLastCalledWith('2026-12-02', { status: 'skipped', ids: ['j3'] }));
   });
 
   it('a decided row shows its status and Undo instead of the buttons', async () => {
@@ -94,8 +94,8 @@ describe('DayReview (jobs variant) table', () => {
     await screen.findByRole('button', { name: 'Platform Engineer' });
     const r = row('Platform Engineer');
     expect(within(r).getByText('Skipped')).toBeTruthy();
-    expect(within(r).queryByRole('button', { name: 'Approve' })).toBeNull();
-    fireEvent.click(within(r).getByRole('button', { name: 'Undo' }));
+    expect(within(r).queryByRole('button', { name: /^Approve/ })).toBeNull();
+    fireEvent.click(within(r).getByRole('button', { name: 'Undo Platform Engineer' }));
     await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalledWith('2026-12-02', { status: 'new', ids: ['j2'] }));
   });
 
@@ -109,9 +109,9 @@ describe('DayReview (jobs variant) table', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve 2' }));
     await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalledWith('2026-12-02', { status: 'approved', ids: ['j1', 'j3'] }));
     await waitFor(() => expect(screen.queryByText(/selected/)).toBeNull());
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Senior Backend Engineer' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Platform Engineer' }));
     fireEvent.click(screen.getByRole('button', { name: 'Skip 1' }));
-    await waitFor(() => expect(api.reviewDayJobs).toHaveBeenLastCalledWith('2026-12-02', { status: 'skipped', ids: ['j1'] }));
+    await waitFor(() => expect(api.reviewDayJobs).toHaveBeenLastCalledWith('2026-12-02', { status: 'skipped', ids: ['j2'] }));
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Senior Backend Engineer' }));
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(screen.queryByText(/selected/)).toBeNull();
@@ -122,11 +122,14 @@ describe('DayReview (jobs variant) grouping', () => {
   it('a light header row in the same table with Skip all of the undecided', async () => {
     renderAt();
     const header = await screen.findByRole('button', { name: /Acme · 6 jobs/ });
-    expect(header.closest('table')).toBe(row('Senior Backend Engineer').closest('table'));
-    fireEvent.click(header);
+    expect(header.closest('table')).toBe((await screen.findByRole('button', { name: 'Senior Backend Engineer' })).closest('table'));
+    // The first group opens on load.
     expect(await screen.findByRole('button', { name: 'Acme Group Role' })).toBeTruthy();
+    expect(header.getAttribute('aria-expanded')).toBe('true');
     expect(row('Acme Group Role').closest('table')).toBe(header.closest('table'));
-    fireEvent.click(screen.getByRole('button', { name: 'Skip all 6' }));
+    const skipAll = screen.getByRole('button', { name: 'Skip all Acme' });
+    expect(skipAll.textContent).toBe('Skip all 6');
+    fireEvent.click(skipAll);
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Skip 6 jobs' }));
     await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalledWith('2026-12-02', expect.objectContaining({ status: 'skipped', filters: expect.objectContaining({ companyKey: 'acme' }) })));
   });
@@ -135,7 +138,64 @@ describe('DayReview (jobs variant) grouping', () => {
     api.getDayGroups.mockResolvedValue({ groups: [{ companyKey: 'acme', company: 'Acme', count: 6, titles: 2, toReview: 0 }] });
     renderAt();
     await screen.findByRole('button', { name: /Acme · 6 jobs/ });
-    expect(screen.queryByRole('button', { name: /^Skip all \d+$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Skip all Acme' })).toBeNull();
+  });
+});
+
+// A server that honours review state: decided jobs leave the To review list and the groups.
+function stateful() {
+  const status: Record<string, string> = {};
+  const open = (jobs: { id: string }[]) => jobs.filter((j) => !status[j.id] || status[j.id] === 'new');
+  api.listDayJobs.mockImplementation(async (_d: string, p: Record<string, string>) => {
+    const jobs = p.companyKey ? [GROUP_JOB] : PAGE.jobs.filter((j) => j.id !== 'j2');
+    return { ...PAGE, jobs: p.review === 'new' ? open(jobs) : jobs };
+  });
+  api.getDayGroups.mockImplementation(async () => ({ groups: open([GROUP_JOB]).length ? [{ companyKey: 'acme', company: 'Acme', count: 1, titles: 1, toReview: 1 }] : [] }));
+  api.reviewDayJobs.mockImplementation(async (_d: string, b: { status: string; ids?: string[]; filters?: Record<string, string> }) => {
+    const ids = b.ids ?? (b.filters?.companyKey ? ['g1'] : []);
+    for (const id of ids) status[id] = b.status;
+    return { updated: ids.length };
+  });
+}
+
+describe('DayReview (jobs variant) decided rows stay in place', () => {
+  it('an approved row stays on To review with Undo; Undo brings the buttons back', async () => {
+    stateful();
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve Senior Backend Engineer' }));
+    await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.listDayJobs.mock.calls.filter(([, p]) => !p.companyKey).length).toBeGreaterThan(1));
+    expect(await within(row('Senior Backend Engineer')).findByText('✓ Approved')).toBeTruthy();
+    fireEvent.click(within(row('Senior Backend Engineer')).getByRole('button', { name: 'Undo Senior Backend Engineer' }));
+    await waitFor(() => expect(api.reviewDayJobs).toHaveBeenLastCalledWith('2026-12-02', { status: 'new', ids: ['j1'] }));
+    expect(await screen.findByRole('button', { name: 'Approve Senior Backend Engineer' })).toBeTruthy();
+  });
+
+  it('bulk approve keeps the rows, decided; a tab change drops them', async () => {
+    stateful();
+    renderAt();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Senior Backend Engineer' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Cyber Systems Engineer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve 2' }));
+    await waitFor(() => expect(screen.getAllByText('✓ Approved')).toHaveLength(2));
+    await waitFor(() => expect(api.listDayJobs.mock.calls.filter(([, p]) => !p.companyKey).length).toBeGreaterThan(1));
+    expect(screen.getAllByText('✓ Approved')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('tab', { name: /^Approved/ }));
+    await waitFor(() => expect(lastParams().review).toBe('approved'));
+    fireEvent.click(screen.getByRole('tab', { name: /^To review/ }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Senior Backend Engineer' })).toBeNull());
+  });
+
+  it('group Skip all keeps the open group and its rows, skipped', async () => {
+    stateful();
+    renderAt();
+    await screen.findByRole('button', { name: 'Acme Group Role' });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip all Acme' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Skip 1 jobs' }));
+    await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalled());
+    await waitFor(() => expect(api.getDayGroups.mock.calls.length).toBeGreaterThan(1));
+    expect(await within(row('Acme Group Role')).findByText('Skipped')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Acme · 1 job/ })).toBeTruthy();
   });
 });
 

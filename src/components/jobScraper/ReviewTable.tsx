@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { DayJob, ReviewStatus } from '../../api/endpoints';
 import LoadingSpinner from '../LoadingSpinner';
 import { APPROVE_SM, DECIDED, SKIP_SM, jobFit, jobWarning, postedAge } from './reviewFacts';
@@ -10,7 +10,17 @@ export type ReviewRowProps = {
   selected?: ReadonlySet<string>; onSelect?: (ids: string[], on: boolean) => void;
   onOpen: (id: string) => void; selectedId: string | null; busy: boolean;
   onReview: (status: ReviewStatus, ids: string[]) => void;
+  /** Decided this session: those rows stay listed with this status even after a refresh drops them. */
+  decided?: Readonly<Record<string, ReviewStatus>>;
 };
+
+/** Fresh items in the order shown so far; an item the refresh dropped stays while `stays(it)`; new ones go last. */
+export function keepShown<T>(shown: T[], next: T[], key: (t: T) => string, stays: (t: T) => boolean) {
+  const fresh = new Map(next.map((t) => [key(t), t]));
+  const out = shown.filter((t) => fresh.has(key(t)) || stays(t)).map((t) => fresh.get(key(t)) ?? t);
+  const have = new Set(out.map(key));
+  return [...out, ...next.filter((t) => !have.has(key(t)))];
+}
 
 const notes = (j: DayJob) => [
   j.applied && 'Applied', j.possibleDuplicate && 'Possible duplicate', j.details === 'closed' && 'Closed',
@@ -19,18 +29,26 @@ const notes = (j: DayJob) => [
   j.reviewBy && (j.reviewBy.startsWith('duplicate of ') ? j.reviewBy : `by ${j.reviewBy}`),
 ].filter(Boolean).join(' · ');
 
-/** The Jobs page's review rows: Job · Fit · Posted · Decision. */
-export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy, onReview }: ReviewRowProps & { jobs: DayJob[] }) {
-  return <>{jobs.map((j) => {
+/** The Jobs page's review rows: Job · Fit · Posted · Decision. `empty`: the row shown when there are none. */
+export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy, onReview, decided = {}, empty }: ReviewRowProps & { jobs: DayJob[]; empty?: string }) {
+  const [shown, setShown] = useState({ src: jobs, rows: jobs });
+  let rows = shown.rows;
+  if (shown.src !== jobs) {
+    rows = keepShown(shown.rows, jobs, (j) => j.id, (j) => !!decided[j.id]);
+    setShown({ src: jobs, rows });
+  }
+  if (!rows.length) return empty ? <tr><td colSpan={REVIEW_COLS} className="p-6 text-sm text-muted">{empty}</td></tr> : null;
+  return <>{rows.map((j) => {
     const name = j.title || (j.details === 'pending' ? '(details pending)' : '(no title)');
-    const status = j.review ?? 'new';
+    const label = j.title || j.url;
+    const status = decided[j.id] ?? j.review ?? 'new';
     const warning = jobWarning(j);
     const note = notes(j);
     return (
       <tr key={j.id} className={`cursor-pointer align-top ${j.id === selectedId ? 'bg-sky-50 dark:bg-sky-950/40' : ''} ${status === 'skipped' ? 'opacity-60' : ''}`}
         onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button,input,select,textarea,label')) onOpen(j.id); }}>
         <td className="w-8 py-3 pl-4 pr-2">
-          {selected && onSelect && <input type="checkbox" className="mt-0.5 h-4 w-4" aria-label={`Select ${j.title || j.url}`} checked={selected.has(j.id)}
+          {selected && onSelect && <input type="checkbox" className="mt-0.5 h-4 w-4" aria-label={`Select ${label}`} checked={selected.has(j.id)}
             onChange={(e) => onSelect([j.id], e.target.checked)} />}
         </td>
         <td className="px-2 py-3">
@@ -46,13 +64,13 @@ export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy,
         <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right text-[13px]">
           {status === 'new' ? (
             <span className="inline-flex gap-1.5">
-              <button type="button" className={SKIP_SM} disabled={busy} onClick={() => onReview('skipped', [j.id])}>Skip</button>
-              <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => onReview('approved', [j.id])}>Approve</button>
+              <button type="button" className={SKIP_SM} disabled={busy} aria-label={`Skip ${label}`} onClick={() => onReview('skipped', [j.id])}>Skip</button>
+              <button type="button" className={APPROVE_SM} disabled={busy} aria-label={`Approve ${label}`} onClick={() => onReview('approved', [j.id])}>Approve</button>
             </span>
           ) : (
             <>
               <span className={DECIDED[status].className}>{DECIDED[status].text}</span>
-              <button type="button" className="link ml-2 font-semibold" disabled={busy} onClick={() => onReview('new', [j.id])}>Undo</button>
+              <button type="button" className="link ml-2 font-semibold" disabled={busy} aria-label={`Undo ${label}`} onClick={() => onReview('new', [j.id])}>Undo</button>
             </>
           )}
         </td>
@@ -86,9 +104,7 @@ export default function ReviewTable({ jobs, loading, error, groups, ...rows }: R
         </thead>
         {groups}
         <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-          {jobs.length === 0
-            ? <tr><td colSpan={REVIEW_COLS} className="p-6 text-sm text-muted">No jobs match these filters.</td></tr>
-            : <ReviewRows jobs={jobs} {...rows} />}
+          <ReviewRows jobs={jobs} empty="No jobs match these filters." {...rows} />
         </tbody>
       </table>
     </div>

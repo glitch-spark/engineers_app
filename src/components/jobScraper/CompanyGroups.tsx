@@ -4,7 +4,7 @@ import * as api from '../../api/endpoints';
 import { notify } from '../../lib/notify';
 import ConfirmDialog from '../ConfirmDialog';
 import { JobsTable, type ExtraColumn } from './JobsTable';
-import { REVIEW_COLS } from './ReviewTable';
+import { REVIEW_COLS, keepShown } from './ReviewTable';
 
 const GROUP_LIMIT = 100;
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -40,24 +40,36 @@ function GroupJobs({ day, filters, count, extraColumns, onOpen, selectedId, onId
 
 /**
  * Companies with many jobs on the day, above the list. `filters` = the list's filters without paging.
- * With `rows` (the Jobs page) each group is a `<tbody>` for the list's own table: a light header row, then `rows(jobs)`.
+ * With `rows` (the Jobs page) each group is a `<tbody>` for the list's own table: a light header row, then `rows(jobs)`;
+ * the first group opens on load, and the open group stays listed (with its decided rows) after Skip all empties it.
  */
-export default function CompanyGroups({ day, filters, extraColumns = [], canSkipAll = true, onChanged, onOpen, selectedId, onIds, rows }: {
+export default function CompanyGroups({ day, filters, extraColumns = [], canSkipAll = true, onChanged, onOpen, selectedId, onIds, rows, onDecided }: {
   day: string; canSkipAll?: boolean; filters: Record<string, string>; extraColumns?: ExtraColumn<api.DayJob>[]; onChanged: () => void;
   /** Open a job in the review panel; `onIds` reports the expanded group's job ids (display order) for J/K. */
   onOpen?: (id: string) => void; selectedId?: string | null; onIds?: (ids: string[]) => void; rows?: Rows;
+  /** Skip all on the open group reports that group's listed job ids (Jobs page: they stay, shown skipped). */
+  onDecided?: (ids: string[], status: api.ReviewStatus) => void;
 }) {
   const { data } = useSWR(['job-scraper-day-groups', day, JSON.stringify(filters)] as const, () => api.getDayGroups(day, filters));
-  const [openKey, setOpenKey] = useState('');
+  const [openKey, setOpenKey] = useState<string | null>(rows ? null : ''); // null: the first group is not opened yet
+  const [openIds, setOpenIds] = useState<string[]>([]);
   const [skipping, setSkipping] = useState<api.DayGroup | null>(null);
   const [busy, setBusy] = useState(false);
-  if (!data?.groups.length) return null;
+  const [shown, setShown] = useState<{ src?: api.DayGroup[]; groups: api.DayGroup[] }>({ groups: [] });
+  let groups = data?.groups ?? [];
+  if (rows && data) {
+    if (openKey === null && groups.length) setOpenKey(groups[0].companyKey);
+    groups = shown.src === data.groups ? shown.groups : keepShown(shown.groups, data.groups, (g) => g.companyKey, (g) => g.companyKey === openKey);
+    if (shown.src !== data.groups) setShown({ src: data.groups, groups });
+  }
+  if (!groups.length) return null;
 
   async function skipAll(g: api.DayGroup) {
     setBusy(true);
     try {
       const r = await api.reviewDayJobs(day, { status: 'skipped', filters: { ...filters, companyKey: g.companyKey } });
       notify.success(`${plural(r.updated, 'job')} skipped`);
+      if (g.companyKey === openKey) onDecided?.(openIds, 'skipped');
       onChanged();
     } catch (e) {
       notify.error(e);
@@ -68,7 +80,7 @@ export default function CompanyGroups({ day, filters, extraColumns = [], canSkip
   }
 
   const jobs = (g: api.DayGroup) => <GroupJobs day={day} count={g.count} filters={{ ...filters, companyKey: g.companyKey }} extraColumns={extraColumns}
-    onOpen={onOpen} selectedId={selectedId} onIds={onIds} rows={rows} />;
+    onOpen={onOpen} selectedId={selectedId} onIds={(ids) => { setOpenIds(ids); onIds?.(ids); }} rows={rows} />;
   const toggle = (g: api.DayGroup) => setOpenKey(openKey === g.companyKey ? '' : g.companyKey);
   const confirm = (
     <ConfirmDialog
@@ -86,7 +98,7 @@ export default function CompanyGroups({ day, filters, extraColumns = [], canSkip
   if (rows) {
     return (
       <>
-        {data.groups.map((g) => (
+        {groups.map((g) => (
           <tbody key={g.companyKey} className="divide-y divide-zinc-100 border-b border-zinc-100 dark:divide-zinc-800 dark:border-zinc-800">
             <tr className="bg-zinc-50 dark:bg-zinc-900/60">
               <td colSpan={REVIEW_COLS - 1} className="px-4 py-2">
@@ -97,7 +109,7 @@ export default function CompanyGroups({ day, filters, extraColumns = [], canSkip
               <td className="px-4 py-2 text-right">
                 {canSkipAll && g.toReview > 0 && (
                   <button type="button" className="text-[13px] font-semibold text-muted underline hover:text-body" disabled={busy}
-                    onClick={() => setSkipping(g)}>Skip all {g.toReview}</button>
+                    aria-label={`Skip all ${g.company}`} onClick={() => setSkipping(g)}>Skip all {g.toReview}</button>
                 )}
               </td>
             </tr>
@@ -111,7 +123,7 @@ export default function CompanyGroups({ day, filters, extraColumns = [], canSkip
 
   return (
     <div className="space-y-2">
-      {data.groups.map((g) => (
+      {groups.map((g) => (
         <div key={g.companyKey} className="rounded border border-black/10 dark:border-white/10">
           <div className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
             <button type="button" className="flex-1 text-left" aria-expanded={openKey === g.companyKey} onClick={() => toggle(g)}>

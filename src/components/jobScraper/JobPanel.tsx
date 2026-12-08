@@ -27,12 +27,14 @@ export function stepJob(ids: string[], openId: string | null, delta: 1 | -1, lea
 }
 
 /** Side panel to review one scraped job and fix wrong scraped data. Keys: J/K move, A approve, S skip, E edit, Esc close. */
-export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, when = 'today', variant = 'scraper' }: {
+export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, onReviewed, when = 'today', variant = 'scraper' }: {
   id: string; onClose: () => void; onMove: (delta: 1 | -1) => void; onAdvance: () => void; onChanged: () => void;
   /** Wording for "from <site> ...": the day page says "today", the all-jobs list "that day". */
   when?: string;
   /** `jobs`: the Jobs page layout (heading, warning, description first, big Approve); the edit form is shared. */
   variant?: 'scraper' | 'jobs';
+  /** Called after a review lands, before `onChanged`. */
+  onReviewed?: (id: string, status: api.ReviewStatus) => void;
 }) {
   const { data: job, error, mutate } = useSWR(['job-scraper-job', id] as const, () => api.getScrapedJob(id));
   const [form, setForm] = useState<Record<string, string> | null>(null); // non-null = edit mode
@@ -47,6 +49,7 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, wh
   const review = (status: api.ReviewStatus, advance = true) => job && run(async () => {
     await api.reviewDayJobs(job.day, { status, ids: [job.id] });
     await mutate();
+    onReviewed?.(job.id, status);
     onChanged();
     if (advance) onAdvance();
   });
