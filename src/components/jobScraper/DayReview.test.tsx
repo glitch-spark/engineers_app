@@ -200,21 +200,82 @@ describe('DayReview (jobs variant) decided rows stay in place', () => {
 });
 
 describe('DayReview (jobs variant) filters', () => {
-  it('one row: search, Role, Work mode, More filters, Group by company; More reveals the rest', async () => {
-    renderAt('/jobs/days/2026-12-02?band=gt5k');
+  const menu = (name: string | RegExp) => {
+    fireEvent.click(screen.getByRole('button', { name }));
+    return screen.getByRole('group', { name: typeof name === 'string' ? name.split(':')[0] : undefined });
+  };
+
+  it('one row: search, then Role / Location / Work mode / Posted / Size / More buttons showing their values', async () => {
+    renderAt('/jobs/days/2026-12-02?band=le1k&location=us,worldwide&posted=24h');
     await screen.findByRole('button', { name: 'Senior Backend Engineer' });
     expect(screen.getByLabelText('Search')).toBeTruthy();
-    expect(screen.getByLabelText('Role')).toBeTruthy();
-    expect(screen.getByLabelText('Work mode')).toBeTruthy();
+    for (const name of ['Role: Any', 'Location: US +1', 'Work mode: Any', 'Posted: 24 h', 'Size: ≤1k', 'More']) {
+      expect(screen.getByRole('button', { name }).getAttribute('aria-expanded')).toBe('false');
+    }
     expect(screen.getByRole('checkbox', { name: 'Group by company' })).toBeTruthy();
-    expect(screen.queryByLabelText('Size')).toBeNull();
+    // the old tall boxes and the expanding panel are gone
+    expect(screen.queryByRole('button', { name: /More filters/ })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: 'Hide clearance required' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'More filters (1 on)' }));
-    expect(screen.getByLabelText('Size')).toBeTruthy();
-    expect(screen.getByLabelText('Seniority')).toBeTruthy();
-    expect(screen.getByLabelText('Duplicates')).toBeTruthy();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Hide clearance required' }));
+  });
+
+  it('a checkbox list updates the URL filter; Clear inside empties it; Escape and outside click close', async () => {
+    renderAt();
+    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    let g = menu('Location: Any');
+    expect(screen.getByRole('button', { name: 'Location: Any' }).getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(within(g).getByRole('checkbox', { name: 'US' }));
+    await waitFor(() => expect(lastParams().location).toBe('us'));
+    expect(screen.getByRole('button', { name: 'Location: US' })).toBeTruthy();
+    fireEvent.click(within(g).getByRole('checkbox', { name: 'Worldwide' }));
+    await waitFor(() => expect(lastParams().location).toBe('us,worldwide'));
+    fireEvent.click(within(g).getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(lastParams().location).toBeUndefined());
+    fireEvent.keyDown(g, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Location' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Location: Any' }));
+    g = menu('Size: Any');
+    fireEvent.click(within(g).getByRole('checkbox', { name: '5k+' }));
+    await waitFor(() => expect(lastParams().size).toBe('gt5k'));
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('group', { name: 'Size' })).toBeNull();
+  });
+
+  it('Posted is a radio list; Role and Work mode are checkbox lists', async () => {
+    renderAt();
+    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    fireEvent.click(within(menu('Posted: Any')).getByRole('radio', { name: '7 d' }));
+    await waitFor(() => expect(lastParams().posted).toBe('7d'));
+    expect(screen.getByRole('button', { name: 'Posted: 7 d' })).toBeTruthy();
+    fireEvent.click(within(menu('Role: Any')).getByRole('checkbox', { name: 'Backend' }));
+    await waitFor(() => expect(lastParams().role).toBe('backend'));
+    fireEvent.click(within(menu('Work mode: Any')).getByRole('checkbox', { name: 'Remote' }));
+    await waitFor(() => expect(lastParams().workMode).toBe('remote'));
+  });
+
+  it('More holds Seniority, Site, Duplicates and the three checkboxes', async () => {
+    renderAt();
+    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    const g = menu('More');
+    expect(within(g).getByLabelText('Site')).toBeTruthy();
+    expect(within(g).getByLabelText('Duplicates')).toBeTruthy();
+    expect(within(g).getByRole('checkbox', { name: 'Hide US-citizens-only' })).toBeTruthy();
+    expect(within(g).getByRole('checkbox', { name: 'Show Not SWE' })).toBeTruthy();
+    fireEvent.click(within(within(g).getByRole('group', { name: 'Seniority' })).getByRole('checkbox', { name: 'Senior' }));
+    await waitFor(() => expect(lastParams().seniority).toBe('senior'));
+    fireEvent.click(within(g).getByRole('checkbox', { name: 'Hide clearance required' }));
     await waitFor(() => expect(lastParams().hideClearance).toBe('false'));
+    expect(screen.getByRole('button', { name: 'More (2 on)' })).toBeTruthy();
+  });
+
+  it('Clear all shows only when a filter is on and resets every filter', async () => {
+    renderAt('/jobs/days/2026-12-02?location=us&band=le1k&seniority=senior');
+    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    await waitFor(() => expect(lastParams().location).toBeUndefined());
+    expect(lastParams().size).toBeUndefined();
+    expect(lastParams().seniority).toBeUndefined();
+    expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Location: Any' })).toBeTruthy();
   });
 
   it('keeps the review sub-tabs', async () => {
