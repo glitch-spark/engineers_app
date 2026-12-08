@@ -327,6 +327,21 @@ describe('ScraperControls panel layout', () => {
     expect(screen.getByText(/No sites match/)).toBeTruthy();
   });
 
+  it('under a filter the header counts and select-all cover only matching sites; chevrons still toggle', async () => {
+    renderPanel();
+    await screen.findByRole('group', { name: 'Large job boards' });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter sites' }), { target: { value: 'job' } });
+    expect(within(group('Large job boards')).getByText('1 runnable matching · 3,842 jobs (30 d)')).toBeTruthy();
+    fireEvent.click(box('Large job boards'));
+    fireEvent.click(chevron('Large job boards'));
+    expect(chevron('Large job boards').getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('jobright')).toBeNull();
+    fireEvent.click(chevron('Large job boards'));
+    expect(chevron('Large job boards').getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Run 1 selected' }));
+    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(['jobright']));
+  });
+
   it('merges alias counts under the canonical site and runs the real site id', async () => {
     renderPanel();
     const remote = await screen.findByRole('group', { name: 'Remote-only boards' });

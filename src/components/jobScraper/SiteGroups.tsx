@@ -22,7 +22,8 @@ function Group({ group, picked, onChange, disabled, filtering }: {
 }) {
   const runnable = group.name !== UNAVAILABLE;
   const [open, setOpen] = useState(group.name !== OTHER && runnable);
-  const shown = open || filtering;
+  const [openFiltered, setOpenFiltered] = useState(true); // matching groups open while filtering, each still collapsible
+  const shown = filtering ? openFiltered : open;
   const labelId = useId();
   const ids = group.sites.flatMap((s) => s.ids);
   const on = ids.filter((id) => picked.has(id)).length;
@@ -30,7 +31,7 @@ function Group({ group, picked, onChange, disabled, filtering }: {
   return (
     <div role="group" aria-labelledby={labelId} className="space-y-1">
       <div className="flex flex-wrap items-center gap-x-2 text-sm">
-        <button type="button" className="btn-icon w-6" aria-label={title} aria-expanded={shown} onClick={() => setOpen(!shown)}>
+        <button type="button" className="btn-icon w-6" aria-label={title} aria-expanded={shown} onClick={() => (filtering ? setOpenFiltered : setOpen)(!shown)}>
           <span aria-hidden="true">{shown ? '▾' : '▸'}</span>
         </button>
         {runnable ? (
@@ -42,7 +43,7 @@ function Group({ group, picked, onChange, disabled, filtering }: {
           </label>
         ) : <span id={labelId} className="font-medium">{title}</span>}
         <span className="text-xs text-muted">
-          {runnable ? `${group.sites.length} runnable · ${fmt(group.count)} jobs (30 d)` : "sites with jobs that the scraper doesn't offer now"}
+          {runnable ? `${group.sites.length} runnable${filtering ? ' matching' : ''} · ${fmt(group.count)} jobs (30 d)` : "sites with jobs that the scraper doesn't offer now"}
         </span>
       </div>
       {shown && (
@@ -81,7 +82,11 @@ export default function SiteGroups({ groups, picked, onPicked, disabled, filter 
   const change = (ids: string[], on: boolean) => onPicked(on ? [...new Set([...picked, ...ids])] : picked.filter((id) => !ids.includes(id)));
   const q = filter.trim().toLowerCase();
   const shown = groups
-    .map((g) => (q ? { ...g, sites: g.sites.filter((s) => s.name.toLowerCase().includes(q)) } : g))
+    .map((g) => {
+      if (!q) return g;
+      const sites = g.sites.filter((s) => s.name.toLowerCase().includes(q));
+      return { ...g, sites, count: sites.reduce((n, s) => n + s.count, 0) };
+    })
     .filter((g) => g.sites.length);
   if (!shown.length) return <p className="text-sm text-muted">No sites match “{filter.trim()}”.</p>;
   return (
