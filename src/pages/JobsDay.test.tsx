@@ -253,8 +253,9 @@ describe('JobsDay', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     expect(await screen.findByText('5 new')).toBeTruthy();
     expect(api.previewJobSheet).toHaveBeenCalledWith({ sheetUrl: 'https://docs.google.com/spreadsheets/d/x' });
-    expect(screen.getByText('2 duplicates')).toBeTruthy();
-    expect(screen.getByText('1 invalid links')).toBeTruthy();
+    expect(screen.getByText('2 repeated in the sheet')).toBeTruthy();
+    expect(screen.getByText('Links already in this day are skipped on import')).toBeTruthy();
+    expect(screen.queryByText(/invalid/)).toBeNull();
     expect(screen.getByText('Only you see imported jobs')).toBeTruthy();
     expect(imp().disabled).toBe(false);
     const before = api.listJobRows.mock.calls.length;

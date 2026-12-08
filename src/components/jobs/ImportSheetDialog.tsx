@@ -68,7 +68,6 @@ export default function ImportSheetDialog({ day, onClose, onImported }: { day: s
   }
 
   const duplicates = preview?.duplicates ?? 0;
-  const invalid = preview?.links === undefined ? 0 : Math.max(0, preview.links - preview.total - duplicates);
   const reason = busy ? 'Working...' : !source ? 'Add a file or a sheet link to preview it.' : !preview ? 'Preview the sheet first.' : preview.total === 0 ? 'No importable jobs found in this sheet.' : '';
 
   return (
@@ -98,8 +97,8 @@ export default function ImportSheetDialog({ day, onClose, onImported }: { day: s
         {preview && (
           <ul className="text-sm" aria-label="Preview">
             <li>{preview.total} new</li>
-            <li>{duplicates} duplicates</li>
-            <li>{invalid} invalid links</li>
+            <li>{duplicates} repeated in the sheet</li>
+            <li className="text-xs text-muted">Links already in this day are skipped on import</li>
           </ul>
         )}
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>}
