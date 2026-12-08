@@ -30,7 +30,7 @@ describe('Jobs days table', () => {
   it('renders the columns, counts and a Review / Open button per row', async () => {
     renderPage();
     const row = (await screen.findByRole('link', { name: /Mon 7 Dec/ })).closest('tr')!;
-    ['Day', 'Scraped', '1 To review', '2 Needs tailoring', '3 Resumes ready', '4 Applied', 'Skipped'].forEach((h) => expect(screen.getByRole('columnheader', { name: h })).toBeTruthy());
+    ['Day', 'Scraped', 'To review', 'Needs tailoring', 'Resumes ready', 'Applied', 'Skipped'].forEach((h) => expect(screen.getByRole('columnheader', { name: h })).toBeTruthy());
     expect(within(row).getByText('1,338')).toBeTruthy();
     expect(within(row).getByText('60')).toBeTruthy();
     expect(within(row).getByText('866')).toBeTruthy();

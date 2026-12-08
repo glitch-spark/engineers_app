@@ -77,20 +77,20 @@ describe('JobsDay', () => {
     expect(screen.getByRole('link', { name: '← All days' }).getAttribute('href')).toBe('/jobs');
     expect(await screen.findByText('Working as 1 of 2 profiles')).toBeTruthy();
     expect(screen.getByText('· Resume Claude Haiku 5.5')).toBeTruthy();
-    expect(await screen.findByRole('tab', { name: /2 Needs tailoring.*3/ })).toBeTruthy();
+    expect(await screen.findByRole('tab', { name: /^Needs tailoring.*3/ })).toBeTruthy();
   });
 
   it('defaults to Review when there is something to review, else the first step with work', async () => {
     renderAt();
-    await waitFor(() => expect(selected()).toMatch(/^1 Review/));
+    await waitFor(() => expect(selected()).toMatch(/^Review/));
     cleanup();
     api.getScrapeDay.mockResolvedValue(info(0));
     renderAt();
-    await waitFor(() => expect(selected()).toMatch(/^2 Needs tailoring/));
+    await waitFor(() => expect(selected()).toMatch(/^Needs tailoring/));
     cleanup();
     api.listJobRows.mockResolvedValue(rows({ tailored: 2 }));
     renderAt();
-    await waitFor(() => expect(selected()).toMatch(/^3 Resumes ready/));
+    await waitFor(() => expect(selected()).toMatch(/^Resumes ready/));
   });
 
   it('polls the step counts while the run is scoring and stops once it is done', async () => {
@@ -100,7 +100,7 @@ describe('JobsDay', () => {
     await screen.findByText('table ready');
     api.listJobRows.mockResolvedValue({ ...rows({ ready: 4 }), runStatus: 'done' });
     await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
-    await waitFor(() => expect(screen.getByRole('tab', { name: /^2 Needs tailoring 4/ })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Needs tailoring 4/ })).toBeTruthy());
     const m = api.listJobRows.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
     expect(api.listJobRows.mock.calls.length).toBe(m);
@@ -126,12 +126,12 @@ describe('JobsDay', () => {
 
   it('stays on Review when toReview drops to 0 mid-session', async () => {
     renderAt();
-    await waitFor(() => expect(selected()).toMatch(/^1 Review/));
+    await waitFor(() => expect(selected()).toMatch(/^Review/));
     api.getScrapeDay.mockResolvedValue(info(0));
     fireEvent.click(screen.getByText('review body 2026-12-07'));
     await waitFor(() => expect(api.syncJobDay).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByRole('tab', { name: /^1 Review 0/ })).toBeTruthy());
-    expect(selected()).toMatch(/^1 Review/);
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Review 0/ })).toBeTruthy());
+    expect(selected()).toMatch(/^Review/);
   });
 
   it('does not mount Review before the counts are in', async () => {
@@ -142,7 +142,7 @@ describe('JobsDay', () => {
     await screen.findByText('Working as 1 of 2 profiles');
     expect(screen.queryByText('review body 2026-12-07')).toBeNull();
     release(rows({ tailored: 1 }));
-    await waitFor(() => expect(selected()).toMatch(/^3 Resumes ready/));
+    await waitFor(() => expect(selected()).toMatch(/^Resumes ready/));
     expect(screen.queryByText('review body 2026-12-07')).toBeNull();
   });
 
@@ -168,9 +168,9 @@ describe('JobsDay', () => {
 
   it('honours ?step= and writes it on tab click', async () => {
     renderAt('/jobs/days/2026-12-07?step=applied');
-    await waitFor(() => expect(selected()).toMatch(/^4 Applied/));
-    fireEvent.click(screen.getByRole('tab', { name: /1 Review/ }));
-    await waitFor(() => expect(selected()).toMatch(/^1 Review/));
+    await waitFor(() => expect(selected()).toMatch(/^Applied/));
+    fireEvent.click(screen.getByRole('tab', { name: /^Review/ }));
+    await waitFor(() => expect(selected()).toMatch(/^Review/));
   });
 
   it('syncs once per mount (StrictMode) and again after an approve', async () => {
@@ -186,7 +186,7 @@ describe('JobsDay', () => {
     api.listJobRows.mockResolvedValue({ runId: null, minMatch: 80, items: [], counts: { ready: 0, tailored: 0, applied: 0, hidden: 0 } });
     renderAt();
     expect(await screen.findByText('review body 2026-12-07')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: /4 Applied/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Applied/ }));
     expect(await screen.findByText(/past retention/)).toBeTruthy();
   });
 

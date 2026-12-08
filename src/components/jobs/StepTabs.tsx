@@ -3,7 +3,7 @@ import Tabs from '../Tabs';
 
 export type Step = 'review' | 'ready' | 'tailored' | 'applied';
 export const STEPS: Step[] = ['review', 'ready', 'tailored', 'applied'];
-const LABEL: Record<Step, string> = { review: '1 Review', ready: '2 Needs tailoring', tailored: '3 Resumes ready', applied: '4 Applied' };
+const LABEL: Record<Step, string> = { review: 'Review', ready: 'Needs tailoring', tailored: 'Resumes ready', applied: 'Applied' };
 
 /** The four steps of a day, each with its count; the body is the current step's content. */
 export default function StepTabs({ value, counts, onChange, children }: {

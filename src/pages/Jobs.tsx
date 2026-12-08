@@ -7,7 +7,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import PageHeader from '../components/PageHeader';
 import { dayLabel } from '../lib/jobsDay';
 
-const HEADERS = ['Day', 'Scraped', '1 To review', '2 Needs tailoring', '3 Resumes ready', '4 Applied', 'Skipped', ''];
+const HEADERS = ['Day', 'Scraped', 'To review', 'Needs tailoring', 'Resumes ready', 'Applied', 'Skipped', ''];
 const n = (x: number) => x.toLocaleString('en-US');
 
 /** `/jobs`: one row per scraped day; steps 2-4 are this user's profiles, step 1 and Skipped are the whole team's. */
