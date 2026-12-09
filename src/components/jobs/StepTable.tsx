@@ -78,6 +78,10 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const [showHidden, setShowHidden] = useState(false);
   const view: JobsStep = showHidden ? 'hidden' : step;
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // The selection belongs to one day + tab + profile (its URLs come from the loaded items): drop it when they change.
+  const viewKey = `${day}|${view}|${runId ?? ''}|${profile}`;
+  const [selFor, setSelFor] = useState(viewKey);
+  if (selFor !== viewKey) { setSelFor(viewKey); setSelected(new Set()); }
   const [confirm, setConfirm] = useState<{ rowIds: string[]; queued: number; cap: number } | null>(null);
   const [exporting, setExporting] = useState<{ scope: JobApplyExportScope; runIds: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -265,10 +269,10 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
       {perProfile && <p className="text-[13px] text-muted">Applied is recorded automatically by Bid Track.</p>}
       {pickedItems.length > 0 && (
         <BulkBar count={pickedItems.length} onClear={clear} urls={picked.map((id) => urlOf.get(id))}>
-          {!live && <button type="button" className={SKIP_SM} disabled={busy} onClick={() => void hide(picked, false)}>Unhide {picked.length}</button>}
-          {live && step === 'ready' && <button type="button" className={SKIP_SM} disabled={busy} onClick={() => void tailor(picked)}>Tailor {picked.length}</button>}
-          {live && step === 'tailored' && <button type="button" className={SKIP_SM} disabled={busy} onClick={() => void markReady(picked)}>Mark ready ({picked.length})</button>}
-          {live && step !== 'ready' && <button type="button" className={SKIP_SM} onClick={() => download(pickedItems)}>Download {pickedItems.length}</button>}
+          {!live && <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => void hide(picked, false)}>Unhide {picked.length}</button>}
+          {live && step === 'ready' && <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => void tailor(picked)}>Tailor {picked.length}</button>}
+          {live && step === 'tailored' && <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => void markReady(picked)}>Mark ready ({picked.length})</button>}
+          {live && step !== 'ready' && <button type="button" className={step === 'tailored' ? SKIP_SM : APPROVE_SM} onClick={() => download(pickedItems)}>Download {pickedItems.length}</button>}
           {live && step !== 'ready' && <button type="button" className={SKIP_SM} onClick={openExport}>Export to sheet</button>}
           {perProfile && <button type="button" className={SKIP_SM} disabled={busy} onClick={() => void unready(pickedItems)}>Undo ready ({pickedItems.length})</button>}
           {live && (step === 'ready' || step === 'tailored') && <button type="button" className={SKIP_SM} disabled={busy} onClick={() => void hide(picked, true)}>Hide for me</button>}

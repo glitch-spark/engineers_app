@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../../auth/useAuth';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
@@ -12,7 +12,7 @@ import ConfirmDialog from '../ConfirmDialog';
 import ExportModal from './ExportModal';
 import JobPanel, { stepJob } from './JobPanel';
 import ReviewTable, { BulkBar, ReviewRows, type ReviewRowProps } from './ReviewTable';
-import { SKIP_SM } from './reviewFacts';
+import { APPROVE_SM, SKIP_SM } from './reviewFacts';
 import type { DiscardGuard } from './useDiscardGuard';
 
 const n = (x: number) => x.toLocaleString('en-US');
@@ -76,7 +76,11 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   const [groupIds, setGroupIds] = useState<string[]>([]); // expanded company group, shown above the list
   const [groupJobs, setGroupJobs] = useState<api.DayJob[]>([]);
   const ids = [...groupIds, ...jobs.map((j) => j.id)];
-  const urlOf = new Map([...groupJobs, ...jobs].map((j) => [j.id, j.url]));
+  // id → url for every job seen under this day + filters, so a selection survives collapsing its company group.
+  const urls = useRef<{ key: string; map: Map<string, string | null> }>({ key: dataKey, map: new Map() });
+  if (urls.current.key !== dataKey) urls.current = { key: dataKey, map: new Map() };
+  for (const j of [...groupJobs, ...jobs]) urls.current.map.set(j.id, j.url);
+  const urlOf = urls.current.map;
 
   const refreshDay = () => {
     void mutate((k) => Array.isArray(k) && ((String(k[0]).startsWith('job-scraper-day') && k[1] === day) || k[0] === 'job-scraper-job'));
@@ -142,7 +146,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
       <DayFilters key={filtersKey} leading={leading} show={show} trailing={<>{actions}{groupToggle}</>} values={values} patch={patch} sources={data?.sourceCounts} />
       {selected.size > 0 && (
         <BulkBar count={selected.size} onClear={() => setSel({ key: dataKey, ids: new Set() })} urls={[...selected].map((id) => urlOf.get(id))}>
-          <button type="button" className={SKIP_SM} disabled={busy} onClick={() => review('approved', [...selected])}>Approve {selected.size}</button>
+          <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => review('approved', [...selected])}>Approve {selected.size}</button>
           <button type="button" className={SKIP_SM} disabled={busy} onClick={() => review('skipped', [...selected])}>Skip {selected.size}</button>
         </BulkBar>
       )}

@@ -43,7 +43,7 @@ const detail = (id: string) => ({ ...[...PAGE.jobs, GROUP_JOB].find((j) => j.id 
 
 const onApproved = vi.fn();
 const renderAt = (url = '/jobs/days/2026-12-02') => render(
-  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, focusThrottleInterval: 0 }}>
     <MemoryRouter initialEntries={[url]}>
       <Routes><Route path="/jobs/days/:day" element={<Review day="2026-12-02" onApproved={onApproved} />} /></Routes>
     </MemoryRouter>
@@ -392,13 +392,33 @@ describe('DayReview open links', () => {
     renderAt();
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select One' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Two' }));
-    const btn = screen.getByRole('button', { name: 'Open 2 postings ↗' });
+    const btn = screen.getByRole('button', { name: 'Open 1 posting ↗' }); // counts what will open
     expect(screen.getByText('2 selected').nextElementSibling).toBe(btn);
-    expect(screen.getByRole('button', { name: 'Approve 2' }).className).toContain('btn-outline');
+    expect(btn.className).toContain('btn-outline');
+    expect(screen.getByRole('button', { name: 'Approve 2' }).className).toContain('btn-success');
     fireEvent.click(btn);
     expect(open).toHaveBeenCalledTimes(1);
     expect(open).toHaveBeenCalledWith('https://x/j1', '_blank');
     expect(notify.info).toHaveBeenCalledWith('Opened 1. 1 had no link and was skipped.');
+  });
+});
+
+describe('DayReview open links after a refresh', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // Group rows have no checkbox today; the same URL map covers any selected job that leaves the loaded lists.
+  it('a selected job another reviewer just decided (gone from the refreshed list) still opens', async () => {
+    const open = vi.fn(() => ({}));
+    vi.stubGlobal('open', open);
+    renderAt();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Senior Backend Engineer' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Cyber Systems Engineer' }));
+    api.listDayJobs.mockImplementation(async (_d: string, p: Record<string, string>) => (p.companyKey ? { ...PAGE, jobs: [GROUP_JOB] } : { ...PAGE, jobs: [PAGE.jobs[1], PAGE.jobs[2]] }));
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Senior Backend Engineer' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Open 2 postings ↗' }));
+    expect((open.mock.calls as unknown as string[][]).map((c) => c[0]).sort()).toEqual(['https://x/j1', 'https://x/j3']);
+    expect(notify.info).not.toHaveBeenCalled();
   });
 });
 

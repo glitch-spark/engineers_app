@@ -195,17 +195,18 @@ describe('StepTable', () => {
   describe('Open N postings', () => {
     const selectAll = async () => fireEvent.click(await screen.findByLabelText('Select all'));
     let open: ReturnType<typeof vi.fn>;
-    beforeEach(() => { open = vi.fn(() => ({})); vi.stubGlobal('open', open); });
+    beforeEach(() => { open = vi.fn(() => ({ opener: 'page' })); vi.stubGlobal('open', open); });
     afterEach(() => vi.unstubAllGlobals());
 
     it('is the first, only primary button and opens each selected url', async () => {
       renderTable('tailored');
       await selectAll();
       const btn = screen.getByRole('button', { name: 'Open 2 postings ↗' });
-      expect(btn.className).toContain('btn-success');
+      expect(btn.className).toContain('btn-outline'); // the workflow action stays the one solid primary
       expect(screen.getByText('2 selected').nextElementSibling).toBe(btn);
-      expect(screen.getByRole('button', { name: 'Mark ready (2)' }).className).toContain('btn-outline');
+      expect(screen.getByRole('button', { name: 'Mark ready (2)' }).className).toContain('btn-success');
       fireEvent.click(btn);
+      expect(open.mock.results.map((r) => r.value.opener)).toEqual([null, null]); // detached from this page
       expect(open.mock.calls.map((c) => c[0])).toEqual(['https://x/a', 'https://x/b']);
     });
 
@@ -234,12 +235,42 @@ describe('StepTable', () => {
       expect(warn).toHaveBeenCalledWith('Opened 1 of 3. Your browser blocked the rest. Allow pop-ups for this site (icon in the address bar), then try again.');
     });
 
+    it('counts distinct usable links: one job on two profiles is one tab; none usable disables the button', async () => {
+      api.listJobRows.mockResolvedValue(page([
+        { ...job('a', 'A', [prof('Ana', 'fixed', { readyAt: 'x' })]), accountId: 'Ana' },
+        { ...job('a', 'A', [prof('Raj', 'fixed', { readyAt: 'x' })]), accountId: 'Raj' },
+        { ...job('b', 'B', [prof('Ana', 'fixed')]), accountId: 'Ana', url: 'javascript:alert(1)' },
+      ]));
+      renderTable('ready_to_apply');
+      await selectAll();
+      expect(screen.getByText('3 selected')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Open 1 posting ↗' }));
+      expect(open).toHaveBeenCalledTimes(1);
+      cleanup();
+      api.listJobRows.mockResolvedValue(page([{ ...job('a', 'A', [prof('Ana', 'needs_tailor')]), url: null }]));
+      renderTable('tailored');
+      await selectAll();
+      expect((screen.getByRole('button', { name: 'Open 0 postings ↗' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('drops the selection when the day changes', async () => {
+      const at = (day: string) => (
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <StepTable day={day} runId="r1" step="tailored" minMatch={80} modelCostUsd={0.05} onChanged={vi.fn()} />
+        </SWRConfig>);
+      const { rerender } = render(at('2026-12-07'));
+      await selectAll();
+      expect(screen.getByText('2 selected')).toBeTruthy();
+      rerender(at('2026-12-08'));
+      await waitFor(() => expect(screen.queryByText('2 selected')).toBeNull());
+    });
+
     it('skips rows without a url and counts them in the toast', async () => {
       const info = vi.spyOn(notify, 'info').mockImplementation(() => '');
       api.listJobRows.mockResolvedValue(page([job('a', 'A', [prof('Ana', 'needs_tailor')]), { ...job('b', 'B', [prof('Ana', 'needs_tailor')]), url: null }]));
       renderTable('tailored');
       await selectAll();
-      fireEvent.click(screen.getByRole('button', { name: 'Open 2 postings ↗' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Open 1 posting ↗' })); // counts what will open
       expect(open).toHaveBeenCalledTimes(1);
       expect(info).toHaveBeenCalledWith('Opened 1. 1 had no link and was skipped.');
     });
@@ -384,8 +415,8 @@ describe('StepTable', () => {
     renderTable('tailored');
     fireEvent.click(await screen.findByLabelText('Select Acme'));
     expect(screen.getByText('1 selected')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Open 1 posting ↗' }).className).toContain('btn-success');
-    expect(screen.getByRole('button', { name: 'Mark ready (1)' }).className).toContain('btn-outline');
+    expect(screen.getByRole('button', { name: 'Open 1 posting ↗' }).className).toContain('btn-outline');
+    expect(screen.getByRole('button', { name: 'Mark ready (1)' }).className).toContain('btn-success');
     expect(screen.getByRole('button', { name: 'Download 1' }).className).toContain('btn-outline');
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(screen.queryByText('1 selected')).toBeNull();
