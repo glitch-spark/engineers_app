@@ -20,6 +20,7 @@ vi.mock('./pages/SharedPrompts', () => ({ default: Where }));
 window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never; // the Toaster
 const counts = (c: Record<string, number> = {}) => ({ runId: 'r1', minMatch: 80, items: [], counts: { ready: 0, tailored: 0, ready_to_apply: 0, applied: 0, hidden: 0, ...c } });
 beforeEach(() => {
+  localStorage.clear(); // To review remembers filters per browser
   api.getScrapeDay.mockResolvedValue({ toReview: 0 });
   api.syncJobDay.mockResolvedValue({ runId: 'r1', added: 0, status: 'done' });
   api.listJobRows.mockResolvedValue(counts());

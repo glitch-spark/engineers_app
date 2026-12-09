@@ -65,6 +65,7 @@ const props = () => JSON.parse(screen.getByTestId('table-props').textContent ?? 
 const params = () => Object.fromEntries(new URLSearchParams(search));
 
 beforeEach(() => {
+  localStorage.clear(); // To review remembers filters per browser
   // newest first: the 8th has nothing left to review, the 7th has
   api.listJobDays.mockResolvedValue([jobDay('2026-12-08', 0, { ready: 1, tailored: 1, ready_to_apply: 1, applied: 0 }), jobDay('2026-12-07', 12), jobDay('2026-12-06', 2)]);
   api.syncJobs.mockResolvedValue({ added: 0 });

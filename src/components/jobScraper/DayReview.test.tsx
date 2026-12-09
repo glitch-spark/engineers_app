@@ -53,6 +53,7 @@ const lastParams = () => api.listDayJobs.mock.calls.at(-1)![1] as Record<string,
 const row = (title: string) => screen.getByRole('link', { name: title }).closest('tr') as HTMLElement;
 
 beforeEach(() => {
+  localStorage.clear(); // To review remembers filters per browser
   api.getScrapeDay.mockResolvedValue(DAY);
   api.listDayJobs.mockImplementation(async (_d: string, p: Record<string, string>) => (p.companyKey ? { ...PAGE, jobs: [GROUP_JOB] } : PAGE));
   api.reviewDayJobs.mockResolvedValue({ updated: 1 });
