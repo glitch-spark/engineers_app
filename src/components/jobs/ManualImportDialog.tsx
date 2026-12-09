@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ApiError } from '../../api/client';
 import { importManualJobs, previewManualImport, type ManualImportPreview } from '../../api/endpoints';
 import { messageOf, notify } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
@@ -6,6 +7,11 @@ import Modal from '../Modal';
 
 const CANCEL = 'btn-outline text-sm';
 const PRIMARY = 'btn btn-primary text-sm';
+const PREVIEW_FAILED = "Couldn't read the manual sheet. Try again in a minute.";
+
+/** A 400 says what to fix (e.g. share the sheet with the service account); anything else (404 while a deploy rolls out,
+ * 5xx, network) gets a plain message instead of a raw "Not Found". */
+const previewError = (e: unknown) => (e instanceof ApiError && e.status === 400 ? messageOf(e, PREVIEW_FAILED) : PREVIEW_FAILED);
 
 /**
  * "Add from manual sheet": a short confirm (which sheet and tabs, how many new rows, which day) before the team's manual
@@ -24,14 +30,20 @@ export default function ManualImportDialog({ day, onClose, onAdded, onShowManual
   const [preview, setPreview] = useState<ManualImportPreview | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0); // "Try again" re-reads the sheet
   const mounted = useRef(true); // closed mid-import (X, Esc): a failure goes to a toast instead
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   useEffect(() => {
     let live = true;
-    previewManualImport(day).then((p) => { if (live) setPreview(p); }, (e) => { if (live) setError(messageOf(e, 'Could not read the manual sheet')); });
+    setError('');
+    setPreviewFailed(false);
+    previewManualImport(day).then((p) => { if (live) setPreview(p); }, (e) => {
+      if (live) { setError(previewError(e)); setPreviewFailed(true); }
+    });
     return () => { live = false; };
-  }, [day]);
+  }, [day, attempt]);
 
   async function add() {
     setError('');
@@ -81,6 +93,11 @@ export default function ManualImportDialog({ day, onClose, onAdded, onShowManual
         <div className="flex justify-end gap-2">
           {none ? (
             <button type="button" className={PRIMARY} onClick={onClose}>OK</button>
+          ) : previewFailed ? (
+            <>
+              <button type="button" className={CANCEL} onClick={onClose}>Cancel</button>
+              <button type="button" className={PRIMARY} onClick={() => setAttempt((a) => a + 1)}>Try again</button>
+            </>
           ) : (
             <>
               <button type="button" className={CANCEL} onClick={onClose} disabled={busy}>Cancel</button>

@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ManualImportDialog from './ManualImportDialog';
+import { ApiError } from '../../api/client';
 
 const api = vi.hoisted(() => ({ previewManualImport: vi.fn(), importManualJobs: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
@@ -49,11 +50,25 @@ describe('ManualImportDialog', () => {
     expect(p.onOpenScraper).toHaveBeenCalled();
   });
 
-  it('a preview error shows inline and keeps Add disabled', async () => {
-    api.previewManualImport.mockRejectedValue(new Error('Share the sheet with svc@x as Editor'));
+  it('a 400 preview error says what to fix, with Try again in place of Add', async () => {
+    api.previewManualImport.mockRejectedValue(new ApiError(400, {}, 'Share the sheet with svc@x as Editor'));
     render(<ManualImportDialog {...props()} />);
     expect((await screen.findByRole('alert')).textContent).toContain('Share the sheet');
-    expect((screen.getByRole('button', { name: 'Add jobs' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /^Add/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('any other preview failure (404 mid-deploy, 5xx, network) reads plainly; Try again re-reads the sheet', async () => {
+    api.previewManualImport.mockRejectedValueOnce(new ApiError(404, {}, 'Not Found'))
+      .mockResolvedValueOnce({ configured: true, sheetUrl: SHEET, tabs: ['Jobs'], openRows: 3 });
+    render(<ManualImportDialog {...props()} />);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe("Couldn't read the manual sheet. Try again in a minute.");
+    expect(alert.textContent).not.toContain('Not Found');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Add 3 jobs' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.previewManualImport).toHaveBeenCalledTimes(2);
   });
 
   it('Add imports into the day, toasts the result with "Show manual jobs", refreshes and closes', async () => {
