@@ -16,7 +16,7 @@ import { scoringPoll } from '../../lib/jobsDay';
 import { BulkBar } from '../jobScraper/ReviewTable';
 import { APPROVE_SM, SKIP_SM, checksWarning, postedAge } from '../jobScraper/reviewFacts';
 import ProfileChips from './ProfileChips';
-import CompanyLine from './CompanyLine';
+import CompanyLine, { ManualTag } from './CompanyLine';
 import JobSidePanel, { canMark } from './JobSidePanel';
 import type { DiscardGuard } from '../jobScraper/useDiscardGuard';
 
@@ -307,7 +307,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
                     onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openIt(); }}>
                     <td className="w-8 py-3 pl-4 pr-2"><input type="checkbox" className="mt-0.5 h-4 w-4" aria-label={`Select ${r.company}${p ? ` for ${p.name}` : ''}`} checked={selected.has(keyOf(r))} onChange={() => toggle(keyOf(r))} /></td>
                     <td className="px-2 py-3">
-                      <button type="button" className="text-left font-semibold text-strong hover:underline" aria-label={`${r.title || '(no title)'} at ${r.company}${p ? ` for ${p.name}` : ''}`} onClick={openIt}>{r.title || '(no title)'}</button>
+                      <button type="button" className="text-left font-semibold text-strong hover:underline" aria-label={`${r.title || '(no title)'} at ${r.company}${p ? ` for ${p.name}` : ''}`} onClick={openIt}>{r.title || '(no title)'}</button>{r.manual && <ManualTag />}
                       <div className="mt-0.5 text-[13px] text-body"><CompanyLine company={r.company} location={r.location} employerHidden={r.employerHidden} /></div>
                       {warning && <div className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">{warning}</div>}
                     </td>

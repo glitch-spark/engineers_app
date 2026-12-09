@@ -4099,8 +4099,12 @@ export type ExportResult = {
   count: number; added: number; alreadyInSheet?: number; alreadyInTab?: number; remaining: number; tab: string; tabExists?: boolean; tabUrl?: string; sheetTitle: string | null; sheetUrl: string; serviceAccount: string | null;
 };
 export const exportScrapedJobs = (body: ExportBody) => postJSON<ExportResult>('/job-scraper/export', body);
-export type ManualImportResult = { imported: number; duplicate: number; skipped: number; detailsQueued: number; remaining: number; tab: string; sheetUrl: string };
-export const importManualJobs = () => postJSON<ManualImportResult>('/job-scraper/manual-import', {});
+export type ManualImportResult = { imported: number; duplicate: number; skipped: number; detailsQueued: number; remaining: number; tab: string; sheetUrl: string; day?: string };
+/** Import the manual sheet's new rows (Status empty) into `day` (omitted: today), approved. */
+export const importManualJobs = (day?: string) => postJSON<ManualImportResult>('/job-scraper/manual-import', day ? { day } : {});
+/** Read-only: the tabs an import would read and how many rows are new. `configured` false: no manual sheet set. */
+export type ManualImportPreview = { configured: boolean; sheetUrl: string; tabs: string[]; openRows: number };
+export const previewManualImport = (day: string) => apiFetch<ManualImportPreview>(`/job-scraper/manual-import/preview${qs({ day })}`);
 /** `null` or an empty list runs every site. */
 export const startScrapeRun = (sites: string[] | null) => postJSON<ScrapeRun>('/job-scraper/runs', { sites: sites ?? [] });
 export const cancelScrapeRun = (id: string) => postJSON<ScrapeRun>(`/job-scraper/runs/${encodeURIComponent(id)}/cancel`, {});
@@ -4144,8 +4148,10 @@ export type ReviewBody = { status: ReviewStatus; ids: string[] } | { status: Rev
 export const listScrapeDays = (limit = 30) => apiFetch<ScrapeDay[]>(`/job-scraper/days${qs({ limit })}`);
 export const getScrapeDay = (day: string) =>
   apiFetch<ScrapeDay[]>(`/job-scraper/days${qs({ day, limit: 1 })}`).then((rows) => rows[0] ?? null);
+/** The Source dropdown's counts: the day's list under the same filters, any source. `sites`: scraped jobs per site. */
+export type SourceCounts = { all: number; scraped: number; manual: number; sites: Record<string, number> };
 export const listDayJobs = (day: string, params: DayJobsParams) =>
-  apiFetch<{ jobs: DayJob[]; pagination: Pagination }>(`/job-scraper/days/${encodeURIComponent(day)}/jobs${qs(params)}`);
+  apiFetch<{ jobs: DayJob[]; pagination: Pagination; sourceCounts?: SourceCounts }>(`/job-scraper/days/${encodeURIComponent(day)}/jobs${qs(params)}`);
 export const reviewDayJobs = (day: string, body: ReviewBody) =>
   postJSON<{ updated: number }>(`/job-scraper/days/${encodeURIComponent(day)}/review`, body);
 export type JobEditField = 'company' | 'title' | 'location' | 'postedAt' | 'url' | 'description';
@@ -4339,6 +4345,8 @@ export interface JobRowItem {
   checks: string[];
   topScore: number | null;
   origin: string;
+  /** From the team's manual sheet (the "Manual" tag). */
+  manual?: boolean;
   hidden: boolean;
   profiles: JobProfileItem[];
   /** To apply items: the marked profile, and whether its resume has a cover letter / how many answers. */

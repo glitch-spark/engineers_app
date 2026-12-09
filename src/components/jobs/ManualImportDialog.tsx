@@ -1,0 +1,92 @@
+import { useEffect, useState } from 'react';
+import { importManualJobs, previewManualImport, type ManualImportPreview } from '../../api/endpoints';
+import { messageOf, notify } from '../../lib/notify';
+import { safeHref } from '../../lib/safeHref';
+import Modal from '../Modal';
+
+const CANCEL = 'btn-outline text-sm';
+const PRIMARY = 'btn btn-primary text-sm';
+
+/**
+ * "Add from manual sheet": a short confirm (which sheet and tabs, how many new rows, which day) before the team's manual
+ * sheet's new rows (Status empty) are added to `day`, approved. The result is a toast whose action shows the manual jobs.
+ */
+export default function ManualImportDialog({ day, onClose, onAdded, onShowManual, onOpenScraper }: {
+  day: string;
+  onClose: () => void;
+  /** After a successful add: refresh the day and sync the approved jobs. */
+  onAdded: () => void;
+  /** The toast's "Show manual jobs": Source = Manual sheet. */
+  onShowManual: () => void;
+  /** "Scraper ⚙ → Sheets", where the manual sheet link is set. */
+  onOpenScraper: () => void;
+}) {
+  const [preview, setPreview] = useState<ManualImportPreview | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    previewManualImport(day).then((p) => { if (live) setPreview(p); }, (e) => { if (live) setError(messageOf(e, 'Could not read the manual sheet')); });
+    return () => { live = false; };
+  }, [day]);
+
+  async function add() {
+    setError('');
+    setBusy(true);
+    try {
+      const r = await importManualJobs(day);
+      notify.action(`Added ${r.imported} · ${r.duplicate} already in Engineer · ${r.skipped} bad link`, 'Show manual jobs', onShowManual);
+      onAdded();
+      onClose();
+    } catch (e) {
+      setError(messageOf(e, 'Could not add the jobs'));
+      setBusy(false);
+    }
+  }
+
+  const n = preview?.openRows ?? 0;
+  const none = preview?.configured && n === 0;
+  const errorLine = error && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>;
+
+  return (
+    <Modal open onClose={onClose} title="Add from manual sheet" size="sm">
+      <div className="space-y-4 text-sm text-body">
+        {!preview && !error && <p className="text-muted">Reading the manual sheet…</p>}
+        {preview && !preview.configured && (
+          <p>
+            No manual sheet is set. Set its link in{' '}
+            <button type="button" className="link" onClick={() => { onClose(); onOpenScraper(); }}>Scraper ⚙ → Sheets</button>.
+          </p>
+        )}
+        {none && <p>No new rows. Everything in the manual sheet is already imported.</p>}
+        {preview?.configured && n > 0 && (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+            <dt className="text-muted">Sheet</dt>
+            <dd>
+              <a className="link" href={safeHref(preview.sheetUrl)} target="_blank" rel="noopener noreferrer">Manual sheet ↗</a>
+              {preview.tabs.length > 0 && <> · {preview.tabs.length > 1 ? 'tabs' : 'tab'} {preview.tabs.map((t) => `"${t}"`).join(', ')}</>}
+            </dd>
+            <dt className="text-muted">New rows</dt>
+            <dd><b>{n}</b> (Status is empty)</dd>
+            <dt className="text-muted">Adds to</dt>
+            <dd>{day} · To tailor (approved)</dd>
+          </dl>
+        )}
+        {errorLine}
+        <div className="flex justify-end gap-2">
+          {none ? (
+            <button type="button" className={PRIMARY} onClick={onClose}>OK</button>
+          ) : (
+            <>
+              <button type="button" className={CANCEL} onClick={onClose} disabled={busy}>Cancel</button>
+              <button type="button" className={PRIMARY} disabled={busy || !n} onClick={() => void add()}>
+                {busy ? 'Adding…' : n ? `Add ${n} ${n === 1 ? 'job' : 'jobs'}` : 'Add jobs'}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}

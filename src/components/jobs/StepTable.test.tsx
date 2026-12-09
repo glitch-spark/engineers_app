@@ -45,6 +45,13 @@ describe('StepTable', () => {
     expect(screen.getAllByText('Employer hidden')).toHaveLength(1);
   });
 
+  it('tags a manual-sheet job "Manual" next to its title; the row stays clickable', async () => {
+    api.listJobRows.mockResolvedValue(page([{ ...job('a', 'Acme', [prof('Ana', 'needs_tailor')]), manual: true }, job('b', 'Beta', [prof('Raj', 'fixed')])]));
+    renderTable();
+    expect(await screen.findByText('Manual')).toBeTruthy();
+    expect(screen.getAllByText('Manual')).toHaveLength(1);
+  });
+
   it('opens the side panel from a job row and its Tailor reuses the table handler', async () => {
     api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
     api.getJobRow.mockResolvedValue(job('a', 'Acme', [prof('Ana', 'needs_tailor')]));

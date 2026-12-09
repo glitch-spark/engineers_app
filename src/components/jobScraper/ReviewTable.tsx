@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { DayJob, ReviewStatus } from '../../api/endpoints';
 import LoadingSpinner from '../LoadingSpinner';
-import CompanyLine from '../jobs/CompanyLine';
+import CompanyLine, { ManualTag } from '../jobs/CompanyLine';
 import { APPROVE_SM, DECIDED, SKIP_SM, jobFit, jobWarning, postedAge } from './reviewFacts';
 
 export const REVIEW_COLS = 5;
@@ -54,7 +54,7 @@ export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy,
             onChange={(e) => onSelect([j.id], e.target.checked)} />}
         </td>
         <td className="px-2 py-3">
-          <button type="button" className="text-left font-semibold text-strong hover:underline" onClick={() => onOpen(j.id)}>{name}</button>
+          <button type="button" className="text-left font-semibold text-strong hover:underline" onClick={() => onOpen(j.id)}>{name}</button>{j.manual && <ManualTag />}
           <div className="mt-0.5 text-[13px] text-body"><CompanyLine company={j.company} location={j.location} employerHidden={j.employerHidden} /></div>
           {note && <div className="text-xs text-muted">{note}</div>}
         </td>

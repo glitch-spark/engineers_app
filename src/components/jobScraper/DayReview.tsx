@@ -49,7 +49,6 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   const { data, error, isLoading } = useSWR(['job-scraper-day-jobs', day, paramsKey] as const,
     () => api.listDayJobs(day, params).then((r) => ({ ...r, key: dataKey })), { keepPreviousData: true });
   const loaded = data?.key === dataKey;
-  const { data: summary } = useSWR(['job-scraper-summary', 7] as const, () => api.getScraperSummary(7));
 
   // Selection belongs to one day + filter set + page; any change drops it (also when changed back).
   const [sel, setSel] = useState<{ key: string; ids: Set<string> }>({ key: dataKey, ids: new Set() });
@@ -138,7 +137,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
 
   return (
     <div className="space-y-4">
-      <DayFilters key={filtersKey} leading={leading} show={show} trailing={<>{actions}{groupToggle}</>} values={values} patch={patch} sites={summary?.sites.map((s) => s.site) ?? []} />
+      <DayFilters key={filtersKey} leading={leading} show={show} trailing={<>{actions}{groupToggle}</>} values={values} patch={patch} sources={data?.sourceCounts} />
       {selected.size > 0 && (
         <BulkBar count={selected.size} onClear={() => setSel({ key: dataKey, ids: new Set() })}>
           <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => review('approved', [...selected])}>Approve {selected.size}</button>

@@ -52,6 +52,11 @@ describe('JobSidePanel', () => {
     expect(api.askResumeJobScreening).not.toHaveBeenCalled();
   });
 
+  it('a manual-sheet job carries the muted Manual tag', async () => {
+    renderPanel({ ...(row([tailoredAna]) as object), manual: true });
+    expect(await screen.findByText('Manual')).toBeTruthy();
+  });
+
   it('writes a cover letter only on its button, for that one profile', async () => {
     api.getResumeJob.mockImplementation(async (id: string) => ({ _id: id, status: 'completed', screeningPairs: [], coverLetterText: '' }));
     renderPanel(row([tailoredAna, prof('Raj', 'tailored', { tailoredJobId: 'j2', file: 'Raj.pdf' })]));

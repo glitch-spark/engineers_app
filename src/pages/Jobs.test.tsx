@@ -9,7 +9,7 @@ import Jobs, { defaultReviewDay } from './Jobs';
 
 const api = vi.hoisted(() => ({
   listJobDays: vi.fn(), syncJobs: vi.fn(), syncJobDay: vi.fn(), getScrapeDay: vi.fn(), getJobsSettings: vi.fn(), listAccounts: vi.fn(),
-  listJobAppliesResumeModels: vi.fn(), previewJobSheet: vi.fn(), importJobSheet: vi.fn(),
+  listJobAppliesResumeModels: vi.fn(), previewJobSheet: vi.fn(), importJobSheet: vi.fn(), previewManualImport: vi.fn(), importManualJobs: vi.fn(),
 }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const auth = vi.hoisted(() => ({ role: 'staff' }));
@@ -148,6 +148,32 @@ describe('Jobs pipeline', () => {
     expect(screen.getByText('into 2026-12-07')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     expect(await screen.findByRole('menuitem', { name: 'Export filtered…' })).toBeTruthy();
+  });
+
+  it('⋯ lists "Add from manual sheet" first, each item with its subtitle', async () => {
+    renderAt('/jobs?step=review');
+    await screen.findByText('review body 2026-12-07');
+    fireEvent.click(screen.getByRole('button', { name: 'Day actions' }));
+    const items = screen.getAllByRole('menuitem');
+    expect(items.map((i) => i.getAttribute('aria-label'))).toEqual(['Add from manual sheet', 'Import jobs from sheet…']);
+    expect(items[0].textContent).toContain("New rows from the team's manual sheet");
+    expect(items[1].textContent).toContain('Any sheet, into your own list only');
+  });
+
+  it('Add from manual sheet adds into the viewed day, syncs, and "Show manual jobs" sets Source', async () => {
+    api.previewManualImport.mockResolvedValue({ configured: true, sheetUrl: 'https://s', tabs: ['Jobs'], openRows: 2 });
+    api.importManualJobs.mockResolvedValue({ imported: 2, duplicate: 0, skipped: 0, detailsQueued: 2, remaining: 0, tab: 'Jobs', sheetUrl: 'https://s', day: '2026-12-06' });
+    const action = vi.spyOn(notify, 'action').mockImplementation(() => '');
+    renderAt('/jobs?step=review&day=2026-12-06&site=dice');
+    await screen.findByText('review body 2026-12-06');
+    fireEvent.click(screen.getByRole('button', { name: 'Day actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add from manual sheet' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add 2 jobs' }));
+    await waitFor(() => expect(api.importManualJobs).toHaveBeenCalledWith('2026-12-06'));
+    await waitFor(() => expect(api.syncJobDay).toHaveBeenCalledWith('2026-12-06'));
+    act(() => action.mock.calls[0][2]());
+    await waitFor(() => expect(params()).toMatchObject({ step: 'review', day: '2026-12-06', source: 'manual' }));
+    expect(params().site).toBeUndefined();
   });
 
   it('an import brings the jobs in and refreshes', async () => {

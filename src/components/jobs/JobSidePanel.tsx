@@ -9,7 +9,7 @@ import { relativeTime } from '../../lib/bidsWords';
 import { notify } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
 import { checksWarning, postedAge } from '../jobScraper/reviewFacts';
-import CompanyLine from './CompanyLine';
+import CompanyLine, { ManualTag } from './CompanyLine';
 
 // A fixed (uploaded) resume counts too: its per-job copy (fork) is the tailoredJobId.
 export const hasResume = (p: JobProfileItem) => (p.state === 'tailored' || p.state === 'fixed') && !!p.tailoredJobId;
@@ -162,7 +162,7 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, on
   const age = postedAge(row?.postedDate ?? null);
   const h3 = H;
   return (
-    <SidePanel open title={row ? row.title || '(no title)' : ''} subtitle={row && <CompanyLine company={row.company} location={row.location} employerHidden={row.employerHidden} />} onClose={onClose} dirty={unsaved}
+    <SidePanel open title={row ? row.title || '(no title)' : ''} subtitle={row && <><CompanyLine company={row.company} location={row.location} employerHidden={row.employerHidden} />{row.manual && <ManualTag />}</>} onClose={onClose} dirty={unsaved}
       footer={
         <>
           {(step === 'ready' || step === 'tailored') && <button type="button" className="link mr-auto text-[13px]" onClick={() => onHide(rowIds, true)}>Hide for me</button>}
