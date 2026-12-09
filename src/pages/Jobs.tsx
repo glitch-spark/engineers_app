@@ -139,7 +139,7 @@ export default function Jobs() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={dayMode ? `Jobs · ${scopeDay}` : 'Jobs'} heading={dayMode ? dayHeading : undefined} action={<>
+      <PageHeader title={dayMode ? `Job pipeline · ${scopeDay}` : 'Job pipeline'} heading={dayMode ? dayHeading : undefined} action={<>
         <button type="button" className="btn btn-outline" onClick={() => setScraper(true)}>Scraper ⚙</button>
       </>} />
       <SidePanel open={scraper} wide title="Scraper" onClose={() => setScraper(false)}>{scraper && <ScraperControls sites={[]} />}</SidePanel>

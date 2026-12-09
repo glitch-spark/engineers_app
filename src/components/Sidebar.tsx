@@ -55,9 +55,9 @@ const SECTIONS: Section[] = [
   {
     label: 'Apply',
     items: [
-      { href: '/bidders', label: 'Bidders', icon: Handshake },
       // Replaces Auto apply, Job scraper and Tailor resume (their URLs redirect here; the scraper's controls are under Scraper ⚙).
-      { href: '/jobs', label: 'Jobs', icon: Briefcase, isActive: isJobsSection },
+      { href: '/jobs', label: 'Job pipeline', icon: Briefcase, isActive: isJobsSection },
+      { href: '/bidders', label: 'Bids', icon: Handshake },
     ],
   },
   {

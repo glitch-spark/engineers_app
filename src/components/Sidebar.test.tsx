@@ -10,22 +10,22 @@ vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } 
 afterEach(cleanup);
 
 describe('Sidebar', () => {
-  it('everyone sees Jobs in place of Auto apply, Job scraper and Tailor resume', () => {
+  it('everyone sees Job pipeline in place of Auto apply, Job scraper and Tailor resume', () => {
     for (const role of ['staff', 'admin']) {
       auth.role = role;
       render(<MemoryRouter><Sidebar isCollapsed={false} /></MemoryRouter>);
-      expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('href')).toBe('/jobs');
+      expect(screen.getByRole('link', { name: 'Job pipeline' }).getAttribute('href')).toBe('/jobs');
       ['Auto apply', 'Job scraper', 'Tailor resume'].forEach((old) => expect(screen.queryByText(old)).toBeNull());
       expect(!!screen.queryByText('Users')).toBe(role === 'admin');
       cleanup();
     }
   });
 
-  it('Jobs stays highlighted on Resume history (reached from Jobs)', () => {
+  it('Job pipeline stays highlighted on Resume history (reached from Jobs)', () => {
     auth.role = 'staff';
     for (const path of ['/jobs/days/2026-12-07', '/resume/generated']) {
       render(<MemoryRouter initialEntries={[path]}><Sidebar isCollapsed={false} /></MemoryRouter>);
-      expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('aria-current')).toBe('page');
+      expect(screen.getByRole('link', { name: 'Job pipeline' }).getAttribute('aria-current')).toBe('page');
       cleanup();
     }
   });
@@ -34,6 +34,6 @@ describe('Sidebar', () => {
     auth.role = 'staff';
     render(<MemoryRouter initialEntries={['/accounts/shared-prompts']}><Sidebar isCollapsed={false} /></MemoryRouter>);
     expect(screen.getByRole('link', { name: 'Profiles' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('aria-current')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Job pipeline' }).getAttribute('aria-current')).toBeNull();
   });
 });
