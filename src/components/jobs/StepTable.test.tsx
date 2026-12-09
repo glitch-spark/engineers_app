@@ -9,7 +9,7 @@ window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEve
 import StepTable from './StepTable';
 import { notify } from '../../lib/notify';
 
-const api = vi.hoisted(() => ({ listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn(), getJobApplyRow: vi.fn(), getJobRow: vi.fn(), cancelJobApplyTailoring: vi.fn(), retryJobApplyRun: vi.fn(), getResumeJob: vi.fn(), regenerateCoverLetter: vi.fn(), listResumeModels: vi.fn(), setJobRowsReady: vi.fn(), setJobRowReady: vi.fn() }));
+const api = vi.hoisted(() => ({ listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn(), getJobApplyRow: vi.fn(), getJobRow: vi.fn(), cancelJobApplyTailoring: vi.fn(), retryJobApplyRun: vi.fn(), getResumeJob: vi.fn(), regenerateCoverLetter: vi.fn(), listResumeModels: vi.fn(), setJobRowsReady: vi.fn(), setJobRowReady: vi.fn(), moveJobRowsToReview: vi.fn() }));
 const dl = vi.hoisted(() => ({ saveResumesAcross: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 vi.mock('../jobApplies/download', () => dl);
