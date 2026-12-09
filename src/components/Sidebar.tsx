@@ -4,28 +4,21 @@ import {
   ChartColumn,
   ChevronsLeft,
   ChevronsRight,
-  FilePenLine,
   FlaskConical,
   House,
   IdCard,
   MessagesSquare,
-  Radar,
   Receipt,
-  Send,
   UserCog,
   Handshake,
+  Briefcase,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../auth/useAuth';
 
-// Tailor resume owns /resume, /resume/generated and /preferences; Prompt tests owns /resume/eval*.
-function isTailorSection(pathname: string) {
-  return (
-    pathname === '/resume' ||
-    pathname.startsWith('/resume/generated') ||
-    pathname === '/preferences' ||
-    pathname.startsWith('/preferences/')
-  );
+// Jobs owns /jobs and the page reached from it: the full older-resumes list (/resume/generated).
+function isJobsSection(pathname: string) {
+  return ['/jobs', '/resume/generated'].some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
 function isPromptTestsActive(pathname: string) {
@@ -63,9 +56,8 @@ const SECTIONS: Section[] = [
     label: 'Apply',
     items: [
       { href: '/bidders', label: 'Bidders', icon: Handshake },
-      { href: '/job-applies', label: 'Auto apply', icon: Send },
-      { href: '/job-scraper', label: 'Job scraper', icon: Radar },
-      { href: '/resume', label: 'Tailor resume', icon: FilePenLine, isActive: isTailorSection },
+      // Replaces Auto apply, Job scraper and Tailor resume (their URLs redirect here; the scraper's controls are under Scraper ⚙).
+      { href: '/jobs', label: 'Jobs', icon: Briefcase, isActive: isJobsSection },
     ],
   },
   {

@@ -89,7 +89,7 @@ export default function RunsTable({
                   <td className="px-3 py-2 whitespace-nowrap text-body">{formatDateTime(run.createdAt)}</td>
                   {showProfile && (
                     <td className="px-3 py-2">
-                      <Link to={`/accounts/${run.accountId}`} className="link-inline">
+                      <Link to={`/accounts/${run.accountId}?tab=prompts`} className="link-inline">
                         {run.accountName}
                       </Link>
                     </td>

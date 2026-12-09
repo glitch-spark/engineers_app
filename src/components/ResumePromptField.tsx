@@ -13,7 +13,7 @@ const DEFAULT_MAX = 30000;
  * added to the LLM call).
  *
  * `defaultSource`:
- *   - 'none' (default, Preferences page): no Load button.
+ *   - 'none' (default, Shared prompts page): no Load button.
  *   - 'global' (profile page): Load button fetches the user-level global
  *     prompt for this field.
  */
@@ -41,7 +41,7 @@ export default function ResumePromptField({
     revalidateOnFocus: false,
   });
   const MAX = (kind === 'resume' && limits?.promptMaxChars) || DEFAULT_MAX;
-  // Self-labelling so every caller (Preferences, AccountEdit) gets a linked label + hint.
+  // Self-labelling so every caller (Shared prompts, AccountEdit) gets a linked label + hint.
   const id = useId();
 
   async function loadDefault() {
@@ -55,7 +55,7 @@ export default function ResumePromptField({
         : kind === 'coverLetter' ? user.coverLetterPromptBody
         : user.resumePromptBody) || '';
       if (!text.trim()) {
-        notify.warn('No global prompt set yet — add one on the Prompts page first.');
+        notify.warn('No global prompt set yet — add one under Profiles › Shared prompts first.');
         return;
       }
       onChange(text.slice(0, MAX));

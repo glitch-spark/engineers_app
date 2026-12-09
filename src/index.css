@@ -688,6 +688,10 @@ table { font-variant-numeric: tabular-nums; }
   @apply dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-zinc-100;
 }
 
+.tab-nav-link:disabled {
+  @apply cursor-not-allowed border-transparent opacity-50;
+}
+
 @keyframes authFadeUp {
   from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: translateY(0); }

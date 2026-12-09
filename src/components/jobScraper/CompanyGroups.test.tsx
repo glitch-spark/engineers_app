@@ -19,16 +19,18 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
+const rows = (jobs: { id: string; title: string }[]) => jobs.map((j) => <tr key={j.id}><td>{j.title}</td></tr>);
 const renderIt = (onChanged = vi.fn(), canSkipAll = true) => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-    <CompanyGroups day="2026-12-02" filters={FILTERS} canSkipAll={canSkipAll} onChanged={onChanged} />
+    <table><CompanyGroups day="2026-12-02" filters={FILTERS} canSkipAll={canSkipAll} onChanged={onChanged} rows={rows} /></table>
   </SWRConfig>,
 );
+const header = (text: string) => screen.findByRole('button', { name: text });
 
 describe('CompanyGroups', () => {
   it('lists groups with the same filters', async () => {
     renderIt();
-    expect(await screen.findByText('Acme · 6 jobs · 2 titles')).toBeTruthy();
+    expect(await header('Acme · 6 jobs')).toBeTruthy();
     expect(api.getDayGroups).toHaveBeenCalledWith('2026-12-02', FILTERS);
   });
 
@@ -39,17 +41,18 @@ describe('CompanyGroups', () => {
     expect(container.textContent).toBe('');
   });
 
-  it('expanding a row lists that company only', async () => {
+  it('the first group opens on load and lists that company only; its header collapses it', async () => {
     renderIt();
-    fireEvent.click(await screen.findByText('Acme · 6 jobs · 2 titles'));
     expect(await screen.findByText('Backend Engineer')).toBeTruthy();
     expect(api.listDayJobs).toHaveBeenCalledWith('2026-12-02', { ...FILTERS, companyKey: 'acme', limit: '100' });
+    fireEvent.click(await header('Acme · 6 jobs'));
+    expect(screen.queryByText('Backend Engineer')).toBeNull();
   });
 
   it('Skip all asks first, then skips the company', async () => {
     const onChanged = vi.fn();
     renderIt(onChanged);
-    await screen.findByText('Acme · 6 jobs · 2 titles');
+    await header('Acme · 6 jobs');
     fireEvent.click(screen.getByRole('button', { name: 'Skip all Acme' }));
     expect(api.reviewDayJobs).not.toHaveBeenCalled();
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Skip 6 jobs' }));
@@ -59,14 +62,13 @@ describe('CompanyGroups', () => {
 
   it('hides Skip all when not allowed', async () => {
     renderIt(vi.fn(), false);
-    await screen.findByText('Acme · 6 jobs · 2 titles');
+    await header('Acme · 6 jobs');
     expect(screen.queryByRole('button', { name: /Skip all/ })).toBeNull();
   });
 
   it('says when an expanded group is cut at 100', async () => {
     api.getDayGroups.mockResolvedValue({ groups: [{ companyKey: 'acme', company: 'Acme', count: 150, titles: 2, toReview: 150 }] });
     renderIt();
-    fireEvent.click(await screen.findByText('Acme · 150 jobs · 2 titles'));
     expect(await screen.findByText('Showing 100 of 150')).toBeTruthy();
   });
 });

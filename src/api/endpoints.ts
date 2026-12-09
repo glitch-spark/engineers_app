@@ -2052,6 +2052,8 @@ export interface ResumeJob {
   jobApplyRowId?: string | null;
   jobApplyRunId?: string | null;
   jobApplyRunName?: string | null;
+  /** Tailored on the Jobs page: the day it belongs to (no Auto apply run link then). */
+  jobsDay?: string | null;
   userId: string;
   accountId: string;
   profileName: string;
@@ -2120,6 +2122,8 @@ export function enqueueResumeJob(body: {
 }
 
 export function listResumeJobs(params?: {
+  /** Only resumes not tied to a Jobs-page run. */
+  older?: boolean;
   accountId?: string;
   company?: string;
   q?: string;
@@ -2613,6 +2617,8 @@ export interface JobApplyRun {
   fileName: string;
   /** Google Sheets link when the run came from one. */
   sourceUrl?: string | null;
+  /** Scraper day (YYYY-MM-DD) when the run came from one. */
+  sourceDay?: string | null;
   status: JobApplyRunStatus;
   /** 'screen': fetching and checking jobs (then waits at 'screened'); 'score': scoring the picked profiles. */
   phase: 'screen' | 'score';
@@ -3099,6 +3105,8 @@ export interface JobApplyDownloadRequest {
   rowIds?: string[];
   /** Only this profile's resumes on those jobs. */
   accountId?: string;
+  /** rowId -> the profiles to take on that job (also selects the row). */
+  rowProfiles?: Record<string, string[]>;
   /** Tailored resumes picked by hand. */
   tailoredJobIds?: string[];
   /** Exactly these files (a single download). */
@@ -3114,7 +3122,28 @@ export async function downloadJobApplyResumes(
   runId: string,
   body: JobApplyDownloadRequest,
 ): Promise<{ downloaded: number; skipped: number }> {
-  const plan = await postJSON<{ files: JobApplyDownloadFile[]; skipped: number }>(`/job-applies/runs/${runId}/download-files`, body);
+  return downloadJobApplyResumesAcross([{ runId, body }]);
+}
+
+/**
+ * The same download for jobs of several runs into one folder. A `<Profile>/<Company>`
+ * folder another run already uses gets " (2)"; without folder access each run is its own zip.
+ */
+export async function downloadJobApplyResumesAcross(
+  parts: { runId: string; body: JobApplyDownloadRequest }[],
+): Promise<{ downloaded: number; skipped: number }> {
+  const plans = await Promise.all(parts.map((p) =>
+    postJSON<{ files: JobApplyDownloadFile[]; skipped: number }>(`/job-applies/runs/${p.runId}/download-files`, p.body)));
+  const taken = new Set<string>();
+  const plan = {
+    skipped: plans.reduce((n, p) => n + p.skipped, 0),
+    files: plans.flatMap((p) => p.files.map((f) => {
+      let folder = f.folder;
+      for (let k = 2; taken.has(folder); k++) folder = `${f.folder} (${k})`;
+      taken.add(folder);
+      return { ...f, folder };
+    })),
+  };
   if (!plan.files.length) return { downloaded: 0, skipped: plan.skipped };
   const token = getToken();
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
@@ -3167,18 +3196,21 @@ export async function downloadJobApplyResumes(
     }
   }
 
-  // Fallback: one zip with the same folders.
-  const res = await fetch(`${BASE_URL}/job-applies/runs/${runId}/download-zip`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    let message = `HTTP ${res.status}`;
-    try { const data = await res.json(); message = data.error || data.detail || message; } catch { /* ignore */ }
-    throw new Error(message);
+  // Fallback: one zip with the same folders (per run).
+  for (const [i, { runId, body }] of parts.entries()) {
+    if (!plans[i].files.length) continue;
+    const res = await fetch(`${BASE_URL}/job-applies/runs/${runId}/download-zip`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      let message = `HTTP ${res.status}`;
+      try { const data = await res.json(); message = data.error || data.detail || message; } catch { /* ignore */ }
+      throw new Error(message);
+    }
+    _saveBlob(await res.blob(), _filenameFromCD(res.headers.get('Content-Disposition'), 'resumes.zip'));
   }
-  _saveBlob(await res.blob(), _filenameFromCD(res.headers.get('Content-Disposition'), 'resumes.zip'));
   return { downloaded: plan.files.length, skipped: plan.skipped };
 }
 
@@ -3246,7 +3278,14 @@ export const exportJobApplyChecks = (runId: string, body: { sheetUrl?: string; d
  * Job URL, Download Resume, Match Score, Band) to today's "Apply · <date>" tab of the shared Google Sheet. Without `sheetUrl` the last one
  * used is reused; `dryRun` only counts and checks access.
  */
-export const exportJobApplySheet = (runId: string, body: { sheetUrl?: string; dryRun?: boolean } = {}) =>
+export interface JobApplyExportScope {
+  /** rowId -> the profiles to export on that job; only these jobs are exported, whatever their view. */
+  rowProfiles?: Record<string, string[]>;
+  /** Re-export what was applied (only applied profiles) instead of what is still to apply. */
+  appliedOnly?: boolean;
+}
+
+export const exportJobApplySheet = (runId: string, body: { sheetUrl?: string; dryRun?: boolean } & JobApplyExportScope = {}) =>
   postJSON<JobApplyExportResult>(`/job-applies/runs/${runId}/export-sheet`, body, { timeoutMs: 120_000 });
 
 // ---------- bidders ----------
@@ -3907,13 +3946,15 @@ export const getTiming = (
 export type SizeBand = 'le1k' | '1k_5k' | 'gt5k' | 'unknown';
 export type ScrapedRole =
   | 'backend' | 'fullstack' | 'frontend' | 'mobile' | 'ml_ai'
-  | 'data' | 'devops_sre' | 'other_swe' | 'non_swe';
+  | 'data' | 'devops_sre' | 'other_swe' | 'non_swe' | 'unknown';
 
 export type ScrapedJob = {
   id: string;
   url: string;
   title: string;
   company: string;
+  /** The company is a reposter / aggregator (Workday relist, ClearanceJobs, Jobgether): the real employer is not named. */
+  employerHidden?: boolean;
   companySize: string | null;
   sizeBand: SizeBand;
   role: ScrapedRole;
@@ -3938,6 +3979,8 @@ export type ScrapedJobsParams = {
   site?: string;
   size?: string;
   role?: string;
+  /** Comma-joined us / worldwide / americas / other / not_stated (from the job facts). */
+  location?: string;
   postedFrom?: string;
   postedTo?: string;
   exported?: 'yes' | 'no';
@@ -3965,10 +4008,6 @@ export type ScraperSummary = {
   totals: { jobs: number; new: number; le1k: number; unknown: number };
 };
 
-export function listScrapedJobs(params: ScrapedJobsParams) {
-  return apiFetch<{ jobs: ScrapedJob[]; pagination: Pagination; detailsPending: number }>(`/job-scraper/jobs${qs(params)}`);
-}
-
 export function getScraperSummary(days: number) {
   return apiFetch<ScraperSummary>(`/job-scraper/summary${qs({ days })}`);
 }
@@ -3989,7 +4028,11 @@ export type SiteProgress = {
   finishedAt: string | null;
 };
 /** `days`: local weekdays that run, Monday=0 … Sunday=6; missing (older backend) means every day. */
-export type ScrapeSchedule = { enabled: boolean; time: string; timezone: string; sites: string[]; days?: number[] };
+export type ScrapeSchedule = {
+  enabled: boolean; time: string; timezone: string; sites: string[]; days?: number[];
+  /** Who saved it last and when (naive-UTC); the schedule is a team setting any signed-in user may change. */
+  updatedBy?: { id: string; name: string } | null; savedAt?: string | null;
+};
 /** Timestamps are naive-UTC ISO strings (no "Z"). */
 export type ScrapeRun = {
   id: string;
@@ -4014,6 +4057,8 @@ export type ScrapeRunRow = ScrapeRun & {
   totals: { found: number; new: number; duplicate: number; possibleDuplicate: number; invalid: number; le1k: number };
   durationSeconds: number | null;
 };
+/** A site's latest finished result (runs from the last 30 days). */
+export type ScraperSiteRun = { status: 'done' | 'failed'; error: string | null; finishedAt: string | null };
 export type ScraperStatus = {
   online: boolean;
   lastSeenAt: string | null;
@@ -4022,6 +4067,7 @@ export type ScraperStatus = {
   sizeFillRunning: boolean;
   sizeFillStartedAt: string | null;
   sites?: string[]; // sites the scraper can run (its full-run list); empty until it checks in
+  siteRuns?: Record<string, ScraperSiteRun>; // keyed by the scraper's site id; absent on older backends
   activeRun: ScrapeRunRow | null;
   schedule: ScrapeSchedule;
   nextScheduledAt: string | null;
@@ -4038,7 +4084,7 @@ export const saveSheetSettings = (sheet: Partial<SheetSettings>) => putJSON<Scra
 
 /** `POST /job-scraper/export`: the jobs-list filters as JSON (lists are arrays), plus the target tab. */
 export type ExportBody = {
-  site?: string; size?: string[]; role?: string[]; postedFrom?: string; postedTo?: string;
+  site?: string; size?: string[]; role?: string[]; location?: string[]; postedFrom?: string; postedTo?: string;
   exported?: 'yes' | 'no'; source?: 'scraped' | 'manual'; run?: string; dup?: string; q?: string; sort?: string;
   closed?: 'show'; nonswe?: 'show';
   target: 'day' | 'scraped';
@@ -4055,7 +4101,6 @@ export type ExportResult = {
 export const exportScrapedJobs = (body: ExportBody) => postJSON<ExportResult>('/job-scraper/export', body);
 export type ManualImportResult = { imported: number; duplicate: number; skipped: number; detailsQueued: number; remaining: number; tab: string; sheetUrl: string };
 export const importManualJobs = () => postJSON<ManualImportResult>('/job-scraper/manual-import', {});
-export const retryJobDetails = (id: string) => postJSON<{ id: string; details: string }>(`/job-scraper/jobs/${id}/retry-details`, {});
 /** `null` or an empty list runs every site. */
 export const startScrapeRun = (sites: string[] | null) => postJSON<ScrapeRun>('/job-scraper/runs', { sites: sites ?? [] });
 export const cancelScrapeRun = (id: string) => postJSON<ScrapeRun>(`/job-scraper/runs/${encodeURIComponent(id)}/cancel`, {});
@@ -4116,6 +4161,9 @@ export type ScrapedJobDetail = DayJob & {
 };
 export type JobEdits = Partial<{ company: string; title: string; location: string; postedAt: string | null; url: string; description: string }>;
 export const getScrapedJob = (id: string) => apiFetch<ScrapedJobDetail>(`/job-scraper/jobs/${encodeURIComponent(id)}`);
+/** The stored description, or the posting page read now (no AI) and stored; a closed/unreadable page is not an error. */
+export const fetchScrapedJobDescription = (id: string) => postJSON<{ description: string; status: 'ok' | 'closed' | 'failed'; reason?: string }>(
+  `/job-scraper/jobs/${encodeURIComponent(id)}/description`, {});
 export const updateScrapedJob = (id: string, changes: JobEdits) =>
   apiFetch<ScrapedJobDetail>(`/job-scraper/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(changes) });
 export const undoScrapedJobEdit = (id: string, field: JobEditField) =>
@@ -4123,11 +4171,8 @@ export const undoScrapedJobEdit = (id: string, field: JobEditField) =>
 export const setDayCompany = (day: string, body: { from: string; site: string; company: string }) =>
   postJSON<{ updated: number }>(`/job-scraper/days/${encodeURIComponent(day)}/company`, body);
 export interface DayGroup { companyKey: string; company: string; count: number; titles: number; toReview: number }
-export interface DaySite { site: string; new: number; shown: number; approved: number; skipped: number }
 export const getDayGroups = (day: string, params: DayJobsParams) =>
   apiFetch<{ groups: DayGroup[] }>(`/job-scraper/days/${encodeURIComponent(day)}/groups${qs(params)}`);
-export const getDaySites = (day: string) =>
-  apiFetch<{ sites: DaySite[] }>(`/job-scraper/days/${encodeURIComponent(day)}/sites`);
 
 // ---------- evaluations ----------
 
@@ -4236,3 +4281,117 @@ export const getRoundLiveSessions = (ivId: string, sid: string) =>
 /** Ready evaluation scores of the profile's interviews, oldest round first. */
 export const getEvaluationTrend = (accountId: string) =>
   apiFetch<{ points: EvaluationTrendPoint[] }>(`/accounts/${accountId}/evaluation-trend`);
+
+// ---------- Jobs page ----------
+
+export interface JobsSettings {
+  accountIds: string[];
+  resumeModel: string | null;
+  minMatch: number;
+}
+
+export interface JobsSettingsOut extends JobsSettings {
+  defaults: { resumeModel: string };
+}
+
+export interface JobDay {
+  day: string;
+  scrape: Record<string, unknown> | null;
+  newJobs: number;
+  approved: number;
+  skipped: number;
+  toReview: number;
+  applied: { people: number; jobs: number };
+  ai: { readings: number; costUsd: number };
+  mine: { ready: number; tailored: number; ready_to_apply?: number; applied: number };
+}
+
+/** `tailored` is the page's To prepare step; `ready_to_apply` lists one item per marked profile × job. */
+export type JobsStep = 'ready' | 'tailored' | 'ready_to_apply' | 'applied' | 'hidden';
+
+export type ProfileState = 'not_eligible' | 'fixed' | 'low' | 'tailoring' | 'tailored' | 'failed' | 'needs_tailor' | 'no_fit';
+
+export interface JobProfileItem {
+  accountId: string;
+  name: string;
+  state: ProfileState;
+  score: number | null;
+  file: string | null;
+  tailoredJobId: string | null;
+  appliedAt: string | null;
+  /** Marked ready to apply (To prepare → To apply); Bid Track's applied still wins. */
+  readyAt?: string | null;
+}
+
+export interface JobRowItem {
+  rowId: string;
+  /** The job's Jobs-page run (actions go to it) and that run's day. */
+  runId?: string;
+  day?: string | null;
+  url: string;
+  company: string;
+  /** See ScrapedJob.employerHidden. */
+  employerHidden?: boolean;
+  title: string;
+  location: string;
+  postedDate: string | null;
+  companySize: string | null;
+  checks: string[];
+  topScore: number | null;
+  origin: string;
+  hidden: boolean;
+  profiles: JobProfileItem[];
+  /** To apply items: the marked profile, and whether its resume has a cover letter / how many answers. */
+  accountId?: string;
+  coverLetter?: boolean;
+  answers?: number;
+}
+
+export const getJobsSettings = () => apiFetch<JobsSettingsOut>('/jobs/settings');
+
+export const putJobsSettings = (s: JobsSettings) => putJSON<JobsSettingsOut>('/jobs/settings', s);
+
+export const listJobDays = (limit = 30) => apiFetch<JobDay[]>(`/jobs/days?limit=${limit}`);
+
+/** The Jobs page opens: every retained day with approved jobs synced into the caller's runs (no AI). */
+export const syncJobs = () => postJSON<{ added: number }>('/jobs/sync', {});
+
+/** Opens the day: the caller's run with every approved job so far (`runId` null past retention). */
+export const syncJobDay = (day: string) =>
+  postJSON<{ runId: string | null; added: number; status: string | null }>(`/jobs/days/${day}/sync`, {});
+
+/** Search (job title or company) and profile filters of a step's list; they narrow the counts too. */
+export interface JobRowsFilter {
+  q?: string;
+  profile?: string;
+}
+
+/** One step's jobs and every step's counts: a day's (with its `runId`). */
+export interface JobRowsResult {
+  runId?: string | null;
+  runStatus?: string | null;
+  minMatch: number;
+  items: JobRowItem[];
+  counts: Record<JobsStep, number>;
+}
+
+export const listJobRows = (day: string, step: JobsStep, runId?: string, filter: JobRowsFilter = {}) =>
+  apiFetch<JobRowsResult & { runId: string | null }>(`/jobs/days/${day}/rows${qs({ step, runId, ...filter })}`);
+
+/** One job with ALL the caller's selected profiles (the side panel); the table's rows list only the tab's. */
+export const getJobRow = (rowId: string) => apiFetch<JobRowItem>(`/jobs/rows/${rowId}`);
+
+/** "Ready to apply ✓" / "Undo ready" for one profile of the caller's job (needs a ready resume to mark). */
+export const setJobRowReady = (rowId: string, accountId: string, ready: boolean) =>
+  putJSON<{ rowId: string; accountId: string; ready: boolean }>(`/jobs/rows/${rowId}/ready`, { accountId, ready });
+
+/** Bulk "Mark ready": at most 200 (row, profile) pairs; ones without a ready resume are skipped. */
+export const setJobRowsReady = (items: { rowId: string; accountId: string }[], ready: boolean) =>
+  putJSON<{ updated: number; skipped: number }>('/jobs/rows/ready', { items, ready });
+
+export const setJobRowHidden = (rowId: string, hidden: boolean) =>
+  putJSON<{ rowId: string; hidden: boolean }>(`/jobs/rows/${rowId}/hidden`, { hidden });
+
+/** `day` may be `today` (the scraper's current day); the response carries the resolved day. `form` carries `file` or `sheetUrl`. */
+export const importJobSheet = (day: string, form: FormData) =>
+  apiFetch<{ added: number; skipped: number; day: string }>(`/jobs/days/${day}/import-sheet`, { method: 'POST', body: form });

@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { getJobApplyRun, getScrapeDay, listJobRows, syncJobDay } from './api/endpoints';
 import { Toaster } from 'react-hot-toast';
 import { AuthGuard } from './auth/AuthGuard';
 import { RoleGuard } from './auth/RoleGuard';
@@ -16,16 +18,12 @@ import Users from './pages/Users';
 import Profile from './pages/Profile';
 import InterviewsPage from './pages/interviews/InterviewsPage';
 import InterviewFocus from './pages/InterviewFocus';
-import Resume from './pages/Resume';
 import Generated from './pages/Generated';
 import ResumePromptEval from './pages/ResumePromptEval';
-import JobApplies from './pages/JobApplies';
 import Bidders from './pages/Bidders';
-import JobApplyRun from './pages/JobApplyRun';
 import AccountEdit from './pages/AccountEdit';
-import Preferences from './pages/Preferences';
-import JobScraper from './pages/JobScraper';
-import DayPage from './components/jobScraper/DayPage';
+import SharedPrompts from './pages/SharedPrompts';
+import Jobs from './pages/Jobs';
 
 function Protected({ children }: { children: React.ReactNode }) {
   return (
@@ -64,6 +62,56 @@ function LegacyInterviewRedirect() {
   return <Navigate to={`/interview/${id}`} replace />;
 }
 
+function JobScraperDayRedirect() {
+  const { day } = useParams<{ day: string }>();
+  return <Navigate to={`/jobs?step=review&day=${day}`} replace />;
+}
+
+/**
+ * Where an old day link goes: that day's Review when it has jobs to review, else the day as a filter on the caller's
+ * first non-empty step (synced first, as opening the day page did; no AI), else its Review anyway.
+ */
+export async function dayTarget(day: string): Promise<string> {
+  const review = `/jobs?step=review&day=${day}`;
+  try {
+    if ((await getScrapeDay(day)).toReview > 0) return review;
+    const { runId } = await syncJobDay(day);
+    if (!runId) return review;
+    const { counts } = await listJobRows(day, 'ready', runId);
+    const steps = [['ready', 'ready'], ['tailored', 'prepare'], ['ready_to_apply', 'ready-to-apply'], ['applied', 'applied']] as const;
+    const step = steps.find(([api]) => (counts[api] ?? 0) > 0)?.[1];
+    return step ? `/jobs?step=${step}&day=${day}` : review;
+  } catch {
+    return review;
+  }
+}
+
+/** Runs `target` once and redirects there (nothing renders meanwhile). */
+function AsyncRedirect({ target }: { target: () => Promise<string> }) {
+  const [to, setTo] = useState<string | null>(null);
+  useEffect(() => { void target().then(setTo); }, []);
+  return to ? <Navigate to={to} replace /> : null;
+}
+
+/** `/jobs/days/:day` (the old day page): see `dayTarget`; `all` (its old cross-day scope) → the days list. An explicit `?step=` is kept. */
+function JobsDayRedirect() {
+  const { day = '' } = useParams<{ day: string }>();
+  const [params] = useSearchParams();
+  const rest = new URLSearchParams(params);
+  if (day === 'all') return <Navigate to="/jobs" replace />; // the cross-day scope is gone
+  if (params.get('step')) return <Navigate to={`/jobs?${new URLSearchParams([...params, ['day', day]])}`} replace />;
+  return <AsyncRedirect target={async () => {
+    const to = await dayTarget(day);
+    return rest.toString() ? `${to}&${rest}` : to;
+  }} />;
+}
+
+/** Old Auto apply run: its scraper day in Jobs (see `dayTarget`); a sheet run (no day), or one that's gone, lands on /jobs. */
+function JobApplyRunRedirect() {
+  const { runId = '' } = useParams<{ runId: string }>();
+  return <AsyncRedirect target={() => getJobApplyRun(runId).then((r) => (r.sourceDay ? dayTarget(r.sourceDay) : '/jobs'), () => '/jobs')} />;
+}
+
 export default function App() {
   return (
     <>
@@ -86,6 +134,7 @@ export default function App() {
       <Route path="/leaderboard" element={<Navigate to="/dashboard" replace />} />
       <Route path="/accounts" element={<Protected><Accounts /></Protected>} />
       <Route path="/accounts/new" element={<Protected><AccountEdit /></Protected>} />
+      <Route path="/accounts/shared-prompts" element={<Protected><SharedPrompts /></Protected>} />
       <Route path="/accounts/:id" element={<Protected><AccountEdit /></Protected>} />
       <Route path="/transactions" element={<Protected><Transactions /></Protected>} />
       <Route path="/statistics" element={<Protected><Statistics /></Protected>} />
@@ -100,19 +149,22 @@ export default function App() {
       <Route path="/interviews/live" element={<Navigate to="/interviews/calendar" replace />} />
       <Route path="/interviews/:id" element={<LegacyInterviewRedirect />} />
       <Route path="/interview/:id" element={<Standalone><InterviewFocus /></Standalone>} />
-      <Route path="/resume" element={<Protected><Resume /></Protected>} />
+      <Route path="/resume" element={<Navigate to="/jobs" replace />} />
       <Route path="/resume/generated" element={<Protected><Generated /></Protected>} />
       <Route path="/resume/eval" element={<Protected><ResumePromptEval /></Protected>} />
       <Route path="/resume/eval/compare" element={<Protected><ResumePromptEval /></Protected>} />
       <Route path="/resume/eval/:runId" element={<Protected><ResumePromptEval /></Protected>} />
-      <Route path="/job-applies" element={<Protected><JobApplies /></Protected>} />
-      <Route path="/job-applies/:runId" element={<Protected><JobApplyRun /></Protected>} />
+      <Route path="/job-applies" element={<Navigate to="/jobs" replace />} />
+      <Route path="/job-applies/:runId" element={<Protected><JobApplyRunRedirect /></Protected>} />
       <Route path="/bidders" element={<Protected><Bidders /></Protected>} />
       <Route path="/bids/review" element={<BidReviewRedirect />} />
       <Route path="/interview-prep" element={<Navigate to="/dashboard" replace />} />
-      <Route path="/preferences" element={<Protected><Preferences /></Protected>} />
-      <Route path="/job-scraper" element={<Protected><JobScraper /></Protected>} />
-      <Route path="/job-scraper/days/:day" element={<Protected><DayPage /></Protected>} />
+      {/* The old Prompts tab of Resume history: global prompts now live under Profiles. */}
+      <Route path="/preferences" element={<Navigate to="/accounts/shared-prompts" replace />} />
+      <Route path="/job-scraper" element={<Navigate to="/jobs" replace />} /> {/* the old Job scraper page: the days list (its Sites report is in the Scraper panel) */}
+      <Route path="/job-scraper/days/:day" element={<JobScraperDayRedirect />} />
+      <Route path="/jobs" element={<Protected><Jobs /></Protected>} />
+      <Route path="/jobs/days/:day" element={<Protected><JobsDayRedirect /></Protected>} />
       <Route path="/users" element={<Protected><Users /></Protected>} />
       <Route path="/account" element={<Protected><Profile /></Protected>} />
       <Route path="/profile" element={<RedirectKeepQuery to="/account" />} />

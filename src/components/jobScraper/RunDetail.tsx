@@ -1,7 +1,7 @@
-import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
+import { useAuth } from '../../auth/useAuth';
 import { notify } from '../../lib/notify';
 import { parseUtc } from '../../lib/jobScraperFilters';
 import ConfirmDialog from '../ConfirmDialog';
@@ -15,6 +15,7 @@ export default function RunDetail({ runId, onClose, onChanged }: { runId: string
   });
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const isAdmin = useAuth().user?.role === 'admin'; // starting and cancelling runs is the admins' (same as the panel)
 
   async function cancel() {
     setBusy(true);
@@ -40,9 +41,8 @@ export default function RunDetail({ runId, onClose, onChanged }: { runId: string
       subtitle={run && `${triggerLabel(run)} · ${parseUtc(run.startedAt ?? run.createdAt).toLocaleString()}`}
       onClose={onClose}
       footer={run && (
-        <div className="flex items-center justify-between gap-2">
-          <Link className="btn" to={`/job-scraper?tab=all&run=${encodeURIComponent(run.id)}`}>View jobs</Link>
-          {active && <button type="button" className="btn" disabled={run.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>}
+        <div className="flex items-center justify-end gap-2">
+          {active && isAdmin && <button type="button" className="btn-outline text-red-600 dark:text-red-400" disabled={run.cancelRequested} onClick={() => setConfirming(true)}>Cancel run</button>}
         </div>
       )}
     >

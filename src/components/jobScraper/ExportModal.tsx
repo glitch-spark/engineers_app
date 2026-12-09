@@ -114,7 +114,7 @@ export default function ExportModal({ filters, dayScope, sheet, isAdmin, onClose
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn" onClick={onClose}>{done ? 'Close' : 'Cancel'}</button>
+          <button type="button" className="btn-outline" onClick={onClose}>{done ? 'Close' : 'Cancel'}</button>
           {!done && (needsSave
             ? <button type="button" className="btn btn-primary" disabled={busy || !url.trim()} onClick={saveLink}>Save link &amp; check</button>
             : <button type="button" className="btn btn-primary" disabled={busy || !shown || shown.count === 0} onClick={confirm}>{label}</button>)}

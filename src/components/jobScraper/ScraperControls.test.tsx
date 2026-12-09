@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import { ApiError } from '../../api/client';
 import ScraperControls from './ScraperControls';
 
-const api = vi.hoisted(() => ({ getScraperStatus: vi.fn(), startScrapeRun: vi.fn(), saveScraperSettings: vi.fn(), getScraperSettings: vi.fn(), cancelScrapeRun: vi.fn(), getScrapeRun: vi.fn(), listScrapeDays: vi.fn() }));
+const api = vi.hoisted(() => ({ getScraperStatus: vi.fn(), startScrapeRun: vi.fn(), saveScraperSettings: vi.fn(), getScraperSettings: vi.fn(), cancelScrapeRun: vi.fn(), getScrapeRun: vi.fn(), listScrapeDays: vi.fn(), getScraperSummary: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const auth = vi.hoisted(() => ({ role: 'admin' }));
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
@@ -29,15 +29,39 @@ const renderTab = () =>
     </SWRConfig>,
   );
 
+const tickFirst = async () => fireEvent.click((await screen.findAllByRole('checkbox'))[0]);
+const runSelected = () => screen.getByRole('button', { name: /^Run selected \(\d+\)$/ });
+const confirmRun = async () => fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Run' }));
+const SOME_SITES = expect.arrayContaining([expect.any(String)]);
+
 describe('ScraperControls', () => {
   afterEach(() => { auth.role = 'admin'; });
 
-  it('staff does not see Edit schedule', async () => {
+  it('staff can edit the schedule but sees no Run all, Run selected, Cancel or site ticks; a team-setting notice says who changed it last', async () => {
+    auth.role = 'staff';
+    api.getScraperStatus.mockResolvedValue(status({
+      activeRun: { id: 'r1', status: 'running', cancelRequested: false, sites: ['all'] },
+      schedule: { ...schedule, updatedBy: { id: 'u1', name: 'Ana Lee' }, savedAt: new Date(Date.now() - 3 * 3600_000).toISOString().replace('Z', '') },
+    }));
+    renderTab();
+    await screen.findByText(/Next run/);
+    expect(screen.getByRole('button', { name: 'Edit schedule' })).toBeTruthy();
+    expect(screen.getByText(/Team setting — changes apply to everyone, starting with the next scheduled scrape \(Tue 07:00 \(New York\)\)\./)).toBeTruthy();
+    expect(screen.getByText('Last changed by Ana Lee, 3h ago')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'View run' })).toBeTruthy();
+    for (const name of ['Cancel run', 'Sheet settings', /Run selected/, /Run all/]) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('saving the schedule toasts that it is for the whole team and starts no run', async () => {
     auth.role = 'staff';
     api.getScraperStatus.mockResolvedValue(status());
+    api.saveScraperSettings.mockResolvedValue({ schedule });
     renderTab();
-    await screen.findByText(/Daily at/);
-    expect(screen.queryByRole('button', { name: 'Edit schedule' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit schedule' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Saved for the whole team. Applies from the next scrape (Tue 07:00 (New York)).'));
+    expect(api.startScrapeRun).not.toHaveBeenCalled();
   });
 
   const sheet = (sheetUrl: string) => ({ sheet: { sheetUrl, manualSheetUrl: 'https://m' }, serviceAccount: null });
@@ -47,7 +71,7 @@ describe('ScraperControls', () => {
     api.getScraperSettings.mockResolvedValue(sheet('https://s'));
     auth.role = 'staff';
     renderTab();
-    await screen.findByText(/Daily at/);
+    await screen.findByText(/Next run/);
     expect(screen.queryByRole('button', { name: 'Sheet settings' })).toBeNull();
     cleanup();
     auth.role = 'admin';
@@ -82,17 +106,25 @@ describe('ScraperControls', () => {
     expect(await screen.findByText(/Offline since/)).toBeTruthy();
   });
 
-  it('run now calls the API and disables while active', async () => {
+  it('Run selected runs exactly the ticked sites after a short confirm, and is off while a run is active', async () => {
     api.getScraperStatus.mockResolvedValue(status());
     api.startScrapeRun.mockResolvedValue({});
     renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'Run now: all sites' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Run all sites' }));
-    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(null));
+    await screen.findByRole('button', { name: 'Run selected (0)' });
+    expect((runSelected() as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /Run all/ })).toBeNull();
+    await tickFirst();
+    fireEvent.click(runSelected());
+    expect((await screen.findByRole('dialog')).textContent).toMatch(/Run \d+ sites?\?/);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(api.startScrapeRun).not.toHaveBeenCalled();
+    fireEvent.click(runSelected());
+    await confirmRun();
+    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(SOME_SITES));
     cleanup();
     api.getScraperStatus.mockResolvedValue(status({ activeRun: { id: 'r1', status: 'running' } }));
     renderTab();
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Run now: all sites' }) as HTMLButtonElement).disabled).toBe(true));
+    await waitFor(() => expect((runSelected() as HTMLButtonElement).disabled).toBe(true));
     expect(screen.getByText(/run is in progress/i)).toBeTruthy();
   });
 
@@ -100,16 +132,16 @@ describe('ScraperControls', () => {
     api.getScraperStatus.mockResolvedValue(status());
     api.startScrapeRun.mockRejectedValue(new ApiError(409, { detail: 'A run is already queued or running.' }, 'A run is already queued or running.'));
     renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'Run now: all sites' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Run all sites' }));
+    await tickFirst();
+    fireEvent.click(runSelected());
+    await confirmRun();
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.objectContaining({ message: 'A run is already queued or running.' })));
   });
 
-  it('schedule card shows next run and opens the editor', async () => {
+  it('schedule line shows next run and opens the editor', async () => {
     api.getScraperStatus.mockResolvedValue(status());
     renderTab();
-    expect(await screen.findByText(/Daily at 07:00 \(America\/New_York\)/)).toBeTruthy();
-    expect(screen.getByText(/next run/)).toBeTruthy();
+    expect(await screen.findByText(/Next run .* \(New York\) · Daily/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Edit schedule' }));
     expect(await screen.findByLabelText('Time')).toBeTruthy();
   });
@@ -148,99 +180,172 @@ describe('ScraperControls', () => {
   });
 
   it.each([
-    [undefined, /Daily at 07:00 \(America\/New_York\)/],
-    [[0, 1, 2, 3, 4, 5, 6], /Daily at 07:00/],
-    [[0, 1, 2, 3, 4, 5], /Mon–Sat at 07:00 \(America\/New_York\)/],
-    [[0, 2, 4], /Mon, Wed, Fri at 07:00/],
+    [undefined, /\(New York\) · Daily/],
+    [[0, 1, 2, 3, 4, 5, 6], /· Daily/],
+    [[0, 1, 2, 3, 4, 5], /\(New York\) · Mon–Sat/],
+    [[0, 2, 4], /· Mon, Wed, Fri/],
   ])('schedule label for days %j', async (days, re) => {
     api.getScraperStatus.mockResolvedValue(status({ schedule: { ...schedule, days } }));
     renderTab();
     expect(await screen.findByText(re)).toBeTruthy();
   });
+});
 
-  const todayRow = (scrape: object | null, newJobs = 0) => {
-    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
-    return [{ day, scrape, newJobs }];
+describe('ScraperControls site groups', () => {
+  const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString().replace('Z', '');
+  const panelStatus = () => status({
+    online: false,
+    sites: ['jobright', 'linkedin', 'dice', 'remoterokcetship', 'remotive', 'greenhouse', 'oddboard'],
+    siteRuns: {
+      dice: { status: 'done', error: null, finishedAt: null }, jobright: { status: 'done', error: null, finishedAt: ago(2) },
+      linkedin: { status: 'failed', error: 'blocked by login wall', finishedAt: ago(3) }, remotive: { status: 'done', error: null, finishedAt: ago(100) },
+    },
+  });
+  const summary = { days: 30, since: '', totals: { jobs: 0, new: 0, le1k: 0, unknown: 0 }, sites: [
+    { site: 'jobright', seen: 3842 }, { site: 'linkedin', seen: 167 }, { site: 'dice', seen: 320 }, { site: 'manual', seen: 50 },
+    { site: 'remoterocketship', seen: 100 }, { site: 'remoterokcetship', seen: 23 }, { site: 'remotive', seen: 40 }, { site: 'jobhabor', seen: 2 },
+  ] };
+  beforeEach(() => {
+    api.getScraperStatus.mockResolvedValue(panelStatus());
+    api.getScraperSummary.mockResolvedValue(summary);
+    api.getScraperSettings.mockResolvedValue({ sheet: { sheetUrl: '', manualSheetUrl: '' }, serviceAccount: null });
+    api.startScrapeRun.mockResolvedValue({});
+  });
+  const renderPanel = () => render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <MemoryRouter><ScraperControls sites={[]} /></MemoryRouter>
+    </SWRConfig>,
+  );
+  const group = (name: string) => screen.getByRole('group', { name });
+  const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+  const chevron = (name: string) => screen.getByRole('button', { name });
+  const runConfirmed = async (n: number) => {
+    fireEvent.click(screen.getByRole('button', { name: `Run selected (${n})` }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Run' }));
   };
+  const rowOf = (site: string) => screen.getByText(site).closest('tr')!;
 
-  it('run all: plain confirm when today has no finished scrape; cancel does nothing, confirm runs', async () => {
-    api.getScraperStatus.mockResolvedValue(status());
-    api.listScrapeDays.mockResolvedValue(todayRow(null));
-    api.startScrapeRun.mockResolvedValue({});
-    renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'Run now: all sites' }));
-    expect(await screen.findByText('Run all sites now? It takes about 3–4 hours.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(api.startScrapeRun).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Run now: all sites' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Run all sites' }));
-    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(null));
+  it('shows the status line and groups listing full names, counts and last runs on open', async () => {
+    renderPanel();
+    const large = await screen.findByRole('group', { name: 'Large job boards' });
+    expect(screen.getByText(/Offline since/)).toBeTruthy();
+    expect(screen.getByText(/Next run .* · Daily/)).toBeTruthy();
+    expect(screen.getByText(/Size fill: idle/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Edit schedule' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sheet settings' })).toBeTruthy();
+    expect(within(large).getByText(/3 runnable · 4,329 jobs \(30 d\)/)).toBeTruthy();
+    expect(within(large).getAllByRole('row').slice(1).map((r) => r.querySelector('td')?.textContent)).toEqual(['jobright', 'dice', 'linkedin']);
+    expect(within(rowOf('jobright')).getByText('3,842')).toBeTruthy();
+    expect(within(rowOf('jobright')).getByText('✓ 2h ago')).toBeTruthy();
+    expect(within(rowOf('dice')).getByText('✓ done')).toBeTruthy();
+    expect(within(rowOf('linkedin')).getByText('⚠ failed 3h ago — blocked by login wall')).toBeTruthy();
+    expect(within(rowOf('remotive')).getByText('stale · last ok 4d ago')).toBeTruthy();
+    expect(within(rowOf('greenhouse')).getByText('never')).toBeTruthy();
+    expect(screen.queryByText('manual')).toBeNull();
   });
 
-  it.each([
-    ['failed day', { status: 'failed', finishedAt: '2026-12-02T14:30:00', runIds: [], allSitesDone: null }],
-    ['picked-site run only', { status: 'done', finishedAt: '2026-12-02T14:30:00', runIds: [], allSitesDone: null }],
-  ])('run all: plain text for a %s', async (_n, scrape) => {
-    api.getScraperStatus.mockResolvedValue(status());
-    api.listScrapeDays.mockResolvedValue(todayRow(scrape, 5));
-    renderTab();
-    await waitFor(() => expect(api.listScrapeDays).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 0));
-    fireEvent.click(await screen.findByRole('button', { name: 'Run now: all sites' }));
-    expect(await screen.findByText('Run all sites now? It takes about 3–4 hours.')).toBeTruthy();
+  it('sites the scraper does not offer are only in a collapsed Not available group, without checkboxes', async () => {
+    renderPanel();
+    const na = await screen.findByRole('group', { name: 'Not available to run (1)' });
+    expect(within(na).getByText(/doesn't offer now/)).toBeTruthy();
+    expect(screen.queryByText('jobhabor')).toBeNull();
+    fireEvent.click(chevron('Not available to run (1)'));
+    expect(within(na).getByText('jobhabor')).toBeTruthy();
+    expect(within(na).queryByRole('checkbox')).toBeNull();
+    expect(screen.getAllByRole('checkbox').every((c) => !(c as HTMLInputElement).disabled)).toBe(true);
   });
 
-  it('run all: opening the dialog refreshes the days', async () => {
-    api.getScraperStatus.mockResolvedValue(status());
-    renderTab();
-    await waitFor(() => expect(api.listScrapeDays).toHaveBeenCalledTimes(1));
-    fireEvent.click(await screen.findByRole('button', { name: 'Run now: all sites' }));
-    await waitFor(() => expect(api.listScrapeDays).toHaveBeenCalledTimes(2));
+  it('chevrons collapse and expand; Other starts collapsed', async () => {
+    renderPanel();
+    await screen.findByRole('group', { name: 'Large job boards' });
+    expect(chevron('Large job boards').getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(chevron('Large job boards'));
+    expect(chevron('Large job boards').getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('jobright')).toBeNull();
+    expect(screen.queryByText('oddboard')).toBeNull();
+    fireEvent.click(chevron('Other / low volume'));
+    expect(screen.getByText('oddboard')).toBeTruthy();
   });
 
-  it('run all: re-run text when today already finished', async () => {
-    api.getScraperStatus.mockResolvedValue(status());
-    api.listScrapeDays.mockResolvedValue(todayRow({ status: 'done', finishedAt: '2026-12-02T14:30:00', runIds: [], allSitesDone: { finishedAt: '2026-12-02T14:30:00', newJobs: 12 } }, 12));
-    api.startScrapeRun.mockResolvedValue({});
-    renderTab();
-    await waitFor(() => expect(api.listScrapeDays).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 0));
-    fireEvent.click(await screen.findByRole('button', { name: 'Run now: all sites' }));
-    expect(await screen.findByText(/Today's scrape already finished at .* \(12 new jobs\)\. Re-run all sites\? It takes about 3–4 hours and only adds jobs posted since\./)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Re-run all sites' }));
-    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(null));
+  it('filter matches names across groups, hides empty groups and opens collapsed ones', async () => {
+    renderPanel();
+    await screen.findByRole('group', { name: 'Large job boards' });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter sites' }), { target: { value: 'ODD' } });
+    expect(screen.queryByRole('group', { name: 'Large job boards' })).toBeNull();
+    expect(within(group('Other / low volume')).getByText('oddboard')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter sites' }), { target: { value: 'zzz' } });
+    expect(screen.getByText(/No sites match/)).toBeTruthy();
   });
 
-  const openPicker = async () => fireEvent.click(await screen.findByRole('combobox', { name: 'Sites to run' }));
-  const optionNames = () => screen.getAllByRole('option').map((o) => o.textContent);
-
-  it('lists the sites the scraper reports, sorted, and runs the picked ones', async () => {
-    api.getScraperStatus.mockResolvedValue(status({ sites: ['remotive', 'himalayas', 'dice'] }));
-    api.startScrapeRun.mockResolvedValue({});
-    renderTab();
-    await openPicker();
-    expect(optionNames()).toEqual(['dice', 'himalayas', 'remotive']);
-    fireEvent.click(screen.getByRole('option', { name: 'remotive' }));
-    fireEvent.click(screen.getByRole('option', { name: 'dice' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Run 2 sites' }));
-    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(['remotive', 'dice']));
+  it('under a filter the header counts and select-all cover only matching sites; chevrons still toggle', async () => {
+    renderPanel();
+    await screen.findByRole('group', { name: 'Large job boards' });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter sites' }), { target: { value: 'job' } });
+    expect(within(group('Large job boards')).getByText('1 runnable matching · 3,842 jobs (30 d)')).toBeTruthy();
+    fireEvent.click(box('Large job boards'));
+    fireEvent.click(chevron('Large job boards'));
+    expect(chevron('Large job boards').getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('jobright')).toBeNull();
+    fireEvent.click(chevron('Large job boards'));
+    expect(chevron('Large job boards').getAttribute('aria-expanded')).toBe('true');
+    await runConfirmed(1);
+    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(['jobright']));
   });
 
-  it('one picked site; nothing picked disables the button', async () => {
-    api.getScraperStatus.mockResolvedValue(status({ sites: ['himalayas'] }));
-    api.startScrapeRun.mockResolvedValue({});
-    renderTab();
-    expect(((await screen.findByRole('button', { name: 'Run selected site' })) as HTMLButtonElement).disabled).toBe(true);
-    await openPicker();
-    fireEvent.click(screen.getByRole('option', { name: 'himalayas' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Run selected site' }));
-    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(['himalayas']));
+  it('merges alias counts under the canonical site and runs the real site id', async () => {
+    renderPanel();
+    const remote = await screen.findByRole('group', { name: 'Remote-only boards' });
+    expect(within(remote).getByText('123')).toBeTruthy();
+    expect(within(remote).queryByText(/remoterokcetship/)).toBeNull();
+    fireEvent.click(box('remoterocketship'));
+    await runConfirmed(1);
+    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(['remoterokcetship']));
   });
 
-  it('falls back to sites with jobs before the scraper reports its list', async () => {
-    api.getScraperStatus.mockResolvedValue(status({ sites: [] }));
-    renderTab();
-    await openPicker();
-    expect(optionNames()).toEqual(['dice', 'indeed']);
+  it('the run bar counts the selection; group checkbox selects all, partial is indeterminate; runs exactly the ticked ids', async () => {
+    renderPanel();
+    await screen.findByRole('group', { name: 'Large job boards' });
+    expect((screen.getByRole('button', { name: 'Run selected (0)' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(box('Large job boards'));
+    expect([box('jobright'), box('dice'), box('linkedin')].every((c) => c.checked)).toBe(true);
+    fireEvent.click(box('dice'));
+    expect(box('Large job boards').indeterminate).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect((screen.getByRole('button', { name: 'Run selected (0)' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(box('jobright'));
+    fireEvent.click(box('linkedin'));
+    fireEvent.click(box('remotive'));
+    await runConfirmed(3);
+    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(['jobright', 'linkedin', 'remotive']));
+  });
+
+  it('a refreshed site list drops ticks the scraper no longer runs', async () => {
+    renderPanel();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'dice' }));
+    fireEvent.click(box('jobright'));
+    expect(screen.getByRole('button', { name: 'Run selected (2)' })).toBeTruthy();
+    api.getScraperStatus.mockResolvedValue({ ...panelStatus(), sites: ['jobright'] });
+    api.saveScraperSettings.mockResolvedValue({ schedule });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit schedule' })); // saving the schedule refreshes the status
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    await screen.findByRole('button', { name: 'Run selected (1)' });
+    await runConfirmed(1);
+    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(['jobright']));
+  });
+
+  it('no link to an all-jobs list, and no Run all sites button', async () => {
+    renderPanel();
+    await screen.findByRole('button', { name: 'Run selected (0)' });
+    expect(screen.queryByRole('link', { name: /Browse all scraped jobs/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Run all/ })).toBeNull();
+  });
+
+  it('Run selected confirms with the site count, then runs the ticked sites', async () => {
+    renderPanel();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'dice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run selected (1)' }));
+    expect((await screen.findByRole('dialog')).textContent).toContain('Run 1 site?');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Run' }));
+    await waitFor(() => expect(api.startScrapeRun).toHaveBeenCalledWith(['dice']));
   });
 });

@@ -1,5 +1,5 @@
 // The Bids page's words, in one place: the status and rate wording, the archive confirmation.
-import { usd } from './money';
+import { usd } from './money.ts';
 
 export const rateText = (rate: number): string => `${usd(rate)} per approved bid`;
 

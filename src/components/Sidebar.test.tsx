@@ -10,10 +10,30 @@ vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } 
 afterEach(cleanup);
 
 describe('Sidebar', () => {
-  it('staff sees Job scraper in the sidebar', () => {
+  it('everyone sees Jobs in place of Auto apply, Job scraper and Tailor resume', () => {
+    for (const role of ['staff', 'admin']) {
+      auth.role = role;
+      render(<MemoryRouter><Sidebar isCollapsed={false} /></MemoryRouter>);
+      expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('href')).toBe('/jobs');
+      ['Auto apply', 'Job scraper', 'Tailor resume'].forEach((old) => expect(screen.queryByText(old)).toBeNull());
+      expect(!!screen.queryByText('Users')).toBe(role === 'admin');
+      cleanup();
+    }
+  });
+
+  it('Jobs stays highlighted on Resume history (reached from Jobs)', () => {
     auth.role = 'staff';
-    render(<MemoryRouter><Sidebar isCollapsed={false} /></MemoryRouter>);
-    expect(screen.getByText('Job scraper')).toBeTruthy();
-    expect(screen.queryByText('Users')).toBeNull();
+    for (const path of ['/jobs/days/2026-12-07', '/resume/generated']) {
+      render(<MemoryRouter initialEntries={[path]}><Sidebar isCollapsed={false} /></MemoryRouter>);
+      expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('aria-current')).toBe('page');
+      cleanup();
+    }
+  });
+
+  it('Profiles is highlighted on Shared prompts', () => {
+    auth.role = 'staff';
+    render(<MemoryRouter initialEntries={['/accounts/shared-prompts']}><Sidebar isCollapsed={false} /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: 'Profiles' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('aria-current')).toBeNull();
   });
 });

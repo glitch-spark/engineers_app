@@ -455,7 +455,10 @@ export default function AccountsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Profiles"
-        action={<button type="button" className="btn" onClick={() => navigate('/accounts/new')}>Add</button>}
+        action={<>
+          <Link to="/accounts/shared-prompts" className="btn btn-outline">Shared prompts</Link>
+          <button type="button" className="btn" onClick={() => navigate('/accounts/new')}>Add</button>
+        </>}
       />
 
       {alerts && (

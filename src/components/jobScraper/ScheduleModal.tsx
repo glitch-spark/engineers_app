@@ -34,7 +34,6 @@ export default function ScheduleModal({ schedule, sites, onClose, onSaved }: {
     setSaving(true);
     try {
       await api.saveScraperSettings({ enabled, time, timezone: tz, sites: [site], days });
-      notify.success('Schedule saved');
       onSaved();
     } catch (e) {
       notify.error(e);
@@ -64,7 +63,7 @@ export default function ScheduleModal({ schedule, sites, onClose, onSaved }: {
         <Select label="Sites" className="w-full" value={site} onChange={setSite}
           options={siteList.map((s) => ({ value: s, label: s === 'all' ? 'All sites' : s }))} />
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn-outline" onClick={onClose}>Cancel</button>
           <button type="button" className="btn btn-primary" disabled={saving || !time} onClick={save}>Save</button>
         </div>
       </div>

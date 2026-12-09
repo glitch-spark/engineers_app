@@ -148,7 +148,7 @@ export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: 
             </span>
           </h2>
           <p className="mt-1 text-sm text-muted">
-            <Link to={`/accounts/${run.accountId}`} className="link-inline">
+            <Link to={`/accounts/${run.accountId}?tab=prompts`} className="link-inline">
               {run.accountName}
             </Link>
             {' · '}
