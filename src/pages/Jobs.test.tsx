@@ -142,33 +142,33 @@ describe('Jobs pipeline', () => {
   it('Review: ⋯ next to the picker imports into the picked day; Export filtered… stays in More actions', async () => {
     renderAt('/jobs?step=review');
     await screen.findByText('review body 2026-12-07');
-    fireEvent.click(screen.getByRole('button', { name: 'Day actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Import jobs from sheet…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add jobs' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'From another sheet…' }));
     expect(await screen.findByRole('dialog', { name: 'Import jobs from a sheet' })).toBeTruthy();
     expect(screen.getByText('into 2026-12-07')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     expect(await screen.findByRole('menuitem', { name: 'Export filtered…' })).toBeTruthy();
   });
 
-  it('⋯ lists "Add from manual sheet" first, each item with its subtitle', async () => {
+  it('Add jobs lists "From team manual sheet" first, each item with its subtitle', async () => {
     renderAt('/jobs?step=review');
     await screen.findByText('review body 2026-12-07');
-    fireEvent.click(screen.getByRole('button', { name: 'Day actions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add jobs' }));
     const items = screen.getAllByRole('menuitem');
-    expect(items.map((i) => i.getAttribute('aria-label'))).toEqual(['Add from manual sheet', 'Import jobs from sheet…']);
+    expect(items.map((i) => i.getAttribute('aria-label'))).toEqual(['From team manual sheet', 'From another sheet…']);
     const hint = (i: HTMLElement) => document.getElementById(i.getAttribute('aria-describedby') ?? '')?.textContent;
-    expect(hint(items[0])).toBe("New rows from the team's manual sheet");
-    expect(hint(items[1])).toBe('Any sheet, into your own list only');
+    expect(hint(items[0])).toBe("New rows, approved for the whole team");
+    expect(hint(items[1])).toBe('Only into your own list');
   });
 
-  it('Add from manual sheet adds into the viewed day, syncs, and "Show manual jobs" sets Source', async () => {
+  it('From team manual sheet adds into the viewed day, syncs, and "Show manual jobs" sets Source', async () => {
     api.previewManualImport.mockResolvedValue({ configured: true, sheetUrl: 'https://s', tabs: ['Jobs'], openRows: 2 });
     api.importManualJobs.mockResolvedValue({ imported: 2, duplicate: 0, skipped: 0, detailsQueued: 2, remaining: 0, tab: 'Jobs', sheetUrl: 'https://s', day: '2026-12-06' });
     const action = vi.spyOn(notify, 'action').mockImplementation(() => '');
     renderAt('/jobs?step=review&day=2026-12-06&site=dice');
     await screen.findByText('review body 2026-12-06');
-    fireEvent.click(screen.getByRole('button', { name: 'Day actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Add from manual sheet' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add jobs' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'From team manual sheet' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Add 2 jobs' }));
     await waitFor(() => expect(api.importManualJobs).toHaveBeenCalledWith('2026-12-06'));
     await waitFor(() => expect(api.syncJobDay).toHaveBeenCalledWith('2026-12-06'));
@@ -184,8 +184,8 @@ describe('Jobs pipeline', () => {
     vi.spyOn(notify, 'success').mockImplementation(() => '');
     renderAt('/jobs?step=review');
     await screen.findByText('review body 2026-12-07');
-    fireEvent.click(screen.getByRole('button', { name: 'Day actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Import jobs from sheet…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add jobs' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'From another sheet…' }));
     fireEvent.change(await screen.findByLabelText('Google Sheet link'), { target: { value: 'https://docs.google.com/spreadsheets/d/x' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Import 5 jobs' }));
@@ -284,10 +284,13 @@ describe('Jobs pipeline', () => {
     expect(await screen.findByRole('columnheader', { name: 'Scraped' })).toBeTruthy();
   });
 
-  it('the ⋯ menus share one button style', async () => {
+  it('Add jobs sits with ⋯ at the row end, on the same button style', async () => {
     renderAt('/jobs?step=review');
     await screen.findByText('review body 2026-12-07');
-    expect(screen.getByRole('button', { name: 'Day actions' }).className).toBe(screen.getByRole('button', { name: 'More actions' }).className);
+    const add = screen.getByRole('button', { name: 'Add jobs' });
+    const more = screen.getByRole('button', { name: 'More actions' });
+    expect(add.className.startsWith(more.className)).toBe(true);
+    expect(add.nextElementSibling).toBe(more);
   });
 
   it('steps 2-5: with unsaved panel work, a Profile filter change asks first', async () => {

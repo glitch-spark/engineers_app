@@ -1,5 +1,5 @@
 import { useCallback, useId, useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Plus } from 'lucide-react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import useSWR, { useSWRConfig } from 'swr';
 import {
@@ -123,10 +123,11 @@ export default function Jobs() {
       <h1 className="page-title truncate">{scopeDay}</h1>
     </>
   );
-  const dayActions = <ActionMenu label="Day actions" className={SKIP_SM} items={[
-    { label: 'Add from manual sheet', hint: "New rows from the team's manual sheet", onSelect: () => setAddingManual(true) },
-    { label: 'Import jobs from sheet…', hint: 'Any sheet, into your own list only', onSelect: () => setImporting(true) },
-  ]} />;
+  // One labelled button at the row's end (its menu opens under it, never over the sidebar).
+  const addJobs = <ActionMenu label="Add jobs" className={`${SKIP_SM} inline-flex items-center gap-1 !font-medium`} items={[
+    { label: 'From team manual sheet', hint: 'New rows, approved for the whole team', onSelect: () => setAddingManual(true) },
+    { label: 'From another sheet…', hint: 'Only into your own list', onSelect: () => setImporting(true) },
+  ]}><Plus size={14} aria-hidden />Add jobs<ChevronDown size={14} aria-hidden /></ActionMenu>;
   // After "Add from manual sheet": the day's list, its Source counts and info, then the approved jobs' sync.
   const manualAdded = (day: string) => {
     void mutate((k) => Array.isArray(k) && String(k[0]).startsWith('job-scraper-day') && k[1] === day);
@@ -173,8 +174,8 @@ export default function Jobs() {
       <StepTabs value={step} counts={counts} onChange={goStep}>
         {step === 'review' ? (
           reviewDay ? (
-            <DayReview day={reviewDay} discard={discard} leading={dayActions} onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)}
-              actions={<ActionMenu label="More actions" className={SKIP_SM} items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} />} />
+            <DayReview day={reviewDay} discard={discard} onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)}
+              actions={<>{addJobs}<ActionMenu label="More actions" className={SKIP_SM} items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} /></>} />
           ) : <LoadingSpinner className="p-6" text="Loading..." />
         ) : (
           <div className="space-y-4">
