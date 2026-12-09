@@ -26,7 +26,7 @@ export function keepShown<T>(shown: T[], next: T[], key: (t: T) => string, stays
 /** The grey line under a job: applied, duplicate, closed, details state, who added or reviewed it. */
 export const jobNotes = (j: DayJob) => [
   j.applied && 'Applied', j.possibleDuplicate && 'Possible duplicate', j.details === 'closed' && 'Closed',
-  j.details === 'failed' && 'Details failed', (j.details === 'pending' || j.details === 'fetching') && 'Fetching details',
+  j.details === 'failed' && 'Details failed', !j.title && (j.details === 'pending' || j.details === 'fetching') && 'Fetching details',
   j.manual && j.addedBy && `Added by ${j.addedBy}`,
   j.reviewBy && (j.reviewBy.startsWith('duplicate of ') ? j.reviewBy : `by ${j.reviewBy}`),
 ].filter(Boolean).join(' · ');

@@ -5,7 +5,7 @@ export default function CompanyLine({ company, location, employerHidden }: { com
     <>
       {company}
       {employerHidden && (
-        <span className="ml-1.5 rounded border border-zinc-200 px-1 py-px align-[1px] text-[11px] text-muted dark:border-zinc-700"
+        <span className="ml-1.5 rounded border border-zinc-200 px-1.5 text-xs text-muted dark:border-zinc-700"
           title="Reposted by a job board or agency; the real employer is not named">Employer hidden</span>
       )}
       {company && location && ' · '}
