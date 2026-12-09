@@ -2,8 +2,9 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import {
   DAY_CLEAR_KEYS, LOCATION_LABEL, POSTED_LABEL, ROLE_LABEL, SENIORITY_LABEL, SIZE_BAND_LABEL, WORK_MODE_LABEL,
-  DAY_URL_DEFAULTS, dayCanClear, type DayKey, type DayUrlValues, type PostedPreset,
+  DAY_URL_DEFAULTS, dayCanClear, daySource, type DayKey, type DayUrlValues, type PostedPreset,
 } from '../../lib/jobScraperFilters';
+import type { SourceCounts } from '../../api/endpoints';
 import { FilterField } from '../filters/FilterBar';
 import SearchFilter from '../filters/SearchFilter';
 import Select from '../Select';
@@ -13,7 +14,8 @@ const POSTED_OPTIONS = options(POSTED_LABEL) as { value: PostedPreset; label: st
 export const DUP_OPTIONS = [{ value: 'hide', label: 'Hide' }, { value: 'show', label: 'Show' }, { value: 'only', label: 'Only' }];
 const split = (v: string) => (v ? v.split(',') : []);
 /** Behind "More". */
-const MORE_KEYS: DayKey[] = ['seniority', 'site', 'dup', 'clearance', 'citizens', 'nonswe'];
+const MORE_KEYS: DayKey[] = ['seniority', 'dup', 'clearance', 'citizens', 'nonswe'];
+const SOURCE_LABEL: Record<string, string> = { '': 'All sources', scraped: 'Scraped', manual: 'Manual sheet' };
 const BUTTON = 'btn-outline !rounded-lg !py-2 !text-[13px] !font-medium inline-flex items-center gap-1';
 export const LINK = 'text-[13px] font-medium text-sky-700 hover:underline dark:text-sky-400';
 export const ROW = 'flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800';
@@ -80,17 +82,26 @@ export function NonSweToggle({ values, patch }: { values: { role: string; nonswe
 
 /**
  * The Jobs day review's filter row. Values are the raw URL strings; `patch` writes them back (and resets the page).
- * Search, then Role / Location / Work mode / Posted / Size dropdown buttons showing their values, a "More" dropdown
- * (seniority, site, duplicates, the checkboxes), "Clear all" when any is on, then `trailing`.
+ * Search, Show, Source (all / scraped / manual sheet / one scraped site, with the day's `sources` counts), then
+ * Role / Location / Work mode / Posted / Size dropdown buttons showing their values, a "More" dropdown
+ * (seniority, duplicates, the checkboxes), "Clear all" when any is on, then `trailing`.
  */
-export default function DayFilters({ values, patch, sites, leading, trailing, show }: {
-  values: DayUrlValues; patch: (p: Partial<DayUrlValues>) => void; sites: string[]; leading?: ReactNode; trailing?: ReactNode;
+export default function DayFilters({ values, patch, sources, leading, trailing, show }: {
+  values: DayUrlValues; patch: (p: Partial<DayUrlValues>) => void; sources?: SourceCounts; leading?: ReactNode; trailing?: ReactNode;
   /** The single-select "Show" dropdown (review status) after search. Not a filter for "Clear all". */
   show?: { value: string; options: { value: string; label: string; count: number }[]; onChange: (v: string) => void };
 }) {
   const id = useId();
   const posted = Object.prototype.hasOwnProperty.call(POSTED_LABEL, values.posted) ? (values.posted as PostedPreset) : null;
-  const siteOptions = [{ value: '', label: 'All sites' }, ...(values.site && !sites.includes(values.site) ? [...sites, values.site] : sites).map((s) => ({ value: s, label: s }))];
+  const source = daySource(values);
+  const sites = Object.keys(sources?.sites ?? {});
+  const picked = source.startsWith('site:') ? source.slice(5) : '';
+  const sourceRadio = (value: string, label: string, count?: number) => (
+    <label key={value} className={ROW}>
+      <input type="radio" name={`${id}-source`} value={value} checked={source === value} onChange={() => patch({ source: value, site: '' })} />
+      {label} {count !== undefined && <span className="ml-auto text-muted">{count.toLocaleString('en-US')}</span>}
+    </label>
+  );
   const clear = () => patch(Object.fromEntries(DAY_CLEAR_KEYS.map((k) => [k, undefined])) as Partial<DayUrlValues>);
   const checks = (key: DayKey, labels: Record<string, string>) => <CheckList raw={values[key]} labels={labels} set={(v) => patch({ [key]: v })} />;
   const clearOne = (p: Partial<DayUrlValues>) => <button type="button" className={`${LINK} px-2`} onClick={() => patch(p)}>Clear</button>;
@@ -112,6 +123,16 @@ export default function DayFilters({ values, patch, sites, leading, trailing, sh
           ))}
         </Dropdown>
       )}
+      <Dropdown single label="Source" value={picked || (source ? SOURCE_LABEL[source] : 'All')}>
+        <div className="max-h-80 space-y-1 overflow-y-auto">
+          {sourceRadio('', SOURCE_LABEL[''], sources?.all)}
+          {sourceRadio('scraped', SOURCE_LABEL.scraped, sources?.scraped)}
+          {sourceRadio('manual', SOURCE_LABEL.manual, sources?.manual)}
+          {(sites.length > 0 || picked) && <p className="px-2 pt-1 text-xs font-medium text-muted">Scraped from one site</p>}
+          {sites.map((s) => sourceRadio(`site:${s}`, s, sources?.sites[s]))}
+          {picked && !sites.includes(picked) && sourceRadio(source, picked, sources ? 0 : undefined)}
+        </div>
+      </Dropdown>
       {list('role', 'Role', ROLE_LABEL, 'All SWE')}
       {list('location', 'Location', LOCATION_LABEL)}
       {list('workMode', 'Work mode', WORK_MODE_LABEL)}
@@ -136,9 +157,6 @@ export default function DayFilters({ values, patch, sites, leading, trailing, sh
             <p className="px-2 text-xs font-medium text-muted">Seniority</p>
             {checks('seniority', SENIORITY_LABEL)}
           </div>
-          <FilterField label="Site" htmlFor={`${id}-site`}>
-            <Select id={`${id}-site`} className="w-full text-sm" value={values.site} onChange={(site) => patch({ site })} options={siteOptions} />
-          </FilterField>
           <FilterField label="Duplicates" htmlFor={`${id}-dup`}>
             <Select id={`${id}-dup`} className="w-full text-sm" value={values.dup} onChange={(dup) => patch({ dup })} options={DUP_OPTIONS} />
           </FilterField>

@@ -1,3 +1,4 @@
+import { createElement } from 'react';
 import toast, { type Toast } from 'react-hot-toast';
 import { ApiError } from '../api/client';
 
@@ -24,6 +25,15 @@ export const notify = {
   },
   warn(msg: string) {
     return toast(msg, { duration: 4000, icon: '!', style: baseStyle });
+  },
+  /** A message with one action link (e.g. "Show manual jobs"); the action also dismisses the toast. */
+  action(msg: string, label: string, onAction: () => void) {
+    return toast((t) => createElement('span', { className: 'flex items-center gap-3' },
+      createElement('span', null, msg),
+      createElement('button', {
+        type: 'button', className: 'font-semibold text-sky-700 underline dark:text-sky-400',
+        onClick: () => { toast.dismiss(t.id); onAction(); },
+      }, label)), { duration: 8000, style: baseStyle });
   },
   promise<T>(
     p: Promise<T>,

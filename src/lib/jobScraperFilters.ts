@@ -174,18 +174,28 @@ export const SENIORITY_LABEL = {
 
 /** What Clear puts back on the day review (the tab is not a filter). */
 export const DAY_CLEAR_KEYS: DayKey[] = [
-  'site', 'band', 'role', 'from', 'to', 'dup', 'q', 'closed', 'nonswe', 'posted', 'workMode', 'location', 'seniority', 'clearance', 'citizens',
+  'source', 'site', 'band', 'role', 'from', 'to', 'dup', 'q', 'closed', 'nonswe', 'posted', 'workMode', 'location', 'seniority', 'clearance', 'citizens',
 ];
 export const dayCanClear = (values: DayUrlValues) => DAY_CLEAR_KEYS.some((k) => values[k].trim() !== DAY_URL_DEFAULTS[k]);
+
+/** The day's Source pick: '' | scraped | manual | `site:<name>` (scraped from that site). An old `site=<name>` link reads as
+ * `site:<name>`; anything else is no filter. */
+export function daySource(v: DayUrlValues): string {
+  const s = v.source.trim();
+  if (s === 'scraped' || s === 'manual' || /^site:.+/.test(s)) return s;
+  return !s && v.site.trim() ? `site:${v.site.trim()}` : '';
+}
 
 /** URL values -> `GET /job-scraper/days/{day}/jobs` params. All strings: the backend rejects JSON booleans in review filters. */
 export function dayJobsParams(v: DayUrlValues): Record<string, string> {
   const f = parseJobScraperValues(v);
   const posted = pickOne(v.posted, Object.keys(POSTED_LABEL) as PostedPreset[], '' as PostedPreset);
   const custom = posted === 'custom';
-  // exported / source / run have no control on the day review: never send them.
-  const base = jobScraperListParams({ ...f, from: custom ? f.from : '', to: custom ? f.to : '', exported: '', source: '', run: '' });
+  // exported / run have no control on the day review: never sent. Site is part of `source` (daySource).
+  const base = jobScraperListParams({ ...f, from: custom ? f.from : '', to: custom ? f.to : '', exported: '', source: '', run: '', site: '' });
   const p: Record<string, string> = Object.fromEntries(Object.entries(base).map(([k, x]) => [k, String(x)]));
+  const source = daySource(v);
+  if (source) p.source = source;
   if (v.review !== 'all') p.review = pickOne(v.review, ['new', 'approved', 'skipped'] as const, 'new');
   if (posted) p.posted = posted;
   const lists: [string, string[]][] = [

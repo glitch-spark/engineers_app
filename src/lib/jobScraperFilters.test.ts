@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PAGE_SIZE } from '../components/Pagination';
 import {
+  DAY_URL_DEFAULTS,
   JOB_SCRAPER_URL_DEFAULTS,
+  dayCanClear,
+  dayJobsParams,
+  daySource,
   teamDay,
   jobScraperExportBody,
   jobScraperListParams,
@@ -74,5 +78,32 @@ describe('teamDay', () => {
     // 2026-12-06 21:59 and 22:00 in Chicago (UTC-6)
     expect(teamDay('America/Chicago', new Date('2026-12-07T03:59:00Z'))).toBe('2026-12-06');
     expect(teamDay('America/Chicago', new Date('2026-12-07T04:00:00Z'))).toBe('2026-12-07');
+  });
+});
+
+describe('day Source filter', () => {
+  const d = (o: Partial<typeof DAY_URL_DEFAULTS> = {}) => ({ ...DAY_URL_DEFAULTS, ...o });
+  it('source is "" | scraped | manual | site:<name>; junk is no filter', () => {
+    expect(daySource(d())).toBe('');
+    expect(daySource(d({ source: 'manual' }))).toBe('manual');
+    expect(daySource(d({ source: 'scraped' }))).toBe('scraped');
+    expect(daySource(d({ source: 'site:builtin' }))).toBe('site:builtin');
+    expect(daySource(d({ source: 'site:' }))).toBe('');
+    expect(daySource(d({ source: 'bogus' }))).toBe('');
+  });
+  it('old site=<name> links read as site:<name>; a source pick wins', () => {
+    expect(daySource(d({ site: 'dice' }))).toBe('site:dice');
+    expect(daySource(d({ site: 'dice', source: 'manual' }))).toBe('manual');
+  });
+  it('the day list sends source, never site', () => {
+    expect(dayJobsParams(d({ site: 'dice' }))).toMatchObject({ source: 'site:dice' });
+    expect('site' in dayJobsParams(d({ site: 'dice' }))).toBe(false);
+    expect(dayJobsParams(d({ source: 'manual' })).source).toBe('manual');
+    expect('source' in dayJobsParams(d())).toBe(false);
+  });
+  it('Clear all counts the source', () => {
+    expect(dayCanClear(d({ source: 'manual' }))).toBe(true);
+    expect(dayCanClear(d({ site: 'dice' }))).toBe(true);
+    expect(dayCanClear(d())).toBe(false);
   });
 });

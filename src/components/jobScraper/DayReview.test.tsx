@@ -36,6 +36,7 @@ const PAGE = {
     job('j3', 'Cyber Systems Engineer', { facts: CLEARANCE }),
   ],
   pagination: { page: 1, limit: 25, total: 3, totalPages: 1, hasNext: false, hasPrev: false },
+  sourceCounts: { all: 412, scraped: 398, manual: 14, sites: { builtin: 121, jobright: 88 } },
 };
 const GROUP_JOB = job('g1', 'Acme Group Role', { company: 'Acme' });
 const detail = (id: string) => ({ ...[...PAGE.jobs, GROUP_JOB].find((j) => j.id === id), day: '2026-12-02', description: 'About the role', edits: {}, suspectCompany: false, site: 'himalayas', sameCompanyToday: 1 });
@@ -260,11 +261,11 @@ describe('DayReview filters', () => {
     await waitFor(() => expect(lastParams().workMode).toBe('remote'));
   });
 
-  it('More holds Seniority, Site, Duplicates and the three checkboxes', async () => {
+  it('More holds Seniority, Duplicates and the three checkboxes (Site moved to Source)', async () => {
     renderAt();
     await screen.findByRole('button', { name: 'Senior Backend Engineer' });
     const g = menu('More');
-    expect(within(g).getByLabelText('Site')).toBeTruthy();
+    expect(within(g).queryByLabelText('Site')).toBeNull();
     expect(within(g).getByLabelText('Duplicates')).toBeTruthy();
     expect(within(g).getByRole('checkbox', { name: 'Hide US-citizens-only' })).toBeTruthy();
     expect(within(g).getByRole('checkbox', { name: 'Show Not SWE' })).toBeTruthy();
@@ -273,6 +274,42 @@ describe('DayReview filters', () => {
     fireEvent.click(within(g).getByRole('checkbox', { name: 'Hide clearance required' }));
     await waitFor(() => expect(lastParams().hideClearance).toBe('false'));
     expect(screen.getByRole('button', { name: 'More (2 on)' })).toBeTruthy();
+  });
+
+  it('Source sits after Show: radios with the day\'s counts, then one per scraped site', async () => {
+    renderAt();
+    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    const buttons = screen.getAllByRole('button').map((b) => b.textContent);
+    expect(buttons.findIndex((t) => t?.startsWith('Source:'))).toBe(buttons.findIndex((t) => t?.startsWith('Show:')) + 1);
+    const g = menu('Source: All');
+    expect(within(g).getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual(
+      ['All sources 412', 'Scraped 398', 'Manual sheet 14', 'builtin 121', 'jobright 88']);
+    expect(within(g).getByText('Scraped from one site')).toBeTruthy();
+    fireEvent.click(within(g).getByRole('radio', { name: 'Manual sheet 14' }));
+    await waitFor(() => expect(lastParams().source).toBe('manual'));
+    expect(screen.getByRole('button', { name: 'Source: Manual sheet' })).toBeTruthy();
+    fireEvent.click(within(menu('Source: Manual sheet')).getByRole('radio', { name: 'builtin 121' }));
+    await waitFor(() => expect(lastParams().source).toBe('site:builtin'));
+    expect(screen.getByRole('button', { name: 'Source: builtin' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    await waitFor(() => expect(lastParams().source).toBeUndefined());
+  });
+
+  it('an old ?site= link shows as that site under Source', async () => {
+    renderAt('/jobs/days/2026-12-02?site=dice');
+    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    expect(lastParams().source).toBe('site:dice');
+    expect(lastParams().site).toBeUndefined();
+    expect(within(menu('Source: dice')).getByRole('radio', { name: 'dice 0' })).toHaveProperty('checked', true);
+  });
+
+  it('a manual job shows a muted Manual tag next to its title; scraped ones none', async () => {
+    api.listDayJobs.mockImplementation(async (_d: string, p: Record<string, string>) => (
+      { ...PAGE, jobs: p.companyKey ? [GROUP_JOB] : [job('m1', 'Manual Role', { manual: true }), job('s1', 'Scraped Role')] }));
+    renderAt();
+    await screen.findByRole('button', { name: 'Manual Role' });
+    expect(within(row('Manual Role')).getByText('Manual')).toBeTruthy();
+    expect(within(row('Scraped Role')).queryByText('Manual')).toBeNull();
   });
 
   it('Clear all shows only when a filter is on and resets every filter', async () => {

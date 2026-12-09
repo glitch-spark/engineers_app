@@ -1,5 +1,5 @@
 import { useCallback, useId, useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Plus } from 'lucide-react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import useSWR, { useSWRConfig } from 'swr';
 import {
@@ -14,6 +14,7 @@ import { Dropdown, ROW } from '../components/jobScraper/DayFilters';
 import ScraperControls from '../components/jobScraper/ScraperControls';
 import { useDiscardGuard } from '../components/jobScraper/useDiscardGuard';
 import ImportSheetDialog from '../components/jobs/ImportSheetDialog';
+import ManualImportDialog from '../components/jobs/ManualImportDialog';
 import SettingsBar from '../components/jobs/SettingsBar';
 import SettingsDrawer from '../components/jobs/SettingsDrawer';
 import StepTable from '../components/jobs/StepTable';
@@ -47,6 +48,7 @@ export default function Jobs() {
   const { mutate } = useSWRConfig();
   const [scraper, setScraper] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [addingManual, setAddingManual] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [profile, setProfile] = useState('');
@@ -121,7 +123,26 @@ export default function Jobs() {
       <h1 className="page-title truncate">{scopeDay}</h1>
     </>
   );
-  const dayActions = <ActionMenu label="Day actions" className={SKIP_SM} items={[{ label: 'Import jobs from sheet…', onSelect: () => setImporting(true) }]} />;
+  // One labelled button at the row's end (its menu opens under it, never over the sidebar).
+  const addJobs = <ActionMenu label="Add jobs" className={`${SKIP_SM} inline-flex items-center gap-1 !font-medium`} items={[
+    { label: 'From team manual sheet', hint: 'New rows, approved for the whole team', onSelect: () => setAddingManual(true) },
+    { label: 'From another sheet…', hint: 'Only into your own list', onSelect: () => setImporting(true) },
+  ]}><Plus size={14} aria-hidden />Add jobs<ChevronDown size={14} aria-hidden /></ActionMenu>;
+  // After "Add from manual sheet": the day's list, its Source counts and info, then the approved jobs' sync.
+  const manualAdded = (day: string) => {
+    void mutate((k) => Array.isArray(k) && String(k[0]).startsWith('job-scraper-day') && k[1] === day);
+    void mutate('job-scraper-days');
+    void approved();
+  };
+  const showManual = (day: string) => discard.guard(() => setParams((p) => {
+    const next = new URLSearchParams(p);
+    for (const k of ['site', 'page']) next.delete(k);
+    next.set('step', 'review');
+    next.set('day', day);
+    next.set('source', 'manual');
+    next.set('review', 'all'); // the added jobs are approved: To review would not list them
+    return next;
+  }));
   const profileName = (a: string) => String(accounts?.accounts.find((x) => x._id === a)?.name ?? a);
   // Steps 2-5 filter: Profile (the day is the page scope). It asks first when the panel has unsaved work.
   const filters = (
@@ -143,6 +164,8 @@ export default function Jobs() {
         <button type="button" className="btn btn-outline" onClick={() => setScraper(true)}>Scraper ⚙</button>
       </>} />
       <SidePanel open={scraper} wide title="Scraper" onClose={() => setScraper(false)}>{scraper && <ScraperControls sites={[]} />}</SidePanel>
+      {addingManual && reviewDay && <ManualImportDialog day={reviewDay} onClose={() => setAddingManual(false)} onAdded={() => manualAdded(reviewDay)}
+        onShowManual={() => showManual(reviewDay)} onOpenScraper={() => setScraper(true)} />}
       {importing && reviewDay && <ImportSheetDialog day={reviewDay} onClose={() => setImporting(false)} onImported={() => void approved()} />}
       {syncError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't bring in newly approved jobs: {messageOf(syncError, 'unknown error')}</p>}
       {!listMode && !onTable && profile && <p className="text-[13px] text-muted">Step counts: all profiles</p>}
@@ -151,8 +174,8 @@ export default function Jobs() {
       <StepTabs value={step} counts={counts} onChange={goStep}>
         {step === 'review' ? (
           reviewDay ? (
-            <DayReview day={reviewDay} discard={discard} leading={dayActions} onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)}
-              actions={<ActionMenu label="More actions" className={SKIP_SM} items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} />} />
+            <DayReview day={reviewDay} discard={discard} onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)}
+              actions={<>{addJobs}<ActionMenu label="More actions" className={SKIP_SM} items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} /></>} />
           ) : <LoadingSpinner className="p-6" text="Loading..." />
         ) : (
           <div className="space-y-4">

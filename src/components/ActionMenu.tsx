@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreHorizontal } from 'lucide-react';
 
-export type ActionItem = { label: string; onSelect: () => void; danger?: boolean };
+/** `hint`: a muted second line under the label (the item's name stays the label). */
+export type ActionItem = { label: string; onSelect: () => void; danger?: boolean; hint?: string };
 
 const ITEM_PX = 34;
+const HINT_PX = 18;
 const GAP = 4;
 
 /**
@@ -19,11 +21,12 @@ export default function ActionMenu({
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const id = useId();
 
   const place = () => {
     const r = triggerRef.current?.getBoundingClientRect();
     if (!r) return;
-    const height = items.length * ITEM_PX + 8;
+    const height = items.reduce((h, i) => h + ITEM_PX + (i.hint ? HINT_PX : 0), 8);
     const below = window.innerHeight - r.bottom;
     const top = below >= height + GAP ? r.bottom + GAP : Math.max(GAP, r.top - height - GAP);
     setPos({ top, right: Math.max(GAP, window.innerWidth - r.right) });
@@ -98,15 +101,18 @@ export default function ActionMenu({
           style={{ position: 'fixed', top: pos.top, right: pos.right }}
           className="z-[70] min-w-[11rem] rounded-xl border border-zinc-200 bg-white py-1 text-sm shadow-strong dark:border-zinc-700 dark:bg-zinc-900"
         >
-          {items.map((item) => (
+          {items.map((item, i) => (
             <button
               key={item.label}
               type="button"
               role="menuitem"
+              aria-label={item.hint ? item.label : undefined}
+              aria-describedby={item.hint ? `${id}-hint-${i}` : undefined}
               className={`block w-full px-3 py-1.5 text-left hover:bg-zinc-100 focus:bg-zinc-100 focus:outline-none dark:hover:bg-zinc-800 dark:focus:bg-zinc-800 ${item.danger ? 'text-red-700 dark:text-red-400' : ''}`}
               onClick={() => { setOpen(false); item.onSelect(); }}
             >
               {item.label}
+              {item.hint && <span id={`${id}-hint-${i}`} className="block text-xs text-muted">{item.hint}</span>}
             </button>
           ))}
         </div>,

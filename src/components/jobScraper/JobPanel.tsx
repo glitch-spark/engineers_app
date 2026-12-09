@@ -8,7 +8,7 @@ import { notify } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
 import ConfirmDialog from '../ConfirmDialog';
 import LoadingSpinner from '../LoadingSpinner';
-import CompanyLine from '../jobs/CompanyLine';
+import CompanyLine, { ManualTag } from '../jobs/CompanyLine';
 import { DECIDED, jobFit, jobWarning, postedAge } from './reviewFacts';
 
 type Field = api.JobEditField;
@@ -239,7 +239,7 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
       {loading}
       <div className="space-y-1">
         <div className="flex items-start justify-between gap-2">
-          <h2 className="text-lg font-bold leading-snug text-strong">{job.title || '(no title)'}</h2>
+          <h2 className="text-lg font-bold leading-snug text-strong">{job.title || '(no title)'}{job.manual && <ManualTag />}</h2>
           <button type="button" className="btn-icon" onClick={() => guard(onClose)} aria-label="Close panel">✕</button>
         </div>
         <div className="text-body"><CompanyLine company={job.company} location={job.location} employerHidden={job.employerHidden} /></div>
