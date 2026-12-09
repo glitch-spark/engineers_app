@@ -3,7 +3,8 @@ import { useAuth } from '../../auth/useAuth';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import { useUrlFilters } from '../../lib/useUrlFilters';
-import { DAY_URL_DEFAULTS, dayJobsParams, dayReviewFilters, teamDay } from '../../lib/jobScraperFilters';
+import { DAY_CLEAR_KEYS, DAY_URL_DEFAULTS, dayJobsParams, dayReviewFilters, teamDay, type DayKey } from '../../lib/jobScraperFilters';
+import { useRememberedFilters } from '../../lib/useRememberedFilters';
 import { notify } from '../../lib/notify';
 import Pagination from '../Pagination';
 import CompanyGroups from './CompanyGroups';
@@ -20,6 +21,9 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const DONE_LABEL: Record<api.ReviewStatus, string> = { new: 'back to review', approved: 'approved', skipped: 'skipped' };
 
 /** One person reviews the day's new jobs for the team: filters, one Job · Fit · Posted · Decision table, bulk approve/skip, job panel, export. */
+/** To review's filters a person keeps between visits (Show and Group by company too; not the page). */
+const REMEMBERED: readonly DayKey[] = [...DAY_CLEAR_KEYS, 'review', 'group'];
+
 export default function DayReview({ day, onApproved, exporting = false, onExportClose, actions, leading, discard }: {
   day: string;
   /** The page's unsaved-edits guard (it renders the dialog and guards its own tabs too). */
@@ -55,7 +59,10 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   if (sel.key !== dataKey) setSel({ key: dataKey, ids: new Set() });
   const selected = sel.key === dataKey ? sel.ids : new Set<string>();
   const [busy, setBusy] = useState(false);
-  const isAdmin = useAuth().user?.role === 'admin';
+  const me = useAuth().user;
+  const isAdmin = me?.role === 'admin';
+  // The person's last filters come back after a reload, another tab or day, or the sidebar (per browser and person).
+  useRememberedFilters(`jobs-review-filters:${me?.id ?? ''}`, REMEMBERED, values, DAY_URL_DEFAULTS, rawPatch);
   const { data: settings, mutate: refreshSettings } = useSWR('job-scraper-settings', api.getScraperSettings);
   const dayScope = useMemo(() => ({ day, filters: dayReviewFilters(baseParams) }), [day, baseParams]);
   const [confirmAll, setConfirmAll] = useState<api.ReviewStatus | null>(null);
