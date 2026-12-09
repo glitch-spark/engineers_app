@@ -66,7 +66,7 @@ export default function ImportSheetDialog({ day, onClose, onImported }: { day: s
       if ('file' in source) form.append('file', source.file);
       else form.append('sheetUrl', source.sheetUrl);
       const res = await importJobSheet(day, form);
-      notify.success(`Imported ${res.added} · skipped ${res.skipped}`);
+      notify.success(`Added ${res.added} to To review · skipped ${res.skipped}`);
       onImported();
       onClose();
     } catch (e) {
@@ -106,11 +106,11 @@ export default function ImportSheetDialog({ day, onClose, onImported }: { day: s
           <ul className="text-sm" aria-label="Preview">
             <li>{preview.total} new</li>
             <li>{duplicates} repeated in the sheet</li>
-            <li className="text-xs text-muted">Links already in this day are skipped on import</li>
+            <li className="text-xs text-muted">Links already on To review are skipped on import</li>
           </ul>
         )}
         {error && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>}
-        <p className="text-xs text-muted">Only you see imported jobs</p>
+        <p className="text-xs text-muted">Jobs go to To review for the team; they reach To tailor once approved</p>
         <div className="flex items-center justify-end gap-3">
           {reason && <span className="text-xs text-muted">{reason}</span>}
           <button type="button" className="btn btn-primary" disabled={!!reason} onClick={() => void doImport()}>Import {preview?.total ?? 0} jobs</button>

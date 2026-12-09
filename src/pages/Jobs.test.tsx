@@ -158,7 +158,7 @@ describe('Jobs pipeline', () => {
     expect(items.map((i) => i.getAttribute('aria-label'))).toEqual(['From team manual sheet', 'From another sheet…']);
     const hint = (i: HTMLElement) => document.getElementById(i.getAttribute('aria-describedby') ?? '')?.textContent;
     expect(hint(items[0])).toBe("New rows, approved for the whole team");
-    expect(hint(items[1])).toBe('Only into your own list');
+    expect(hint(items[1])).toBe('New rows on To review, to approve');
   });
 
   it('From team manual sheet adds into the viewed day, syncs, and "Show manual jobs" sets Source', async () => {
