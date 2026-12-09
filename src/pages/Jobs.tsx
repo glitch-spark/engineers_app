@@ -126,7 +126,7 @@ export default function Jobs() {
   // One labelled button at the row's end (its menu opens under it, never over the sidebar).
   const addJobs = <ActionMenu label="Add jobs" className={`${SKIP_SM} inline-flex items-center gap-1 !font-medium`} items={[
     { label: 'From team manual sheet', hint: 'New rows, approved for the whole team', onSelect: () => setAddingManual(true) },
-    { label: 'From another sheet…', hint: 'Only into your own list', onSelect: () => setImporting(true) },
+    { label: 'From another sheet…', hint: 'New rows on To review, to approve', onSelect: () => setImporting(true) },
   ]}><Plus size={14} aria-hidden />Add jobs<ChevronDown size={14} aria-hidden /></ActionMenu>;
   // After "Add from manual sheet": the day's list, its Source counts and info, then the approved jobs' sync.
   const manualAdded = (day: string) => {
@@ -166,7 +166,7 @@ export default function Jobs() {
       <SidePanel open={scraper} wide title="Scraper" onClose={() => setScraper(false)}>{scraper && <ScraperControls sites={[]} />}</SidePanel>
       {addingManual && reviewDay && <ManualImportDialog day={reviewDay} onClose={() => setAddingManual(false)} onAdded={() => manualAdded(reviewDay)}
         onShowManual={() => showManual(reviewDay)} onOpenScraper={() => setScraper(true)} />}
-      {importing && reviewDay && <ImportSheetDialog day={reviewDay} onClose={() => setImporting(false)} onImported={() => void approved()} />}
+      {importing && reviewDay && <ImportSheetDialog day={reviewDay} onClose={() => setImporting(false)} onImported={() => manualAdded(reviewDay)} />}
       {syncError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't bring in newly approved jobs: {messageOf(syncError, 'unknown error')}</p>}
       {!listMode && !onTable && profile && <p className="text-[13px] text-muted">Step counts: all profiles</p>}
       {listMode ? <DaysOverview onOpen={(day) => setParams({ day })} /> : pending ? <LoadingSpinner className="p-6" text="Loading..." /> : (
