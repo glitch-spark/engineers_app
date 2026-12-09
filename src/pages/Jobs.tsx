@@ -62,7 +62,7 @@ export default function Jobs() {
 
   const { data: days, error: daysError } = useSWR(['jobs-days'], () => listJobDays(30), NO_REVALIDATE);
   const { error: syncError } = useSWR(['jobs-sync-all'], syncJobs, {
-    ...NO_REVALIDATE, shouldRetryOnError: false, onSuccess: (r) => { if (r.added) void mutate(MOVED); },
+    ...NO_REVALIDATE, shouldRetryOnError: false, onSuccess: (r) => { if (r.added || r.changed) void mutate(MOVED); },
   });
   // `?day=` alone opens the first step with work: To review, else the first of To tailor / To prepare / To apply / Applied.
   const dayRow = days?.find((d) => d.day === dayParam);
@@ -71,6 +71,12 @@ export default function Jobs() {
   const pending = !rawStep && !!dayParam && !days && !daysError;
   const reviewDay = (step === 'review' && dayParam) || defaultReviewDay(days, !!daysError);
   const filterDay = step === 'review' ? '' : dayParam;
+  // Several people review at once: while a day's To tailor (or a later step) is open, bring in what others approved
+  // and edited on To review every 30 s and on focus (no AI; the server answers fast), and refresh when anything moved.
+  useSWR(filterDay ? ['jobs-sync-day', filterDay] : null, () => syncJobDay(filterDay), {
+    refreshInterval: 30_000, revalidateOnFocus: true, shouldRetryOnError: false,
+    onSuccess: (r) => { if (r.added || r.changed) void mutate(MOVED); },
+  });
   const scopeDay = dayParam || (step === 'review' && reviewDay) || ''; // a table step always has `?day=` (see the redirect below)
   const { data: info } = useSWR(reviewDay && !listMode ? ['job-scraper-day', reviewDay] as const : null, () => getScrapeDay(reviewDay!));
   const { data: settings } = useSWR(['jobs-settings'], getJobsSettings);

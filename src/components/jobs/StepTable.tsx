@@ -92,7 +92,8 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const { data, error, mutate } = useSWR<JobRowsResult>(['jobs-table', day, view, runId, profile],
     () => listJobRows(day, view, runId, { profile }), {
     revalidateOnFocus: false,
-    refreshInterval: (d) => (d?.items.some(isTailoring) ? 5000 : scoringPoll(d?.runStatus)),
+    // others' To review edits land on these rows directly: a slow poll shows them without a reload
+    refreshInterval: (d) => (d?.items.some(isTailoring) ? 5000 : scoringPoll(d?.runStatus) || 30_000),
   });
   useEffect(() => { if (data) onCounts?.(data.counts); }, [data, onCounts]);
   const items = data?.items ?? [];
