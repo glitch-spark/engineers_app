@@ -4362,11 +4362,12 @@ export const putJobsSettings = (s: JobsSettings) => putJSON<JobsSettingsOut>('/j
 export const listJobDays = (limit = 30) => apiFetch<JobDay[]>(`/jobs/days?limit=${limit}`);
 
 /** The Jobs page opens: every retained day with approved jobs synced into the caller's runs (no AI). */
-export const syncJobs = () => postJSON<{ added: number }>('/jobs/sync', {});
+/** `changed`: existing rows brought up to date with To review edits. */
+export const syncJobs = () => postJSON<{ added: number; changed?: number }>('/jobs/sync', {});
 
 /** Opens the day: the caller's run with every approved job so far (`runId` null past retention). */
 export const syncJobDay = (day: string) =>
-  postJSON<{ runId: string | null; added: number; status: string | null }>(`/jobs/days/${day}/sync`, {});
+  postJSON<{ runId: string | null; added: number; changed?: number; status: string | null }>(`/jobs/days/${day}/sync`, {});
 
 /** Search (job title or company) and profile filters of a step's list; they narrow the counts too. */
 export interface JobRowsFilter {
