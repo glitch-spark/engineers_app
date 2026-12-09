@@ -4103,7 +4103,7 @@ export type ManualImportResult = { imported: number; duplicate: number; skipped:
 /** Import the manual sheet's new rows (Status empty) into `day` (omitted: today), approved. */
 export const importManualJobs = (day?: string) => postJSON<ManualImportResult>('/job-scraper/manual-import', day ? { day } : {});
 /** Read-only: the tabs an import would read and how many rows are new. `configured` false: no manual sheet set. */
-export type ManualImportPreview = { configured: boolean; sheetUrl: string; tabs: string[]; openRows: number };
+export type ManualImportPreview = { configured: boolean; sheetUrl: string; tabs: string[]; openRows: number; /** One import takes at most this many. */ maxRows?: number };
 export const previewManualImport = (day: string) => apiFetch<ManualImportPreview>(`/job-scraper/manual-import/preview${qs({ day })}`);
 /** `null` or an empty list runs every site. */
 export const startScrapeRun = (sites: string[] | null) => postJSON<ScrapeRun>('/job-scraper/runs', { sites: sites ?? [] });

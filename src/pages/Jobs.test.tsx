@@ -156,8 +156,9 @@ describe('Jobs pipeline', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Day actions' }));
     const items = screen.getAllByRole('menuitem');
     expect(items.map((i) => i.getAttribute('aria-label'))).toEqual(['Add from manual sheet', 'Import jobs from sheet…']);
-    expect(items[0].textContent).toContain("New rows from the team's manual sheet");
-    expect(items[1].textContent).toContain('Any sheet, into your own list only');
+    const hint = (i: HTMLElement) => document.getElementById(i.getAttribute('aria-describedby') ?? '')?.textContent;
+    expect(hint(items[0])).toBe("New rows from the team's manual sheet");
+    expect(hint(items[1])).toBe('Any sheet, into your own list only');
   });
 
   it('Add from manual sheet adds into the viewed day, syncs, and "Show manual jobs" sets Source', async () => {
@@ -172,7 +173,8 @@ describe('Jobs pipeline', () => {
     await waitFor(() => expect(api.importManualJobs).toHaveBeenCalledWith('2026-12-06'));
     await waitFor(() => expect(api.syncJobDay).toHaveBeenCalledWith('2026-12-06'));
     act(() => action.mock.calls[0][2]());
-    await waitFor(() => expect(params()).toMatchObject({ step: 'review', day: '2026-12-06', source: 'manual' }));
+    // the added jobs are approved: the Show pick must include them
+    await waitFor(() => expect(params()).toMatchObject({ step: 'review', day: '2026-12-06', source: 'manual', review: 'all' }));
     expect(params().site).toBeUndefined();
   });
 

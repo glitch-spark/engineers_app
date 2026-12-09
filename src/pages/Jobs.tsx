@@ -139,6 +139,7 @@ export default function Jobs() {
     next.set('step', 'review');
     next.set('day', day);
     next.set('source', 'manual');
+    next.set('review', 'all'); // the added jobs are approved: To review would not list them
     return next;
   }));
   const profileName = (a: string) => String(accounts?.accounts.find((x) => x._id === a)?.name ?? a);

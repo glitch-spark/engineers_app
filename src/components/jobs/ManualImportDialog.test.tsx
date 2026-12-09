@@ -71,6 +71,25 @@ describe('ManualImportDialog', () => {
     expect(p.onShowManual).toHaveBeenCalled();
   });
 
+  it('more open rows than one import takes: says how many now, and to run again for the rest', async () => {
+    api.previewManualImport.mockResolvedValue({ configured: true, sheetUrl: SHEET, tabs: ['Jobs'], openRows: 620, maxRows: 500 });
+    render(<ManualImportDialog {...props()} />);
+    expect(await screen.findByRole('button', { name: 'Add 500 jobs' })).toBeTruthy();
+    expect(screen.getByText(/500 of 620 now; run again for the rest/)).toBeTruthy();
+  });
+
+  it('closed mid-import: a failure still shows, as an error toast', async () => {
+    api.previewManualImport.mockResolvedValue({ configured: true, sheetUrl: SHEET, tabs: ['Jobs'], openRows: 1, maxRows: 500 });
+    let fail!: (e: Error) => void;
+    api.importManualJobs.mockReturnValue(new Promise((_, rej) => { fail = rej; }));
+    const { unmount } = render(<ManualImportDialog {...props()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add 1 job' }));
+    unmount();
+    fail(new Error('A manual import is already running.'));
+    await waitFor(() => expect(notify.error).toHaveBeenCalled());
+    expect(notify.error.mock.calls[0][0]).toBeInstanceOf(Error);
+  });
+
   it('an import error stays in the dialog', async () => {
     api.previewManualImport.mockResolvedValue({ configured: true, sheetUrl: SHEET, tabs: ['Jobs'], openRows: 1 });
     api.importManualJobs.mockRejectedValue(new Error('A manual import is already running.'));

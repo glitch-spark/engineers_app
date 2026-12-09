@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { importManualJobs, previewManualImport, type ManualImportPreview } from '../../api/endpoints';
 import { messageOf, notify } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
@@ -24,6 +24,8 @@ export default function ManualImportDialog({ day, onClose, onAdded, onShowManual
   const [preview, setPreview] = useState<ManualImportPreview | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const mounted = useRef(true); // closed mid-import (X, Esc): a failure goes to a toast instead
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   useEffect(() => {
     let live = true;
@@ -40,12 +42,14 @@ export default function ManualImportDialog({ day, onClose, onAdded, onShowManual
       onAdded();
       onClose();
     } catch (e) {
+      if (!mounted.current) return void notify.error(e, 'Could not add the jobs');
       setError(messageOf(e, 'Could not add the jobs'));
       setBusy(false);
     }
   }
 
-  const n = preview?.openRows ?? 0;
+  const rows = preview?.openRows ?? 0;
+  const n = Math.min(rows, preview?.maxRows ?? rows); // one import takes at most maxRows
   const none = preview?.configured && n === 0;
   const errorLine = error && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>;
 
@@ -68,7 +72,7 @@ export default function ManualImportDialog({ day, onClose, onAdded, onShowManual
               {preview.tabs.length > 0 && <> · {preview.tabs.length > 1 ? 'tabs' : 'tab'} {preview.tabs.map((t) => `"${t}"`).join(', ')}</>}
             </dd>
             <dt className="text-muted">New rows</dt>
-            <dd><b>{n}</b> (Status is empty)</dd>
+            <dd><b>{n}</b> (Status is empty){n < rows && <> · {n} of {rows} now; run again for the rest</>}</dd>
             <dt className="text-muted">Adds to</dt>
             <dd>{day} · To tailor (approved)</dd>
           </dl>

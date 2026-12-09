@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreHorizontal } from 'lucide-react';
 
@@ -21,6 +21,7 @@ export default function ActionMenu({
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const id = useId();
 
   const place = () => {
     const r = triggerRef.current?.getBoundingClientRect();
@@ -100,17 +101,18 @@ export default function ActionMenu({
           style={{ position: 'fixed', top: pos.top, right: pos.right }}
           className="z-[70] min-w-[11rem] rounded-xl border border-zinc-200 bg-white py-1 text-sm shadow-strong dark:border-zinc-700 dark:bg-zinc-900"
         >
-          {items.map((item) => (
+          {items.map((item, i) => (
             <button
               key={item.label}
               type="button"
               role="menuitem"
               aria-label={item.hint ? item.label : undefined}
+              aria-describedby={item.hint ? `${id}-hint-${i}` : undefined}
               className={`block w-full px-3 py-1.5 text-left hover:bg-zinc-100 focus:bg-zinc-100 focus:outline-none dark:hover:bg-zinc-800 dark:focus:bg-zinc-800 ${item.danger ? 'text-red-700 dark:text-red-400' : ''}`}
               onClick={() => { setOpen(false); item.onSelect(); }}
             >
               {item.label}
-              {item.hint && <span className="block text-xs text-muted">{item.hint}</span>}
+              {item.hint && <span id={`${id}-hint-${i}`} className="block text-xs text-muted">{item.hint}</span>}
             </button>
           ))}
         </div>,
