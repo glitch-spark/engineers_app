@@ -346,6 +346,9 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
                       ) : live && (
                         <span className="inline-flex gap-1.5">
                           {step === 'tailored' && <a className={SKIP_SM} href={safeHref(r.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>}
+                          {step === 'ready' && !r.profiles.some((x) => x.tailoredJobId) && (
+                            <button type="button" className={SKIP_SM} disabled={busy} aria-label={`Move ${r.title || r.url} to Review`} onClick={() => void moveToReview([r.rowId])}>Move to Review</button>
+                          )}
                           {step === 'ready'
                             ? <button type="button" className={APPROVE_SM} disabled={busy || isTailoring(r)} onClick={() => void tailor([r.rowId])}>{isTailoring(r) ? 'Tailoring…' : 'Tailor'}</button>
                             : <button type="button" className={step === 'tailored' ? SKIP_SM : APPROVE_SM} onClick={() => download([r])}>PDFs ↓</button>}
