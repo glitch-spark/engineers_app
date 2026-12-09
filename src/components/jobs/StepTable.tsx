@@ -11,14 +11,15 @@ import ExportSheetDialog from '../jobApplies/ExportSheetDialog';
 import { saveResumesAcross } from '../jobApplies/download';
 import { formatUsd } from '../../lib/modelCost';
 import { notify, messageOf } from '../../lib/notify';
-import { safeHref } from '../../lib/safeHref';
 import { scoringPoll } from '../../lib/jobsDay';
 import { BulkBar } from '../jobScraper/ReviewTable';
 import { APPROVE_SM, SKIP_SM, checksWarning, postedAge } from '../jobScraper/reviewFacts';
 import ProfileChips from './ProfileChips';
 import CompanyLine, { ManualTag } from './CompanyLine';
+import { JobTitle } from './openPostings';
 import JobSidePanel, { canMark } from './JobSidePanel';
 import type { DiscardGuard } from '../jobScraper/useDiscardGuard';
+import { safeHref } from '../../lib/safeHref';
 
 const EMPTY: Record<JobsStep, string> = {
   ready: 'Nothing to tailor right now.',
@@ -78,6 +79,10 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const [showHidden, setShowHidden] = useState(false);
   const view: JobsStep = showHidden ? 'hidden' : step;
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // The selection belongs to one day + tab + profile (its URLs come from the loaded items): drop it when they change.
+  const viewKey = `${day}|${view}|${runId ?? ''}|${profile}`;
+  const [selFor, setSelFor] = useState(viewKey);
+  if (selFor !== viewKey) { setSelFor(viewKey); setSelected(new Set()); }
   const [confirm, setConfirm] = useState<{ rowIds: string[]; queued: number; cap: number } | null>(null);
   const [exporting, setExporting] = useState<{ scope: JobApplyExportScope; runIds: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -99,6 +104,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const pickedItems = items.filter((r) => selected.has(keyOf(r)));
   const picked = [...new Set(pickedItems.map((r) => r.rowId))];
   const hiddenCount = data?.counts.hidden ?? 0;
+  const urlOf = new Map(items.map((r) => [r.rowId, r.url]));
   const runOf = new Map(items.map((r) => [r.rowId, r.runId ?? runId]));
   if (open && !runOf.has(open.rowId)) runOf.set(open.rowId, open.runId ?? runId); // the panel's job may have left the tab
   /** The rows grouped by their run: [runId, rowIds][]. */
@@ -269,7 +275,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
       </div>
       {perProfile && <p className="text-[13px] text-muted">Applied is recorded automatically by Bid Track.</p>}
       {pickedItems.length > 0 && (
-        <BulkBar count={pickedItems.length} onClear={clear}>
+        <BulkBar count={pickedItems.length} onClear={clear} urls={picked.map((id) => urlOf.get(id))}>
           {!live && <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => void hide(picked, false)}>Unhide {picked.length}</button>}
           {live && step === 'ready' && <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => void tailor(picked)}>Tailor {picked.length}</button>}
           {live && step === 'tailored' && <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => void markReady(picked)}>Mark ready ({picked.length})</button>}
@@ -309,12 +315,12 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
                 const openIt = () => openRow({ rowId: r.rowId, runId: r.runId, accountId: p?.accountId });
                 const isOpen = r.rowId === openId && (!p || open?.accountId === p.accountId);
                 return (
-                  <tr key={keyOf(r)} tabIndex={0} className={`cursor-pointer align-top hover:bg-zinc-50 dark:hover:bg-zinc-800/40 ${isOpen ? 'bg-sky-50 dark:bg-sky-950/40' : ''}`}
+                  <tr key={keyOf(r)} tabIndex={0} className={`group cursor-pointer align-top hover:bg-zinc-50 dark:hover:bg-zinc-800/40 ${isOpen ? 'bg-sky-50 dark:bg-sky-950/40' : ''}`}
                     onClick={(e) => { if (!(e.target as HTMLElement).closest('button, a, input, label, select')) openIt(); }}
                     onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openIt(); }}>
                     <td className="w-8 py-3 pl-4 pr-2"><input type="checkbox" className="mt-0.5 h-4 w-4" aria-label={`Select ${r.company}${p ? ` for ${p.name}` : ''}`} checked={selected.has(keyOf(r))} onChange={() => toggle(keyOf(r))} /></td>
                     <td className="px-2 py-3">
-                      <button type="button" className="text-left font-semibold text-strong hover:underline" aria-label={`${r.title || '(no title)'} at ${r.company}${p ? ` for ${p.name}` : ''}`} onClick={openIt}>{r.title || '(no title)'}</button>{r.manual && <ManualTag />}
+                      <JobTitle url={r.url} label={r.title || '(no title)'} ariaLabel={`${r.title || '(no title)'} at ${r.company}${p ? ` for ${p.name}` : ''}`} />{r.manual && <ManualTag />}
                       <div className="mt-0.5 text-[13px] text-body"><CompanyLine company={r.company} location={r.location} employerHidden={r.employerHidden} /></div>
                       {warning && <div className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">{warning}</div>}
                     </td>
@@ -333,7 +339,6 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
                     <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right">
                       {p ? (
                         <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                          <a className={SKIP_SM} href={safeHref(r.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>
                           <button type="button" className={APPROVE_SM} aria-label={`Download ${p.name} PDF`} onClick={() => savePlan({ [r.rowId]: [p.accountId] })}>PDF ↓</button>
                           {r.coverLetter
                             ? <button type="button" className={SKIP_SM} onClick={() => void copyKit(r, 'letter')}>Copy cover letter</button>

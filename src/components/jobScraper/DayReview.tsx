@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../../auth/useAuth';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
@@ -74,7 +74,13 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   const setOpenId = (id: string | null) => setOpen({ key: dataKey, id });
   const openRow = (id: string) => (id === openId ? undefined : guard(() => setOpenId(id)));
   const [groupIds, setGroupIds] = useState<string[]>([]); // expanded company group, shown above the list
+  const [groupJobs, setGroupJobs] = useState<api.DayJob[]>([]);
   const ids = [...groupIds, ...jobs.map((j) => j.id)];
+  // id → url for every job seen under this day + filters, so a selection survives collapsing its company group.
+  const urls = useRef<{ key: string; map: Map<string, string | null> }>({ key: dataKey, map: new Map() });
+  if (urls.current.key !== dataKey) urls.current = { key: dataKey, map: new Map() };
+  for (const j of [...groupJobs, ...jobs]) urls.current.map.set(j.id, j.url);
+  const urlOf = urls.current.map;
 
   const refreshDay = () => {
     void mutate((k) => Array.isArray(k) && ((String(k[0]).startsWith('job-scraper-day') && k[1] === day) || k[0] === 'job-scraper-job'));
@@ -139,7 +145,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
     <div className="space-y-4">
       <DayFilters key={filtersKey} leading={leading} show={show} trailing={<>{actions}{groupToggle}</>} values={values} patch={patch} sources={data?.sourceCounts} />
       {selected.size > 0 && (
-        <BulkBar count={selected.size} onClear={() => setSel({ key: dataKey, ids: new Set() })}>
+        <BulkBar count={selected.size} onClear={() => setSel({ key: dataKey, ids: new Set() })} urls={[...selected].map((id) => urlOf.get(id))}>
           <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => review('approved', [...selected])}>Approve {selected.size}</button>
           <button type="button" className={SKIP_SM} disabled={busy} onClick={() => review('skipped', [...selected])}>Skip {selected.size}</button>
         </BulkBar>
@@ -147,7 +153,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
         <ReviewTable jobs={jobs} loading={isLoading} error={error ? errText(error) : undefined} selected={selected} onSelect={select} {...rowProps}
           groups={grouped && <CompanyGroups key={dataKey} day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(baseParams)} onChanged={changed}
-            onDecided={mark} onIds={setGroupIds} rows={(groupJobs) => <ReviewRows jobs={groupJobs} {...rowProps} />} />} />
+            onDecided={mark} onIds={setGroupIds} onJobs={setGroupJobs} rows={(gj) => <ReviewRows jobs={gj} {...rowProps} />} />} />
         <div className="lg:sticky lg:top-20">
           {panel || <aside aria-label="Job details" className="panel p-5 text-sm text-body">Click a job to read it here.</aside>}
         </div>

@@ -15,7 +15,7 @@ function Review(props: Omit<Parameters<typeof DayReview>[0], 'discard'>) {
 const api = vi.hoisted(() => ({ getScrapeDay: vi.fn(), listDayJobs: vi.fn(), reviewDayJobs: vi.fn(), getScraperSummary: vi.fn(), getScraperSettings: vi.fn(), getDayGroups: vi.fn(), getScrapedJob: vi.fn() }));
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: 'staff' } }) }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
-const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }));
 vi.mock('../../lib/notify', async (orig) => ({ ...(await orig<object>()), notify }));
 
 const DAY = { day: '2026-12-02', newJobs: 1338, approved: 412, skipped: 866, toReview: 60, scrape: null, applied: { people: 0, jobs: 0 }, ai: { readings: 0, costUsd: 0 } };
@@ -43,14 +43,14 @@ const detail = (id: string) => ({ ...[...PAGE.jobs, GROUP_JOB].find((j) => j.id 
 
 const onApproved = vi.fn();
 const renderAt = (url = '/jobs/days/2026-12-02') => render(
-  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, focusThrottleInterval: 0 }}>
     <MemoryRouter initialEntries={[url]}>
       <Routes><Route path="/jobs/days/:day" element={<Review day="2026-12-02" onApproved={onApproved} />} /></Routes>
     </MemoryRouter>
   </SWRConfig>,
 );
 const lastParams = () => api.listDayJobs.mock.calls.at(-1)![1] as Record<string, string>;
-const row = (title: string) => screen.getByRole('button', { name: title }).closest('tr') as HTMLElement;
+const row = (title: string) => screen.getByRole('link', { name: title }).closest('tr') as HTMLElement;
 
 beforeEach(() => {
   api.getScrapeDay.mockResolvedValue(DAY);
@@ -71,7 +71,7 @@ const menu = (name: string | RegExp) => {
 describe('DayReview table', () => {
   it('has Job / Fit / Posted / Decision columns and none of the old ones', async () => {
     renderAt();
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     const headers = screen.getAllByRole('columnheader').map((h) => h.textContent?.trim()).filter(Boolean);
     expect(headers).toEqual(['Job', 'Fit', 'Posted', 'Decision']);
     const r = row('Senior Backend Engineer');
@@ -80,21 +80,22 @@ describe('DayReview table', () => {
     expect(within(r).getByText('3d')).toBeTruthy();
     expect(r.textContent).not.toContain('himalayas');
     expect(r.textContent).not.toMatch(/\bnew\b/);
-    // the row's one link: Open link, left of Skip
-    expect(within(r).getAllByRole('link').map((a) => a.textContent)).toEqual(['Open link ↗']);
+    // the title links to the posting, and the explicit Open link button (left of Skip): no hover icon
+    expect(within(r).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['https://x/j1', 'https://x/j1']);
+    expect(within(r).getByRole('link', { name: /^Open link/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Open / })).toBeNull();
   });
 
   it('a warning sits under Fit in amber', async () => {
     renderAt();
-    await screen.findByRole('button', { name: 'Cyber Systems Engineer' });
+    await screen.findByRole('link', { name: 'Cyber Systems Engineer' });
     expect(within(row('Cyber Systems Engineer')).getByText('May need a security clearance')).toBeTruthy();
     expect(row('Senior Backend Engineer').textContent).not.toContain('clearance');
   });
 
   it('Approve / Skip review one job; approve tells the page', async () => {
     renderAt();
-    const r = (await screen.findByRole('button', { name: 'Senior Backend Engineer' })).closest('tr') as HTMLElement;
+    const r = (await screen.findByRole('link', { name: 'Senior Backend Engineer' })).closest('tr') as HTMLElement;
     fireEvent.click(within(r).getByRole('button', { name: 'Approve Senior Backend Engineer' }));
     await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalledWith('2026-12-02', { status: 'approved', ids: ['j1'] }));
     await waitFor(() => expect(onApproved).toHaveBeenCalled());
@@ -104,7 +105,7 @@ describe('DayReview table', () => {
 
   it('a decided row shows its status and Undo instead of the buttons', async () => {
     renderAt();
-    await screen.findByRole('button', { name: 'Platform Engineer' });
+    await screen.findByRole('link', { name: 'Platform Engineer' });
     const r = row('Platform Engineer');
     expect(within(r).getByText('Skipped')).toBeTruthy();
     expect(within(r).queryByRole('button', { name: /^Approve/ })).toBeNull();
@@ -114,7 +115,7 @@ describe('DayReview table', () => {
 
   it('selecting rows shows the bulk bar: Approve N, Skip N, Clear', async () => {
     renderAt();
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     expect(screen.queryByText(/selected/)).toBeNull();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Senior Backend Engineer' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Cyber Systems Engineer' }));
@@ -135,9 +136,9 @@ describe('DayReview grouping', () => {
   it('a light header row in the same table with Skip all of the undecided', async () => {
     renderAt();
     const header = await screen.findByRole('button', { name: /Acme · 6 jobs/ });
-    expect(header.closest('table')).toBe((await screen.findByRole('button', { name: 'Senior Backend Engineer' })).closest('table'));
+    expect(header.closest('table')).toBe((await screen.findByRole('link', { name: 'Senior Backend Engineer' })).closest('table'));
     // The first group opens on load.
-    expect(await screen.findByRole('button', { name: 'Acme Group Role' })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'Acme Group Role' })).toBeTruthy();
     expect(header.getAttribute('aria-expanded')).toBe('true');
     expect(row('Acme Group Role').closest('table')).toBe(header.closest('table'));
     const skipAll = screen.getByRole('button', { name: 'Skip all Acme' });
@@ -196,13 +197,13 @@ describe('DayReview decided rows stay in place', () => {
     fireEvent.click(within(menu('Show: To review')).getByRole('radio', { name: /^Approved/ }));
     await waitFor(() => expect(lastParams().review).toBe('approved'));
     fireEvent.click(within(menu('Show: Approved')).getByRole('radio', { name: /^To review/ }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Senior Backend Engineer' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Senior Backend Engineer' })).toBeNull());
   });
 
   it('group Skip all keeps the open group and its rows, skipped', async () => {
     stateful();
     renderAt();
-    await screen.findByRole('button', { name: 'Acme Group Role' });
+    await screen.findByRole('link', { name: 'Acme Group Role' });
     fireEvent.click(screen.getByRole('button', { name: 'Skip all Acme' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Skip 1 jobs' }));
     await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalled());
@@ -216,7 +217,7 @@ describe('DayReview filters', () => {
 
   it('one row: search, then Role / Location / Work mode / Posted / Size / More buttons showing their values', async () => {
     renderAt('/jobs/days/2026-12-02?band=le1k&location=us,worldwide&posted=24h');
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     expect(screen.getByLabelText('Search').closest('div')!.parentElement!.querySelector('label.sr-only')).toBeTruthy();
     expect(screen.getByLabelText('Search').getAttribute('placeholder')).toBe('Title or company…');
     for (const name of ['Show: To review', 'Role: All SWE', 'Location: US +1', 'Work mode: Any', 'Posted: 24 h', 'Size: ≤1k', 'More']) {
@@ -230,7 +231,7 @@ describe('DayReview filters', () => {
 
   it('a checkbox list updates the URL filter; Clear inside empties it; Escape and outside click close', async () => {
     renderAt();
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     let g = menu('Location: Any');
     expect(screen.getByRole('button', { name: 'Location: Any' }).getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(within(g).getByRole('checkbox', { name: 'US' }));
@@ -252,7 +253,7 @@ describe('DayReview filters', () => {
 
   it('Posted is a radio list; Role and Work mode are checkbox lists', async () => {
     renderAt();
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     fireEvent.click(within(menu('Posted: Any')).getByRole('radio', { name: '7 d' }));
     await waitFor(() => expect(lastParams().posted).toBe('7d'));
     expect(screen.getByRole('button', { name: 'Posted: 7 d' })).toBeTruthy();
@@ -264,7 +265,7 @@ describe('DayReview filters', () => {
 
   it('More holds Seniority, Duplicates and the three checkboxes (Site moved to Source)', async () => {
     renderAt();
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     const g = menu('More');
     expect(within(g).queryByLabelText('Site')).toBeNull();
     expect(within(g).getByLabelText('Duplicates')).toBeTruthy();
@@ -279,7 +280,7 @@ describe('DayReview filters', () => {
 
   it('Source sits after Show: radios with the day\'s counts, then one per scraped site', async () => {
     renderAt();
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     const buttons = screen.getAllByRole('button').map((b) => b.textContent);
     expect(buttons.findIndex((t) => t?.startsWith('Source:'))).toBe(buttons.findIndex((t) => t?.startsWith('Show:')) + 1);
     const g = menu('Source: All');
@@ -298,7 +299,7 @@ describe('DayReview filters', () => {
 
   it('an old ?site= link shows as that site under Source', async () => {
     renderAt('/jobs/days/2026-12-02?site=dice');
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     expect(lastParams().source).toBe('site:dice');
     expect(lastParams().site).toBeUndefined();
     expect(within(menu('Source: dice')).getByRole('radio', { name: 'dice 0' })).toHaveProperty('checked', true);
@@ -308,14 +309,14 @@ describe('DayReview filters', () => {
     api.listDayJobs.mockImplementation(async (_d: string, p: Record<string, string>) => (
       { ...PAGE, jobs: p.companyKey ? [GROUP_JOB] : [job('m1', 'Manual Role', { manual: true }), job('s1', 'Scraped Role')] }));
     renderAt();
-    await screen.findByRole('button', { name: 'Manual Role' });
+    await screen.findByRole('link', { name: 'Manual Role' });
     expect(within(row('Manual Role')).getByText('Manual')).toBeTruthy();
     expect(within(row('Scraped Role')).queryByText('Manual')).toBeNull();
   });
 
   it('Clear all shows only when a filter is on and resets every filter', async () => {
     renderAt('/jobs/days/2026-12-02?location=us&band=le1k&seniority=senior');
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
     await waitFor(() => expect(lastParams().location).toBeUndefined());
     expect(lastParams().size).toBeUndefined();
@@ -326,7 +327,7 @@ describe('DayReview filters', () => {
 
   it('has no sub-tab row; Show is the first button after search and lists the counts', async () => {
     renderAt();
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     expect(screen.queryByRole('tablist', { name: 'Review status' })).toBeNull();
     const buttons = screen.getAllByRole('button').map((b) => b.textContent);
     expect(buttons.findIndex((t) => t?.startsWith('Show:'))).toBeLessThan(buttons.findIndex((t) => t?.startsWith('Role:')));
@@ -340,7 +341,7 @@ describe('DayReview filters', () => {
 
   it('honours ?review= in the URL, and Show alone does not make Clear all appear', async () => {
     renderAt('/jobs/days/2026-12-02?review=approved');
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     expect(screen.getByRole('button', { name: 'Show: Approved' })).toBeTruthy();
     expect(lastParams().review).toBe('approved');
     expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
@@ -350,9 +351,9 @@ describe('DayReview filters', () => {
 describe('DayReview panel', () => {
   it('empty state, then the job: description first, Approve / Skip / Next', async () => {
     renderAt();
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     expect(screen.getByText('Click a job to read it here.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Senior Backend Engineer' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Senior Backend Engineer' }).closest('tr')!);
     const panel = await screen.findByRole('complementary', { name: 'Job details' });
     expect(await within(panel).findByRole('heading', { name: 'Senior Backend Engineer', level: 2 })).toBeTruthy();
     expect((within(panel).getByLabelText('Description') as HTMLTextAreaElement).value).toBe('About the role');
@@ -363,18 +364,78 @@ describe('DayReview panel', () => {
   });
 });
 
+describe('DayReview open links', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('the title is a link that does not open the panel; the row (click or Enter) does', async () => {
+    renderAt();
+    const link = await screen.findByRole('link', { name: 'Senior Backend Engineer' });
+    expect(link.getAttribute('href')).toBe('https://x/j1');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(within(link.closest('tr')!).getByRole('link', { name: /^Open link/ }).getAttribute('href')).toBe('https://x/j1');
+    fireEvent.click(link);
+    expect(screen.getByText('Click a job to read it here.')).toBeTruthy();
+    fireEvent.keyDown(link.closest('tr')!, { key: 'Enter' });
+    expect(await screen.findByRole('heading', { name: 'Senior Backend Engineer', level: 2 })).toBeTruthy();
+  });
+
+  it('a job without a url is plain text', async () => {
+    api.listDayJobs.mockResolvedValue({ ...PAGE, jobs: [job('n1', 'No Link Role', { url: '' })] });
+    renderAt();
+    expect(await screen.findByText('No Link Role')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'No Link Role' })).toBeNull();
+  });
+
+  it('Open N postings is first in the bar and opens each selected url, skipping rows without one', async () => {
+    const open = vi.fn(() => ({}));
+    vi.stubGlobal('open', open);
+    api.listDayJobs.mockResolvedValue({ ...PAGE, jobs: [job('j1', 'One'), job('j2', 'Two', { url: '' })] });
+    renderAt();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select One' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Two' }));
+    const btn = screen.getByRole('button', { name: 'Open 1 posting ↗' }); // counts what will open
+    expect(screen.getByText('2 selected').nextElementSibling).toBe(btn);
+    expect(btn.className).toContain('btn-outline');
+    expect(screen.getByRole('button', { name: 'Approve 2' }).className).toContain('btn-success');
+    fireEvent.click(btn);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith('https://x/j1', '_blank');
+    expect(notify.info).toHaveBeenCalledWith('Opened 1. 1 had no link and was skipped.');
+  });
+});
+
+describe('DayReview open links after a refresh', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // Group rows have no checkbox today; the same URL map covers any selected job that leaves the loaded lists.
+  it('a selected job another reviewer just decided (gone from the refreshed list) still opens', async () => {
+    const open = vi.fn(() => ({}));
+    vi.stubGlobal('open', open);
+    renderAt();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Senior Backend Engineer' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Cyber Systems Engineer' }));
+    api.listDayJobs.mockImplementation(async (_d: string, p: Record<string, string>) => (p.companyKey ? { ...PAGE, jobs: [GROUP_JOB] } : { ...PAGE, jobs: [PAGE.jobs[1], PAGE.jobs[2]] }));
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Senior Backend Engineer' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Open 2 postings ↗' }));
+    expect((open.mock.calls as unknown as string[][]).map((c) => c[0]).sort()).toEqual(['https://x/j1', 'https://x/j3']);
+    expect(notify.info).not.toHaveBeenCalled();
+  });
+});
+
 describe('DayReview unsaved edits', () => {
   it('clicking another row asks "Discard changes?" before the panel switches', async () => {
     renderAt();
-    fireEvent.click(await screen.findByRole('button', { name: 'Senior Backend Engineer' }));
+    fireEvent.click((await screen.findByRole('link', { name: 'Senior Backend Engineer' })).closest('tr')!);
     const panel = await screen.findByRole('complementary', { name: 'Job details' });
     fireEvent.change(await within(panel).findByLabelText('Company'), { target: { value: 'Edited Co' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Platform Engineer' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Platform Engineer' }).closest('tr')!);
     expect(screen.getByText('Discard changes?')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Platform Engineer', level: 2 })).toBeNull();
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     expect((within(panel).getByLabelText('Company') as HTMLInputElement).value).toBe('Edited Co');
-    fireEvent.click(screen.getByRole('button', { name: 'Platform Engineer' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Platform Engineer' }).closest('tr')!);
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(await screen.findByRole('heading', { name: 'Platform Engineer', level: 2 })).toBeTruthy();
   });
@@ -385,7 +446,7 @@ describe('DayReview unsaved edits and search', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       renderAt();
-      fireEvent.click(await screen.findByRole('button', { name: 'Senior Backend Engineer' }));
+      fireEvent.click((await screen.findByRole('link', { name: 'Senior Backend Engineer' })).closest('tr')!);
       const panel = await screen.findByRole('complementary', { name: 'Job details' });
       fireEvent.change(await within(panel).findByLabelText('Company'), { target: { value: 'Edited Co' } });
       const unload = new Event('beforeunload', { cancelable: true });
@@ -403,7 +464,7 @@ describe('DayReview unsaved edits and search', () => {
 describe('DayReview filter popovers', () => {
   it('Posted closes on a preset pick but stays open for Custom; buttons say they open a popup', async () => {
     renderAt();
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     expect(screen.getByRole('button', { name: 'Posted: Any' }).getAttribute('aria-haspopup')).toBe('dialog');
     fireEvent.click(within(menu('Posted: Any')).getByRole('radio', { name: '7 d' }));
     await waitFor(() => expect(lastParams().posted).toBe('7d'));
@@ -414,7 +475,7 @@ describe('DayReview filter popovers', () => {
 
   it('a popover closes when focus tabs out of it', async () => {
     renderAt();
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     const g = menu('Location: Any');
     fireEvent.blur(within(g).getByRole('checkbox', { name: 'US' }), { relatedTarget: screen.getByLabelText('Search') });
     expect(screen.queryByRole('dialog', { name: 'Location' })).toBeNull();
@@ -422,7 +483,7 @@ describe('DayReview filter popovers', () => {
 
   it('a popover that would run off the right edge is aligned to its button end', async () => {
     renderAt();
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ right: window.innerWidth + 50 } as DOMRect);
     const g = menu('More');
     rect.mockRestore();
@@ -440,7 +501,7 @@ describe('DayReview filter popovers', () => {
         </MemoryRouter>
       </SWRConfig>,
     );
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     fireEvent.click(within(menu('Location: US')).getByRole('checkbox', { name: 'Worldwide' }));
     await waitFor(() => expect(new URLSearchParams(search).get('location')!.split(',').sort()).toEqual(['mars', 'us', 'worldwide']));
   });
@@ -453,7 +514,7 @@ describe('DayReview filter popovers', () => {
         </MemoryRouter>
       </SWRConfig>,
     );
-    await screen.findByRole('button', { name: 'Senior Backend Engineer' });
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     const rowEl = screen.getByRole('button', { name: 'Posted: Any' }).parentElement!.parentElement!;
     const actions = within(rowEl).getByRole('button', { name: 'More actions' });
     expect(actions.compareDocumentPosition(within(rowEl).getByRole('checkbox', { name: 'Group by company' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
