@@ -10,8 +10,8 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 type Rows = (jobs: api.DayJob[]) => ReactNode;
 
-function GroupJobs({ day, filters, count, onIds, rows }: {
-  day: string; count: number; filters: Record<string, string>; onIds?: (ids: string[]) => void; rows: Rows;
+function GroupJobs({ day, filters, count, onIds, onJobs, rows }: {
+  day: string; count: number; filters: Record<string, string>; onIds?: (ids: string[]) => void; onJobs?: (jobs: api.DayJob[]) => void; rows: Rows;
 }) {
   const { data, error, isLoading } = useSWR(['job-scraper-day-jobs', day, 'group', JSON.stringify(filters)] as const,
     () => api.listDayJobs(day, { ...filters, limit: String(GROUP_LIMIT) }));
@@ -21,6 +21,11 @@ function GroupJobs({ day, filters, count, onIds, rows }: {
     onIds?.(idKey ? idKey.split(',') : []);
     return () => onIds?.([]);
   }, [idKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loaded = data?.jobs;
+  useEffect(() => {
+    onJobs?.(loaded ?? []);
+    return () => onJobs?.([]);
+  }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   const line = (text: ReactNode) => <tr><td colSpan={REVIEW_COLS} className="px-4 py-2 text-xs text-muted">{text}</td></tr>;
   if (error) return line(<span role="alert" className="text-red-700 dark:text-red-400">Couldn't load jobs: {error instanceof Error ? error.message : String(error)}</span>);
   if (isLoading) return line('Loading...');
@@ -32,10 +37,12 @@ function GroupJobs({ day, filters, count, onIds, rows }: {
  * Each group is a `<tbody>` for the list's own table: a light header row, then `rows(jobs)`;
  * the first group opens on load, and the open group stays listed (with its decided rows) after Skip all empties it.
  */
-export default function CompanyGroups({ day, filters, canSkipAll = true, onChanged, onIds, rows, onDecided }: {
+export default function CompanyGroups({ day, filters, canSkipAll = true, onChanged, onIds, onJobs, rows, onDecided }: {
   day: string; canSkipAll?: boolean; filters: Record<string, string>; onChanged: () => void;
   /** `onIds` reports the expanded group's job ids (display order) for J/K. */
   onIds?: (ids: string[]) => void; rows: Rows;
+  /** The expanded group's jobs (for the selection bar's "Open N postings"). */
+  onJobs?: (jobs: api.DayJob[]) => void;
   /** Skip all on the open group reports that group's listed job ids (Jobs page: they stay, shown skipped). */
   onDecided?: (ids: string[], status: api.ReviewStatus) => void;
 }) {
@@ -68,7 +75,7 @@ export default function CompanyGroups({ day, filters, canSkipAll = true, onChang
     }
   }
 
-  const jobs = (g: api.DayGroup) => <GroupJobs day={day} count={g.count} filters={{ ...filters, companyKey: g.companyKey }} onIds={(ids) => { setOpenIds(ids); onIds?.(ids); }} rows={rows} />;
+  const jobs = (g: api.DayGroup) => <GroupJobs day={day} count={g.count} filters={{ ...filters, companyKey: g.companyKey }} onIds={(ids) => { setOpenIds(ids); onIds?.(ids); }} onJobs={onJobs} rows={rows} />;
   const toggle = (g: api.DayGroup) => setOpenKey(openKey === g.companyKey ? '' : g.companyKey);
   const confirm = (
     <ConfirmDialog

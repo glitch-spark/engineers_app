@@ -56,13 +56,13 @@ describe('StepTable', () => {
     api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
     api.getJobRow.mockResolvedValue(job('a', 'Acme', [prof('Ana', 'needs_tailor')]));
     renderTable();
-    fireEvent.click(await screen.findByRole('button', { name: 'Engineer at Acme' }));
+    fireEvent.click((await screen.findByRole('link', { name: 'Engineer at Acme' })).closest('tr')!);
     expect(await screen.findByRole('region', { name: 'Ana profile' })).toBeTruthy();
     api.listJobRows.mockResolvedValue(page([job('b', 'Beta', [prof('Raj', 'fixed', { score: 90 })])])); // 'a' leaves the tab
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tailor' }));
     await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a'] }));
     // the row leaves this tab after tailoring, yet the panel stays on it
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Engineer at Acme' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Engineer at Acme' })).toBeNull());
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
@@ -76,9 +76,9 @@ describe('StepTable', () => {
     api.getResumeJob.mockResolvedValue({ _id: 'x', status: 'completed', screeningPairs: [], coverLetterText: '' });
     api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [ana, raj, lee])]));
     renderTable('tailored');
-    await screen.findAllByRole('button', { name: 'Engineer at Acme' });
+    await screen.findAllByRole('link', { name: 'Engineer at Acme' });
     expect(screen.queryByRole('button', { name: 'Cover letter & questions' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Engineer at Acme' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Engineer at Acme' }).closest('tr')!);
     expect(await screen.findByRole('region', { name: 'Raj profile' })).toBeTruthy();
     cleanup();
     renderTable('tailored');
@@ -88,7 +88,7 @@ describe('StepTable', () => {
     expect(api.regenerateCoverLetter).not.toHaveBeenCalled();
     cleanup();
     renderTable('ready');
-    await screen.findAllByRole('button', { name: 'Engineer at Acme' });
+    await screen.findAllByRole('link', { name: 'Engineer at Acme' });
     expect(screen.queryByRole('button', { name: 'Cover letter & questions' })).toBeNull();
   });
 
@@ -168,11 +168,81 @@ describe('StepTable', () => {
     expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { b: ['Raj'] } } }]);
   });
 
-  it('Open posting opens the url in a new tab', async () => {
+  it('the title is a link to the posting; clicking it does not open the panel, the rest of the row does', async () => {
+    api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
+    api.getJobRow.mockResolvedValue(job('a', 'Acme', [prof('Ana', 'needs_tailor')]));
     renderTable('tailored');
-    const links = await screen.findAllByRole('link', { name: 'Open posting ↗' });
-    expect(links[0].getAttribute('href')).toBe('https://x/a');
-    expect(links[0].getAttribute('target')).toBe('_blank');
+    const link = await screen.findByRole('link', { name: 'Engineer at Acme' });
+    expect(link.getAttribute('href')).toBe('https://x/a');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(screen.getAllByRole('link', { name: 'Open posting in a new tab' })[0].getAttribute('href')).toBe('https://x/a');
+    expect(screen.queryByText('Open posting ↗')).toBeNull();
+    fireEvent.click(link);
+    expect(screen.queryByRole('region', { name: 'Ana profile' })).toBeNull();
+    fireEvent.click(link.closest('tr')!);
+    expect(await screen.findByRole('region', { name: 'Ana profile' })).toBeTruthy();
+  });
+
+  it('a row without a usable url shows its title as plain text', async () => {
+    api.listJobRows.mockResolvedValue(page([{ ...job('a', 'Acme', [prof('Ana', 'needs_tailor')]), url: null }]));
+    renderTable('tailored');
+    expect(await screen.findByText('Engineer')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Engineer/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open posting in a new tab' })).toBeNull();
+  });
+
+  describe('Open N postings', () => {
+    const selectAll = async () => fireEvent.click(await screen.findByLabelText('Select all'));
+    let open: ReturnType<typeof vi.fn>;
+    beforeEach(() => { open = vi.fn(() => ({})); vi.stubGlobal('open', open); });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('is the first, only primary button and opens each selected url', async () => {
+      renderTable('tailored');
+      await selectAll();
+      const btn = screen.getByRole('button', { name: 'Open 2 postings ↗' });
+      expect(btn.className).toContain('btn-success');
+      expect(screen.getByText('2 selected').nextElementSibling).toBe(btn);
+      expect(screen.getByRole('button', { name: 'Mark ready (2)' }).className).toContain('btn-outline');
+      fireEvent.click(btn);
+      expect(open.mock.calls.map((c) => c[0])).toEqual(['https://x/a', 'https://x/b']);
+    });
+
+    it('asks first above 20 postings', async () => {
+      api.listJobRows.mockResolvedValue(page(Array.from({ length: 21 }, (_, i) => job(`r${i}`, `Co${i}`, [prof('Ana', 'needs_tailor')]))));
+      renderTable('tailored');
+      await selectAll();
+      fireEvent.click(screen.getByRole('button', { name: 'Open 21 postings ↗' }));
+      expect(open).not.toHaveBeenCalled();
+      expect(screen.getByText('Open 21 postings?')).toBeTruthy();
+      expect(screen.getByText("That's 21 new browser tabs.")).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(open).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Open 21 postings ↗' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Open 21' }));
+      expect(open).toHaveBeenCalledTimes(21);
+    });
+
+    it('says so when the pop-up blocker stops some tabs', async () => {
+      const warn = vi.spyOn(notify, 'warn').mockImplementation(() => '');
+      api.listJobRows.mockResolvedValue(page(['a', 'b', 'c'].map((id) => job(id, id, [prof('Ana', 'needs_tailor')]))));
+      open.mockReturnValueOnce({}).mockReturnValue(null);
+      renderTable('tailored');
+      await selectAll();
+      fireEvent.click(screen.getByRole('button', { name: 'Open 3 postings ↗' }));
+      expect(warn).toHaveBeenCalledWith('Opened 1 of 3. Your browser blocked the rest. Allow pop-ups for this site (icon in the address bar), then try again.');
+    });
+
+    it('skips rows without a url and counts them in the toast', async () => {
+      const info = vi.spyOn(notify, 'info').mockImplementation(() => '');
+      api.listJobRows.mockResolvedValue(page([job('a', 'A', [prof('Ana', 'needs_tailor')]), { ...job('b', 'B', [prof('Ana', 'needs_tailor')]), url: null }]));
+      renderTable('tailored');
+      await selectAll();
+      fireEvent.click(screen.getByRole('button', { name: 'Open 2 postings ↗' }));
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(info).toHaveBeenCalledWith('Opened 1. 1 had no link and was skipped.');
+    });
   });
 
   it('Export to sheet opens the export dialog for the run', async () => {
@@ -281,7 +351,7 @@ describe('StepTable', () => {
     const posted = new Date(Date.now() - 3 * 86400e3).toISOString().slice(0, 10);
     api.listJobRows.mockResolvedValue(page([{ ...job('a', 'Acme', [prof('Ana', 'needs_tailor')]), postedDate: posted, checks: ['clearance', 'needs description'] }]));
     renderTable();
-    await screen.findByRole('button', { name: 'Engineer at Acme' });
+    await screen.findByRole('link', { name: 'Engineer at Acme' });
     const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
     expect(heads).toEqual(expect.arrayContaining(['Job', 'Match', 'Posted', 'Resume per profile']));
     expect(heads).not.toContain('Location');
@@ -297,7 +367,7 @@ describe('StepTable', () => {
     expect(screen.getByText('70').className).not.toContain('emerald');
   });
 
-  it('the main action of each tab is the green button; Open posting is an outline button', async () => {
+  it('the main action of each tab is the green button', async () => {
     renderTable('ready');
     expect((await screen.findAllByRole('button', { name: 'Tailor' }))[0].className).toContain('btn-success');
     expect(screen.getByRole('button', { name: 'Tailor all 2' }).className).toContain('btn-success');
@@ -305,7 +375,6 @@ describe('StepTable', () => {
     renderTable('tailored'); // Prepare's main action is Mark ready (bulk) and Ready to apply ✓ (panel): downloads are secondary
     expect((await screen.findAllByRole('button', { name: 'PDFs ↓' }))[0].className).toContain('btn-outline');
     expect(screen.getByRole('button', { name: 'Download all 2 jobs' }).className).toContain('btn-outline');
-    expect(screen.getAllByRole('link', { name: 'Open posting ↗' })[0].className).toContain('btn-outline');
     cleanup();
     renderTable('applied');
     expect((await screen.findAllByRole('button', { name: 'PDFs ↓' }))[0].className).toContain('btn-success');
@@ -315,7 +384,8 @@ describe('StepTable', () => {
     renderTable('tailored');
     fireEvent.click(await screen.findByLabelText('Select Acme'));
     expect(screen.getByText('1 selected')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Mark ready (1)' }).className).toContain('btn-success');
+    expect(screen.getByRole('button', { name: 'Open 1 posting ↗' }).className).toContain('btn-success');
+    expect(screen.getByRole('button', { name: 'Mark ready (1)' }).className).toContain('btn-outline');
     expect(screen.getByRole('button', { name: 'Download 1' }).className).toContain('btn-outline');
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(screen.queryByText('1 selected')).toBeNull();
@@ -428,7 +498,7 @@ describe('StepTable', () => {
     api.listJobRows.mockResolvedValue({ minMatch: 80, runStatus: 'done', items: [{ ...job('a', 'Acme', [prof('Ana', 'tailored'), prof('Raj', 'tailored')]), runId: 'r1', day: '2026-12-07' }, ...extraItems],
       counts: { ready: 1, tailored: 0, applied: 0, hidden: 0 } });
     render(<MemoryRouter><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><Page /></SWRConfig></MemoryRouter>);
-    fireEvent.click(await screen.findByRole('button', { name: 'Engineer at Acme' }));
+    fireEvent.click((await screen.findByRole('link', { name: 'Engineer at Acme' })).closest('tr')!);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
     fireEvent.change(await screen.findByLabelText('Description'), { target: { value: 'Changed' } });
   }
@@ -449,10 +519,10 @@ describe('StepTable', () => {
     api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
     api.getJobRow.mockImplementation(async (id: string) => job(id, id === 'a' ? 'Acme' : 'Beta', [prof('Ana', 'needs_tailor')]));
     render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><Page /></SWRConfig>);
-    fireEvent.click(await screen.findByRole('button', { name: 'Engineer at Acme' }));
+    fireEvent.click((await screen.findByRole('link', { name: 'Engineer at Acme' })).closest('tr')!);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
     fireEvent.change(await screen.findByLabelText('Description'), { target: { value: 'Changed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Engineer at Beta' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Engineer at Beta' }).closest('tr')!);
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Cancel' }));
     expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('Changed');
   });

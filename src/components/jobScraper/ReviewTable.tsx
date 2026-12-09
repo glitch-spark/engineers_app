@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import type { DayJob, ReviewStatus } from '../../api/endpoints';
 import LoadingSpinner from '../LoadingSpinner';
 import CompanyLine, { ManualTag } from '../jobs/CompanyLine';
+import { JobTitle, OpenPostingsButton } from '../jobs/openPostings';
 import { APPROVE_SM, DECIDED, SKIP_SM, jobFit, jobWarning, postedAge } from './reviewFacts';
 
 export const REVIEW_COLS = 5;
@@ -47,14 +48,15 @@ export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy,
     const warning = jobWarning(j);
     const note = jobNotes(j);
     return (
-      <tr key={j.id} className={`cursor-pointer align-top ${j.id === selectedId ? 'bg-sky-50 dark:bg-sky-950/40' : ''} ${status === 'skipped' ? 'opacity-60' : ''}`}
-        onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button,input,select,textarea,label')) onOpen(j.id); }}>
+      <tr key={j.id} tabIndex={0} className={`group cursor-pointer align-top ${j.id === selectedId ? 'bg-sky-50 dark:bg-sky-950/40' : ''} ${status === 'skipped' ? 'opacity-60' : ''}`}
+        onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button,input,select,textarea,label')) onOpen(j.id); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(j.id); }}>
         <td className="w-8 py-3 pl-4 pr-2">
           {selected && onSelect && <input type="checkbox" className="mt-0.5 h-4 w-4" aria-label={`Select ${label}`} checked={selected.has(j.id)}
             onChange={(e) => onSelect([j.id], e.target.checked)} />}
         </td>
         <td className="px-2 py-3">
-          <button type="button" className="text-left font-semibold text-strong hover:underline" onClick={() => onOpen(j.id)}>{name}</button>{j.manual && <ManualTag />}
+          <JobTitle url={j.url} label={name} />{j.manual && <ManualTag />}
           <div className="mt-0.5 text-[13px] text-body"><CompanyLine company={j.company} location={j.location} employerHidden={j.employerHidden} /></div>
           {note && <div className="text-xs text-muted">{note}</div>}
         </td>
@@ -82,10 +84,15 @@ export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy,
 }
 
 /** The blue "N selected · …actions… · Clear" bar over a Jobs table. */
-export function BulkBar({ count, onClear, children }: { count: number; onClear: () => void; children: ReactNode }) {
+export function BulkBar({ count, onClear, urls, children }: {
+  count: number; onClear: () => void; children: ReactNode;
+  /** The selected jobs' posting URLs (null: none known): adds the bar's primary "Open N postings". */
+  urls?: (string | null | undefined)[];
+}) {
   return (
     <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-sm dark:border-sky-800 dark:bg-sky-950/40">
       <strong>{count} selected</strong>
+      {urls && <OpenPostingsButton urls={urls} />}
       {children}
       <button type="button" className="ml-auto text-[13px] text-body hover:underline" onClick={onClear}>Clear</button>
     </div>
