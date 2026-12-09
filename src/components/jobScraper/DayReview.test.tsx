@@ -80,7 +80,8 @@ describe('DayReview table', () => {
     expect(within(r).getByText('3d')).toBeTruthy();
     expect(r.textContent).not.toContain('himalayas');
     expect(r.textContent).not.toMatch(/\bnew\b/);
-    expect(within(r).queryByRole('link')).toBeNull();
+    // the row's one link: Open link, left of Skip
+    expect(within(r).getAllByRole('link').map((a) => a.textContent)).toEqual(['Open link ↗']);
     expect(screen.queryByRole('button', { name: /^Open / })).toBeNull();
   });
 
