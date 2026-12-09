@@ -12,13 +12,18 @@ import {
   UserCog,
   Handshake,
   Briefcase,
+  FilePenLine,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../auth/useAuth';
 
-// Jobs owns /jobs and the page reached from it: the full older-resumes list (/resume/generated).
+// Jobs owns /jobs; Tailor resume owns /resume (Generate) and /resume/generated (its list); Prompt tests owns /resume/eval*.
 function isJobsSection(pathname: string) {
-  return ['/jobs', '/resume/generated'].some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  return pathname === '/jobs' || pathname.startsWith('/jobs/');
+}
+
+function isTailorSection(pathname: string) {
+  return pathname === '/resume' || pathname === '/resume/generated' || pathname.startsWith('/resume/generated/');
 }
 
 function isPromptTestsActive(pathname: string) {
@@ -55,8 +60,10 @@ const SECTIONS: Section[] = [
   {
     label: 'Apply',
     items: [
-      // Replaces Auto apply, Job scraper and Tailor resume (their URLs redirect here; the scraper's controls are under Scraper ⚙).
+      // Replaces Auto apply and Job scraper (their URLs redirect here; the scraper's controls are under Scraper ⚙).
       { href: '/jobs', label: 'Job pipeline', icon: Briefcase, isActive: isJobsSection },
+      // Manual tailoring: paste a job, generate for picked profiles; Generated resumes lists every build.
+      { href: '/resume', label: 'Tailor resume', icon: FilePenLine, isActive: isTailorSection },
       { href: '/bidders', label: 'Bids', icon: Handshake },
     ],
   },

@@ -10,22 +10,28 @@ vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } 
 afterEach(cleanup);
 
 describe('Sidebar', () => {
-  it('everyone sees Job pipeline in place of Auto apply, Job scraper and Tailor resume', () => {
+  it('everyone sees Job pipeline in place of Auto apply and Job scraper, and Tailor resume', () => {
     for (const role of ['staff', 'admin']) {
       auth.role = role;
       render(<MemoryRouter><Sidebar isCollapsed={false} /></MemoryRouter>);
       expect(screen.getByRole('link', { name: 'Job pipeline' }).getAttribute('href')).toBe('/jobs');
-      ['Auto apply', 'Job scraper', 'Tailor resume'].forEach((old) => expect(screen.queryByText(old)).toBeNull());
+      expect(screen.getByRole('link', { name: 'Tailor resume' }).getAttribute('href')).toBe('/resume');
+      ['Auto apply', 'Job scraper'].forEach((old) => expect(screen.queryByText(old)).toBeNull());
       expect(!!screen.queryByText('Users')).toBe(role === 'admin');
       cleanup();
     }
   });
 
-  it('Job pipeline stays highlighted on Resume history (reached from Jobs)', () => {
+  it('Job pipeline is highlighted on its pages, Tailor resume on Generate and Generated resumes', () => {
     auth.role = 'staff';
-    for (const path of ['/jobs/days/2026-12-07', '/resume/generated']) {
+    render(<MemoryRouter initialEntries={['/jobs/days/2026-12-07']}><Sidebar isCollapsed={false} /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: 'Job pipeline' }).getAttribute('aria-current')).toBe('page');
+    cleanup();
+    for (const path of ['/resume', '/resume/generated']) {
       render(<MemoryRouter initialEntries={[path]}><Sidebar isCollapsed={false} /></MemoryRouter>);
-      expect(screen.getByRole('link', { name: 'Job pipeline' }).getAttribute('aria-current')).toBe('page');
+      expect(screen.getByRole('link', { name: 'Tailor resume' }).getAttribute('aria-current')).toBe('page');
+      expect(screen.getByRole('link', { name: 'Job pipeline' }).getAttribute('aria-current')).toBeNull();
+      expect(screen.getByRole('link', { name: 'Prompt tests' }).getAttribute('aria-current')).toBeNull();
       cleanup();
     }
   });

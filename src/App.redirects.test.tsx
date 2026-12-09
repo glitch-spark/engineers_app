@@ -80,10 +80,6 @@ describe('phase 2 redirects', () => {
     expect(await at('/job-applies/r3')).toBe('/jobs');
   });
 
-  it('/resume -> /jobs', async () => {
-    expect(await at('/resume')).toBe('/jobs');
-  });
-
   it('/job-scraper* (old Job scraper page, any tab or filters) -> the days list', async () => {
     for (const url of ['/job-scraper', '/job-scraper?tab=days', '/job-scraper?tab=all&site=dice&run=r1', '/job-scraper?tab=sites&days=14']) {
       expect(await at(url)).toBe('/jobs');
@@ -95,7 +91,7 @@ describe('phase 2 redirects', () => {
     expect(await at('/job-scraper/days/2026-12-04')).toBe('/jobs?step=review&day=2026-12-04');
   });
 
-  it('/resume/generated keeps working (the full resumes list; no longer linked from Jobs)', async () => {
+  it('/resume/generated keeps working (Tailor resume\'s Generated resumes tab)', async () => {
     expect(await at('/resume/generated')).toBe('/resume/generated');
   });
 
