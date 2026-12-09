@@ -20,6 +20,7 @@ import {
   GENERATED_CLEAR_KEYS, GENERATED_URL_DEFAULTS, generatedCanClear, generatedListParams, parseGeneratedValues,
   type GeneratedKey,
 } from '../lib/generatedFilters';
+import ResumeTabs from '../components/ResumeTabs';
 import { TailoredScore } from '../components/jobApplies/Suggestions';
 import PageHeader from '../components/PageHeader';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -249,7 +250,6 @@ export default function GeneratedResumesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Generated resumes"
-        backTo="/jobs"
         action={
           <div className="flex items-center gap-3">
             {polling && (
@@ -267,6 +267,7 @@ export default function GeneratedResumesPage() {
           </div>
         }
       />
+      <ResumeTabs />
       <div role="status" aria-live="polite" className="sr-only">{announcement}</div>
 
       <FilterBar
@@ -323,7 +324,7 @@ export default function GeneratedResumesPage() {
           <p className="p-6 text-sm text-muted">
             {canClear
               ? 'No resumes match the filters.'
-              : 'No resumes yet. Tailor one from a Jobs day.'}
+              : 'No resumes yet. Generate one on Tailor resume, or tailor one from a Jobs day.'}
           </p>
         ) : (
           <table className="min-w-full text-sm">
