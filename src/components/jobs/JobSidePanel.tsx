@@ -97,7 +97,7 @@ function ProfileCard({ p, rowId, focus, minMatch, onDownload, onTailored, onChan
  * cover letter and application questions. The table's handlers do the step actions; the applied status is read-only
  * (Bid Track records it).
  */
-export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, onClose, onTailor, onDownload, onHide, onChanged, onDirty }: {
+export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, onClose, onTailor, onDownload, onHide, onMoveToReview, onChanged, onDirty }: {
   rowId: string;
   /** Scroll to and highlight this profile's cover letter and questions (nothing is generated). */
   focusAccountId?: string;
@@ -107,6 +107,8 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, on
   onTailor: (rowIds: string[]) => void;
   onDownload: (rowIds: string[], accountId?: string) => void;
   onHide: (rowIds: string[], hidden: boolean) => void;
+  /** To tailor: send the job back to To review (not approved). */
+  onMoveToReview?: (rowIds: string[]) => void;
   /** Rows may have moved: refresh the table. */
   onChanged: () => void;
   /** Unsaved work in the panel (a description edit, pasted questions): the page's discard guard. */
@@ -166,6 +168,7 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, on
       footer={
         <>
           {(step === 'ready' || step === 'tailored') && <button type="button" className="link mr-auto text-[13px]" onClick={() => onHide(rowIds, true)}>Hide for me</button>}
+          {step === 'ready' && onMoveToReview && !hasPdf && <button type="button" className="btn-outline" onClick={() => onMoveToReview(rowIds)}>Move to Review</button>}
           {step === 'ready' && hasPdf && <button type="button" className="btn-outline" onClick={() => onDownload(rowIds)}>Download PDFs</button>}
           {step === 'ready' && <button type="button" className="btn-success" disabled={tailoring} onClick={() => onTailor(rowIds)}>{tailoring ? 'Tailoring…' : 'Tailor'}</button>}
           {(step === 'tailored' || step === 'ready_to_apply' || step === 'applied') && <button type="button" className="btn-outline" onClick={() => onDownload(rowIds)}>Download PDFs</button>}

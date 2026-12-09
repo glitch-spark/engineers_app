@@ -4400,6 +4400,11 @@ export const setJobRowsReady = (items: { rowId: string; accountId: string }[], r
 export const setJobRowHidden = (rowId: string, hidden: boolean) =>
   putJSON<{ rowId: string; hidden: boolean }>(`/jobs/rows/${rowId}/hidden`, { hidden });
 
+/** To tailor's "Move to Review": the rows leave the caller's pipeline and their links go (back) to To review, not
+ * approved. Rows already tailored, applied or marked ready are skipped. */
+export const moveJobRowsToReview = (rowIds: string[]) =>
+  postJSON<{ moved: number; skipped: number }>('/jobs/rows/move-to-review', { rowIds });
+
 /** `day` may be `today` (the scraper's current day); the response carries the resolved day. `form` carries `file` or `sheetUrl`. */
 export const importJobSheet = (day: string, form: FormData) =>
   apiFetch<{ added: number; skipped: number; day: string }>(`/jobs/days/${day}/import-sheet`, { method: 'POST', body: form });

@@ -19,6 +19,7 @@ import Profile from './pages/Profile';
 import InterviewsPage from './pages/interviews/InterviewsPage';
 import InterviewFocus from './pages/InterviewFocus';
 import Generated from './pages/Generated';
+import Resume from './pages/Resume';
 import ResumePromptEval from './pages/ResumePromptEval';
 import Bidders from './pages/Bidders';
 import AccountEdit from './pages/AccountEdit';
@@ -149,7 +150,7 @@ export default function App() {
       <Route path="/interviews/live" element={<Navigate to="/interviews/calendar" replace />} />
       <Route path="/interviews/:id" element={<LegacyInterviewRedirect />} />
       <Route path="/interview/:id" element={<Standalone><InterviewFocus /></Standalone>} />
-      <Route path="/resume" element={<Navigate to="/jobs" replace />} />
+      <Route path="/resume" element={<Protected><Resume /></Protected>} />
       <Route path="/resume/generated" element={<Protected><Generated /></Protected>} />
       <Route path="/resume/eval" element={<Protected><ResumePromptEval /></Protected>} />
       <Route path="/resume/eval/compare" element={<Protected><ResumePromptEval /></Protected>} />

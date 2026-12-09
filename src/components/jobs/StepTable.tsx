@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import useSWR from 'swr';
 import {
-  cancelJobApplyTailoring, getResumeJob, listJobRows, retryJobApplyRun, type JobApplyExportScope, setJobRowHidden,
+  cancelJobApplyTailoring, getResumeJob, listJobRows, retryJobApplyRun, type JobApplyExportScope, moveJobRowsToReview, setJobRowHidden,
   setJobRowsReady, tailorAllJobApplies, type JobRowItem, type JobRowsResult, type JobsStep,
 } from '../../api/endpoints';
 import { answersText } from '../interview/ApplicationQuestions';
@@ -19,6 +19,7 @@ import CompanyLine, { ManualTag } from './CompanyLine';
 import { JobTitle } from './openPostings';
 import JobSidePanel, { canMark } from './JobSidePanel';
 import type { DiscardGuard } from '../jobScraper/useDiscardGuard';
+import { safeHref } from '../../lib/safeHref';
 
 const EMPTY: Record<JobsStep, string> = {
   ready: 'Nothing to tailor right now.',
@@ -145,6 +146,12 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
     else notify.info(cap ? capped(cap) : 'Nothing to tailor');
   }, 'Could not start tailoring');
   const hide = (rowIds: string[], hidden: boolean) => run(() => Promise.all(rowIds.map((id) => setJobRowHidden(id, hidden))), 'Could not update the jobs');
+  const moveToReview = (rowIds: string[]) => run(async () => {
+    const r = await moveJobRowsToReview(rowIds);
+    if (open && rowIds.includes(open.rowId)) setOpen(null);
+    if (r.moved) notify.success(`Moved ${r.moved} to To review${r.skipped ? ` · ${r.skipped} kept (already tailored, applied or ready)` : ''}`);
+    else notify.info('Nothing moved: these jobs are already tailored, applied or ready');
+  }, 'Could not move the jobs');
 
   async function askTailorAll() {
     setBusy(true);
@@ -275,6 +282,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
           {live && step !== 'ready' && <button type="button" className={step === 'tailored' ? SKIP_SM : APPROVE_SM} onClick={() => download(pickedItems)}>Download {pickedItems.length}</button>}
           {live && step !== 'ready' && <button type="button" className={SKIP_SM} onClick={openExport}>Export to sheet</button>}
           {perProfile && <button type="button" className={SKIP_SM} disabled={busy} onClick={() => void unready(pickedItems)}>Undo ready ({pickedItems.length})</button>}
+          {live && step === 'ready' && <button type="button" className={SKIP_SM} disabled={busy} onClick={() => void moveToReview(picked)}>Move to Review</button>}
           {live && (step === 'ready' || step === 'tailored') && <button type="button" className={SKIP_SM} disabled={busy} onClick={() => void hide(picked, true)}>Hide for me</button>}
         </BulkBar>
       )}
@@ -342,6 +350,10 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
                         </span>
                       ) : live && (
                         <span className="inline-flex gap-1.5">
+                          {step === 'tailored' && <a className={SKIP_SM} href={safeHref(r.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>}
+                          {step === 'ready' && !r.profiles.some((x) => x.tailoredJobId) && (
+                            <button type="button" className={SKIP_SM} disabled={busy} aria-label={`Move ${r.title || r.url} to Review`} onClick={() => void moveToReview([r.rowId])}>Move to Review</button>
+                          )}
                           {step === 'ready'
                             ? <button type="button" className={APPROVE_SM} disabled={busy || isTailoring(r)} onClick={() => void tailor([r.rowId])}>{isTailoring(r) ? 'Tailoring…' : 'Tailor'}</button>
                             : <button type="button" className={step === 'tailored' ? SKIP_SM : APPROVE_SM} onClick={() => download([r])}>PDFs ↓</button>}
@@ -361,7 +373,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
         onConfirm={() => { const c = confirm; setConfirm(null); if (c) void tailor(c.rowIds); }} />
       {openId && (
         <JobSidePanel rowId={openId} focusAccountId={open?.accountId} step={view} minMatch={minMatch} onClose={() => setOpen(null)}
-          onTailor={(rowIds) => void tailor(rowIds)} onDownload={downloadRows} onHide={(rowIds, h) => void hide(rowIds, h)}
+          onTailor={(rowIds) => void tailor(rowIds)} onDownload={downloadRows} onHide={(rowIds, h) => void hide(rowIds, h)} onMoveToReview={(rowIds) => void moveToReview(rowIds)}
           onChanged={() => { void mutate(); onChanged(); }} onDirty={discard?.onDirty} />
       )}
       <ExportSheetDialog open={!!exporting} scope={exporting?.scope} runId={exporting?.runIds ?? []} onClose={() => setExporting(null)} onExported={() => { void mutate(); onChanged(); }} />

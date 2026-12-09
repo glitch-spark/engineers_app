@@ -9,21 +9,15 @@ export const OPEN_CONFIRM_OVER = 20;
 const stop = (e: MouseEvent) => e.stopPropagation(); // a link click must not also open the side panel
 
 /**
- * A job's title: a real link to the posting (new tab; Ctrl/⌘/middle-click work), plus a muted ↗ link shown on row
- * hover or focus. The row must have the `group` class. No usable URL: plain text.
+ * A job's title: a real link to the posting (new tab; Ctrl/⌘/middle-click work); visited titles turn violet.
+ * No usable URL: plain text. (The row's explicit "Open link ↗" button is the visible affordance; no hover icon.)
  */
 export function JobTitle({ url, label, ariaLabel }: { url?: string | null; label: ReactNode; ariaLabel?: string }) {
   const href = safeHref(url);
   if (!href) return <span className="font-semibold text-strong">{label}</span>;
   return (
-    <>
-      <a href={href} target="_blank" rel="noopener noreferrer" aria-label={ariaLabel} onClick={stop}
-        className="font-semibold text-strong visited:text-violet-600 hover:underline dark:visited:text-violet-400">{label}</a>
-      <a href={href} target="_blank" rel="noopener noreferrer" aria-label="Open posting in a new tab" tabIndex={-1} onClick={stop}
-        className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded text-[13px] text-muted opacity-0 hover:bg-zinc-200 hover:text-strong focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 dark:hover:bg-zinc-700">
-        <span aria-hidden>↗</span>
-      </a>
-    </>
+    <a href={href} target="_blank" rel="noopener noreferrer" aria-label={ariaLabel} onClick={stop}
+      className="font-semibold text-strong visited:text-violet-600 hover:underline dark:visited:text-violet-400">{label}</a>
   );
 }
 

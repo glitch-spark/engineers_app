@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { DayJob, ReviewStatus } from '../../api/endpoints';
 import LoadingSpinner from '../LoadingSpinner';
+import { safeHref } from '../../lib/safeHref';
 import CompanyLine, { ManualTag } from '../jobs/CompanyLine';
 import { JobTitle, OpenPostingsButton } from '../jobs/openPostings';
 import { APPROVE_SM, DECIDED, SKIP_SM, jobFit, jobWarning, postedAge } from './reviewFacts';
@@ -68,6 +69,7 @@ export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy,
         <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right text-[13px]">
           {status === 'new' ? (
             <span className="inline-flex gap-1.5">
+              <a className={SKIP_SM} href={safeHref(j.url)} target="_blank" rel="noopener noreferrer" aria-label={`Open link: ${label}`}>Open link ↗</a>
               <button type="button" className={SKIP_SM} disabled={busy} aria-label={`Skip ${label}`} onClick={() => onReview('skipped', [j.id])}>Skip</button>
               <button type="button" className={APPROVE_SM} disabled={busy} aria-label={`Approve ${label}`} onClick={() => onReview('approved', [j.id])}>Approve</button>
             </span>

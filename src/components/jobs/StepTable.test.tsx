@@ -9,7 +9,7 @@ window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEve
 import StepTable from './StepTable';
 import { notify } from '../../lib/notify';
 
-const api = vi.hoisted(() => ({ listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn(), getJobApplyRow: vi.fn(), getJobRow: vi.fn(), cancelJobApplyTailoring: vi.fn(), retryJobApplyRun: vi.fn(), getResumeJob: vi.fn(), regenerateCoverLetter: vi.fn(), listResumeModels: vi.fn(), setJobRowsReady: vi.fn(), setJobRowReady: vi.fn() }));
+const api = vi.hoisted(() => ({ listJobRows: vi.fn(), setJobRowHidden: vi.fn(), tailorAllJobApplies: vi.fn(), getJobApplyRow: vi.fn(), getJobRow: vi.fn(), cancelJobApplyTailoring: vi.fn(), retryJobApplyRun: vi.fn(), getResumeJob: vi.fn(), regenerateCoverLetter: vi.fn(), listResumeModels: vi.fn(), setJobRowsReady: vi.fn(), setJobRowReady: vi.fn(), moveJobRowsToReview: vi.fn() }));
 const dl = vi.hoisted(() => ({ saveResumesAcross: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 vi.mock('../jobApplies/download', () => dl);
@@ -176,8 +176,7 @@ describe('StepTable', () => {
     expect(link.getAttribute('href')).toBe('https://x/a');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(screen.getAllByRole('link', { name: 'Open posting in a new tab' })[0].getAttribute('href')).toBe('https://x/a');
-    expect(screen.queryByText('Open posting ↗')).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'Open posting ↗' })[0].getAttribute('href')).toBe('https://x/a');
     fireEvent.click(link);
     expect(screen.queryByRole('region', { name: 'Ana profile' })).toBeNull();
     fireEvent.click(link.closest('tr')!);
@@ -189,7 +188,7 @@ describe('StepTable', () => {
     renderTable('tailored');
     expect(await screen.findByText('Engineer')).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Engineer/ })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Open posting in a new tab' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open posting ↗' })).toBeNull();
   });
 
   describe('Open N postings', () => {

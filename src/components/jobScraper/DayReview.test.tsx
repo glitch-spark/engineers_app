@@ -80,7 +80,9 @@ describe('DayReview table', () => {
     expect(within(r).getByText('3d')).toBeTruthy();
     expect(r.textContent).not.toContain('himalayas');
     expect(r.textContent).not.toMatch(/\bnew\b/);
-    expect(within(r).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['https://x/j1', 'https://x/j1']); // title + hover ↗ only
+    // the title links to the posting, and the explicit Open link button (left of Skip): no hover icon
+    expect(within(r).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['https://x/j1', 'https://x/j1']);
+    expect(within(r).getByRole('link', { name: /^Open link/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Open / })).toBeNull();
   });
 
@@ -371,7 +373,7 @@ describe('DayReview open links', () => {
     expect(link.getAttribute('href')).toBe('https://x/j1');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(within(link.closest('tr')!).getByRole('link', { name: 'Open posting in a new tab' }).getAttribute('href')).toBe('https://x/j1');
+    expect(within(link.closest('tr')!).getByRole('link', { name: /^Open link/ }).getAttribute('href')).toBe('https://x/j1');
     fireEvent.click(link);
     expect(screen.getByText('Click a job to read it here.')).toBeTruthy();
     fireEvent.keyDown(link.closest('tr')!, { key: 'Enter' });
