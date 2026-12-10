@@ -256,7 +256,7 @@ export default function UsersPage() {
                         {getRoleIcon(user.role)}
                         <span className="ml-1">{roleLabel(user.role)}</span>
                       </span>
-                      {user.canRunScraper && user.role !== 'admin' && (
+                      {user.canRunScraper && user.role === 'staff' && (
                         <span className="ml-2 text-xs text-muted" title="Can use Run now on the job scraper">Runs scraper</span>
                       )}
                     </div>
@@ -374,13 +374,13 @@ export default function UsersPage() {
             )}
           </div>
 
-          {editing && form.role !== 'admin' && (
+          {editing && form.role === 'staff' && (
             <label className="flex items-start gap-2 text-sm text-body">
               <input type="checkbox" className="mt-0.5 h-4 w-4" checked={form.canRunScraper}
                 onChange={(e) => setForm({ ...form, canRunScraper: e.target.checked })} />
               <span>
                 Can run the job scraper
-                <span className="block text-xs text-muted">Run now with site picks, and Cancel run, in Job pipeline → Scraper ⚙. Admins always can.</span>
+                <span className="block text-xs text-muted">Run now with site picks, and Cancel run, in Job pipeline → Scraper ⚙. Admins and interview managers always can.</span>
               </span>
             </label>
           )}

@@ -18,7 +18,8 @@ export default function ScraperControls({ sites }: { sites: string[] }) {
   const { data: summary } = useSWR(['job-scraper-summary', 30] as const, () => api.getScraperSummary(30));
   const me = useAuth().user;
   const isAdmin = me?.role === 'admin';
-  const canRun = isAdmin || !!me?.canRunScraper; // Run now with site picks, Cancel run
+  // Run now with site picks, Cancel run: admins, interview managers, and people an admin gave the right
+  const canRun = isAdmin || me?.role === 'interview_manager' || !!me?.canRunScraper;
   const { data: settings, mutate: refreshSettings } = useSWR('job-scraper-settings', api.getScraperSettings);
   const [sheetOpen, setSheetOpen] = useState(false);
 
