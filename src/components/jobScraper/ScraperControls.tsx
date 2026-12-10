@@ -16,7 +16,9 @@ export default function ScraperControls({ sites }: { sites: string[] }) {
     refreshInterval: (d) => (d?.activeRun ? 5000 : 30000),
   });
   const { data: summary } = useSWR(['job-scraper-summary', 30] as const, () => api.getScraperSummary(30));
-  const isAdmin = useAuth().user?.role === 'admin';
+  const me = useAuth().user;
+  const isAdmin = me?.role === 'admin';
+  const canRun = isAdmin || !!me?.canRunScraper; // Run now with site picks, Cancel run
   const { data: settings, mutate: refreshSettings } = useSWR('job-scraper-settings', api.getScraperSettings);
   const [sheetOpen, setSheetOpen] = useState(false);
 
@@ -50,7 +52,7 @@ export default function ScraperControls({ sites }: { sites: string[] }) {
         <OnlineStatus status={data} /> · <ScheduleCard status={data} sites={runnable} onSaved={() => void saved()} />
         <span className="text-xs text-muted">· Size fill: {data.sizeFillRunning ? 'running' : 'idle'}</span>
       </div>
-      <ScraperCard status={data} sites={runnable} onChanged={() => void mutate()} counts={summary?.sites ?? []} links={links} canRun={isAdmin} />
+      <ScraperCard status={data} sites={runnable} onChanged={() => void mutate()} counts={summary?.sites ?? []} links={links} canRun={canRun} />
       {sheetModal}
     </div>
   );

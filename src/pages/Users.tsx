@@ -26,6 +26,8 @@ interface User {
   createdAt?: string;
   updatedAt?: string;
   isActive?: boolean;
+  /** May use the job scraper's Run now / Cancel run without being an admin. */
+  canRunScraper?: boolean;
   /** Slack member ID (U…), typed in by the user on Profile → Slack. */
   slackUserId?: string | null;
 }
@@ -51,6 +53,7 @@ export default function UsersPage() {
     phone: '',
     birthday: '',
     slackUserId: '',
+    canRunScraper: false,
   });
 
   const { data, mutate, isLoading } = useSWR(
@@ -67,9 +70,10 @@ export default function UsersPage() {
         phone: editing.phone || '',
         birthday: editing.birthday ? new Date(editing.birthday).toISOString().slice(0, 10) : '',
         slackUserId: editing.slackUserId || '',
+        canRunScraper: !!editing.canRunScraper,
       });
     } else {
-      setForm({ name: '', email: '', role: 'staff', phone: '', birthday: '', slackUserId: '' });
+      setForm({ name: '', email: '', role: 'staff', phone: '', birthday: '', slackUserId: '', canRunScraper: false });
     }
   }, [editing]);
 
@@ -84,7 +88,7 @@ export default function UsersPage() {
         await api.updateUser(editing._id, { ...form, slackUserId: form.slackUserId.trim() || null });
         notify.success(`User "${form.name || form.email}" updated`);
       } else {
-        const { slackUserId: _slackUserId, ...fields } = form; // set on edit, once the user exists
+        const { slackUserId: _slackUserId, canRunScraper: _canRunScraper, ...fields } = form; // set on edit, once the user exists
         await api.createUser(fields);
         notify.success(`User "${form.name || form.email}" created`);
       }
@@ -252,6 +256,9 @@ export default function UsersPage() {
                         {getRoleIcon(user.role)}
                         <span className="ml-1">{roleLabel(user.role)}</span>
                       </span>
+                      {user.canRunScraper && user.role !== 'admin' && (
+                        <span className="ml-2 text-xs text-muted" title="Can use Run now on the job scraper">Runs scraper</span>
+                      )}
                     </div>
                   </td>
 
@@ -366,6 +373,17 @@ export default function UsersPage() {
               </p>
             )}
           </div>
+
+          {editing && form.role !== 'admin' && (
+            <label className="flex items-start gap-2 text-sm text-body">
+              <input type="checkbox" className="mt-0.5 h-4 w-4" checked={form.canRunScraper}
+                onChange={(e) => setForm({ ...form, canRunScraper: e.target.checked })} />
+              <span>
+                Can run the job scraper
+                <span className="block text-xs text-muted">Run now with site picks, and Cancel run, in Job pipeline → Scraper ⚙. Admins always can.</span>
+              </span>
+            </label>
+          )}
 
           {editing && (
             <div>

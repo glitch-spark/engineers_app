@@ -22,7 +22,7 @@ export function OnlineStatus({ status }: { status: api.ScraperStatus }) {
 }
 
 /** The Scraper side panel's run controls: sites are ticked in groups (with 30-day `counts`), `links` sit beside the site
- *  filter and ticked sites run from a sticky bar. `canRun`: admins only (the run buttons and site ticks are hidden otherwise). */
+ *  filter and ticked sites run from a sticky bar. `canRun`: admins and people an admin gave the right (the run buttons and site ticks are hidden otherwise). */
 export default function ScraperCard({ status, sites, onChanged, counts, links, canRun }: {
   status: api.ScraperStatus; sites: string[]; onChanged: () => void;
   counts: api.ScraperSiteSummary[]; links: ReactNode; canRun: boolean;
