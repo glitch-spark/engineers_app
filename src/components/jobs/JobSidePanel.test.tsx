@@ -24,8 +24,11 @@ const renderPanel = (r: unknown, step: 'ready' | 'tailored' | 'ready_to_apply' |
   return h;
 };
 const tailoredAna = prof('Ana', 'tailored', { file: 'Ana_Acme.pdf', tailoredJobId: 'j1' });
+const writeText = vi.fn();
 
 beforeEach(() => {
+  writeText.mockResolvedValue(undefined);
+  Object.assign(navigator, { clipboard: { writeText } });
   api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'Build things.' });
   api.updateJobApplyRowInfo.mockResolvedValue({});
   api.tailorJobApplyRow.mockResolvedValue({ tailored: {} });
@@ -77,7 +80,7 @@ describe('JobSidePanel', () => {
     expect(api.askResumeJobScreening).not.toHaveBeenCalled();
   });
 
-  it('one card per profile comes before the collapsed description; the model is small text until "change"', async () => {
+  it('one card per profile comes before the collapsed description; the model is plain text until its settings button is pressed', async () => {
     renderPanel(row([tailoredAna, prof('Raj', 'needs_tailor')]), 'tailored');
     await screen.findByRole('group', { name: 'Ana cover letter' });
     const cards = screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'));
@@ -88,11 +91,11 @@ describe('JobSidePanel', () => {
     expect(jd.getAttribute('aria-expanded')).toBe('false');
     expect(within(screen.getByRole('region', { name: 'Raj profile' })).getByRole('button', { name: 'Tailor Raj' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Download Ana PDF' })).toBeTruthy();
-    expect(screen.getAllByText(/Sonnet 5\.5 ·/).length).toBeGreaterThan(1);
+    expect(screen.getAllByText('Sonnet 5.5').length).toBeGreaterThan(1);
     expect(screen.queryByText('Write with')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Change cover letter model' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cover letter model settings' }));
     expect(screen.getByText('Write with')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Change answer model' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Answer model settings' }));
     expect(screen.getByText('Answer with')).toBeTruthy();
     fireEvent.click(jd);
     expect(await screen.findByText('Build things.')).toBeTruthy();
@@ -212,10 +215,44 @@ describe('JobSidePanel', () => {
     expect(within(card).getByText('Ana_Acme.pdf')).toBeTruthy();
     expect(within(card).getByRole('heading', { name: 'Cover letter' }).className).toContain('text-[13px] font-semibold');
     expect(within(card).queryByText(/Answers \(/)).toBeNull();
-    // one primary per card: Ready to apply ✓; writing and answering are secondary
-    expect(within(card).getByRole('button', { name: 'Write cover letter' }).className).toContain('btn-outline');
-    expect(within(card).getByRole('button', { name: 'Answer questions' }).className).toContain('btn-outline');
+    // the two most-used actions share the blue accent button; green stays for the status step "Ready to apply ✓"
+    expect(within(card).getByRole('button', { name: 'Write cover letter' }).className).toContain('btn-accent');
+    expect(within(card).getByRole('button', { name: 'Answer questions' }).className).toContain('btn-accent');
     expect(within(card).getAllByRole('button').filter((b) => b.className.includes('btn-success')).map((b) => b.textContent)).toEqual(['Ready to apply ✓']);
+  });
+
+  it('the card header holds the profile name and its status together and is set to stick to the top while that card scrolls', async () => {
+    renderPanel(row([tailoredAna, prof('Raj', 'needs_tailor')]), 'tailored');
+    const card = await screen.findByRole('region', { name: 'Ana profile' });
+    const header = within(card).getByRole('heading', { name: 'Ana' }).closest('header')!;
+    expect(within(header).getByText('Tailored')).toBeTruthy();
+    // jsdom has no layout: that it really stays put (flush under the panel title) while the panel scrolls is measured in the browser sandbox
+    expect(header.className).toContain('sticky');
+  });
+
+  it('the paste box and its Answer button sit above the answers, so the button does not move down as answers pile up', async () => {
+    api.getResumeJob.mockResolvedValue({ _id: 'j1', status: 'completed', coverLetterText: '', screeningPairs: [{ question: 'Q1?', answer: 'A1.' }, { question: 'Q2?', answer: 'A2.' }] });
+    renderPanel(row([tailoredAna]), 'tailored');
+    const answers = await screen.findByRole('list', { name: 'Answers' });
+    const follows = (el: HTMLElement) => !!(el.compareDocumentPosition(answers) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(screen.getByLabelText('Paste the questions'))).toBe(true);
+    expect(follows(screen.getByRole('button', { name: 'Answer questions' }))).toBe(true);
+  });
+
+  it("every card copies its own profile's cover letter and answers", async () => {
+    api.getResumeJob.mockImplementation(async (id: string) => ({
+      _id: id, status: 'completed', coverLetterText: id === 'j1' ? 'Letter for Ana' : 'Letter for Raj',
+      screeningPairs: id === 'j2' ? [{ question: 'Q?', answer: 'Raj answer' }] : [],
+    }));
+    renderPanel(row([tailoredAna, prof('Raj', 'tailored', { tailoredJobId: 'j2', file: 'Raj.pdf' })]), 'tailored');
+    const raj = await screen.findByRole('region', { name: 'Raj profile' });
+    fireEvent.click(await within(raj).findByRole('button', { name: 'Copy cover letter' }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('Letter for Raj'));
+    fireEvent.click(within(raj).getByText('Raj answer'));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('Raj answer'));
+    const ana = screen.getByRole('region', { name: 'Ana profile' });
+    fireEvent.click(await within(ana).findByRole('button', { name: 'Copy cover letter' }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('Letter for Ana'));
   });
 
   it('reports unsaved work: pasted questions and a description edit', async () => {

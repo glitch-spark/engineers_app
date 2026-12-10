@@ -700,7 +700,7 @@ function ScreeningPanel({
                   </span>
                 ))}
             </div>
-            <div className="text-xs text-muted truncate">{job.profileName}</div>
+            <div className="truncate text-sm font-medium text-body">{job.profileName}</div>
             {job.screeningLlmProvider && (
               <div className="mt-1">
                 <span className="text-[11px] text-muted mr-1">Last Q&amp;A:</span>
