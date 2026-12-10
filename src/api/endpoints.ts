@@ -646,12 +646,8 @@ export interface DayPlan {
   submitted: boolean;
   /** The plan owner's profiles (archived included), by name. */
   profiles?: PlanProfile[];
-  /** Self bids recorded by the Bid Track extension this day, per profile (shown next to typed in the pilot). */
-  trackedSelfByProfile?: Record<string, number>;
-  /** Profiles already on tracked self bids this day: their typed number is "other applies" (not captured). */
-  trackedProfiles?: string[];
-  /** Those profiles' "other applies" as saved. */
-  selfOtherByProfile?: Record<string, number>;
+  /** The day's self bids are Bid Track's counts (read-only, like bidder bids), not typed. */
+  selfTracked?: boolean;
   /** Whether the day's week has a saved weekly plan (draft saves need one). */
   weekSaved: boolean;
   /**

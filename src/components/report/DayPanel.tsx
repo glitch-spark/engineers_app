@@ -8,7 +8,6 @@ import SidePanel from '../SidePanel';
 import GoalDoneFields from './GoalDoneFields';
 import ItemRow, { kept, resultBody } from './ItemRow';
 import type { RowResult } from './ItemRow';
-import { formSelfBids } from '../../lib/selfBids';
 
 interface FollowUp {
   done: Counts;
@@ -58,11 +57,7 @@ export default function DayPanel({
   useEffect(() => {
     if (!data) return;
     // Only listed profiles: a deleted one's bids would make the save fail.
-    const listed = withListedProfiles(data.done, data.profiles);
-    // Profiles on tracked self bids edit "other applies"; the saved day holds tracked + other for them.
-    const done = data.trackedProfiles?.length
-      ? { ...listed, bidsSelfByProfile: formSelfBids(listed.bidsSelfByProfile ?? {}, data.trackedProfiles, data.selfOtherByProfile ?? {}) }
-      : listed;
+    const done = withListedProfiles(data.done, data.profiles);
     const results = Object.fromEntries(
       data.items.filter(kept).map((i) => [i.id, { done: i.result?.done ?? false, value: i.result?.value ?? null, entries: i.result?.entries ?? [], text: i.result?.text ?? '', choice: i.result?.choice ?? null }]),
     );
@@ -191,8 +186,7 @@ export default function DayPanel({
             onDone={editable ? (done) => setForm({ ...form, done }) : undefined}
             stages={data.interviews.stages}
             profiles={data.profiles}
-            tracked={data.trackedSelfByProfile}
-            trackedProfiles={data.trackedProfiles}
+            selfTracked={data.selfTracked}
             showDone={canFollowUp}
             readOnly={!editable}
           />

@@ -1,7 +1,8 @@
 import type { Counts, InterviewStages, PlanProfile } from '../../api/endpoints';
 import { preSplitSelf, REGION_FIELD, selfRegionsTotal, SELF_REGIONS, withProfileBids, withSelfRegion, type SelfRegionField } from '../../lib/reportWeek';
 import { stageBadgeClass } from '../../lib/stageBadge';
-import { profileSelfLine } from '../../lib/selfBids';
+
+const BID_TRACK = 'Counted by Bid Track';
 
 const STAGE_LABELS: Record<string, string> = {
   intro: 'Intro', tech: 'Tech', hiring: 'Hiring', panel: 'Panel', final: 'Final',
@@ -69,7 +70,8 @@ function StageChips({ stages }: { stages?: Record<string, number> }) {
  *
  *  Bids: goal and done are typed; self bids per region (US, EU, LATAM), which
  *  add up to the self total. With `profiles` (the day follow-up), self bids are
- *  typed per profile and the region rows turn into read-only sums. Interviews: the goal is typed on the week
+ *  typed per profile and the region rows turn into read-only sums. With `selfTracked` (and `bidderAuto`) Done comes
+ *  from Bid Track, read-only. Interviews: the goal is typed on the week
  *  only; done always comes from the Interviews page (read-only, with stages).
  */
 export default function GoalDoneFields({
@@ -83,8 +85,7 @@ export default function GoalDoneFields({
   showInterviewGoal = false,
   readOnly = false,
   adminEdit = false,
-  tracked = {},
-  trackedProfiles = [],
+  selfTracked = false,
   bidderAuto,
 }: {
   goal: Counts;
@@ -98,9 +99,8 @@ export default function GoalDoneFields({
   readOnly?: boolean;
   /** The admin plans: the self total is typed; the region split and the caller goal belong to the person. */
   adminEdit?: boolean;
-  /** Self bids the extension recorded per profile, and the profiles already on tracked counts. */
-  tracked?: Record<string, number>;
-  trackedProfiles?: string[];
+  /** Self bids counted by Bid Track: shown read-only instead of typed, like `bidderAuto`. */
+  selfTracked?: boolean;
   /** Bidder bids counted by the system: shown read-only instead of typed. */
   bidderAuto?: number;
 }) {
@@ -139,10 +139,10 @@ export default function GoalDoneFields({
       <span className="pt-2 text-sm text-body">{label}</span>
       {goalCell(field, `Bids ${label.toLowerCase()}`)}
       {showDone && (
-        perProfile && field !== 'bidsBidder' ? (
-          <ValueBox value={done[field] ?? 0} title={`Sum of your ${SELF_REGIONS.find((r) => r.field === field)?.label} profiles`} />
+        (perProfile || selfTracked) && field !== 'bidsBidder' ? (
+          <ValueBox value={done[field] ?? 0} title={selfTracked ? BID_TRACK : `Sum of your ${SELF_REGIONS.find((r) => r.field === field)?.label} profiles`} />
         ) : field === 'bidsBidder' && bidderAuto !== undefined ? (
-          <ValueBox value={bidderAuto} title="Counted from the bidder's work" />
+          <ValueBox value={bidderAuto} title={BID_TRACK} />
         ) : readOnly || !onDone ? (
           <ValueBox value={done[field] ?? 0} />
         ) : (
@@ -157,7 +157,7 @@ export default function GoalDoneFields({
   // Typed per profile, the self total also holds the other regions' bids: not pre-split.
   const preSplitDone = showDone && !(perProfile && typedPerProfile) ? preSplitSelf(done) : 0;
   // Only a pre-split day followed up by region is replaced by typing a region.
-  const replacedByRegion = !readOnly && !!onDone && !perProfile && !typedPerProfile && preSplitDone > 0;
+  const replacedByRegion = !readOnly && !!onDone && !selfTracked && !perProfile && !typedPerProfile && preSplitDone > 0;
   const preSplitRow = (preSplitGoal > 0 || preSplitDone > 0) && (
     <div className={`${row} py-1`}>
       <div className="min-w-0 pt-2 text-sm text-body">
@@ -181,19 +181,12 @@ export default function GoalDoneFields({
 
   const profileRow = (p: PlanProfile) => {
     const label = `Self · ${p.name} (${regionLabel(p)})`;
-    const line = profileSelfLine(p.id, tracked, trackedProfiles);
-    const onTracked = trackedProfiles.includes(p.id);
     return (
       <div key={p.id} className={`${row} py-1`}>
-        <span className="min-w-0 break-words pt-2 text-sm text-body">
-          {label}
-          {line && (
-            <span className={`block text-[11px] ${onTracked ? 'text-emerald-700 dark:text-emerald-300' : 'text-muted'}`}>{line}</span>
-          )}
-        </span>
+        <span className="min-w-0 break-words pt-2 text-sm text-body">{label}</span>
         <span className="pt-2 text-right text-xs text-muted">—</span>
-        {readOnly || !onDone ? (
-          <ValueBox value={byProfile[p.id] ?? 0} />
+        {readOnly || !onDone || selfTracked ? (
+          <ValueBox value={byProfile[p.id] ?? 0} title={selfTracked ? BID_TRACK : undefined} />
         ) : (
           <NumberInput
             value={byProfile[p.id] ?? 0}
@@ -206,7 +199,7 @@ export default function GoalDoneFields({
   };
 
   // A day saved by region, before typing per profile existed.
-  const savedByRegion = perProfile && !readOnly && !!onDone && !typedPerProfile && selfRegionsTotal(done) > 0;
+  const savedByRegion = perProfile && !readOnly && !!onDone && !selfTracked && !typedPerProfile && selfRegionsTotal(done) > 0;
 
   const interviewRow = (field: 'interviewsSelf' | 'interviewsCaller', label: string, chips?: Record<string, number>) => (
     <div key={field} className={`${row} py-1`}>
