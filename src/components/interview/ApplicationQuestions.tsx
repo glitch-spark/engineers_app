@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { Check, ChevronDown, ChevronRight, Copy, Loader2, MessageSquareText, PenLine, RefreshCw, Settings } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import type { ResumeJob, ScreeningPair } from '../../api/endpoints';
 import ModelSelect from '../ModelSelect';
@@ -49,49 +49,116 @@ export function LlmProviderBadge({
   );
 }
 
-const PICK_KEY = (what: string) => `model-pick-open:${what}`;
+/** The three most-used actions (write the letter, copy it, answer the questions): the blue accent button, a larger target. */
+const PRIMARY = 'btn-accent min-h-[40px] px-4 shadow-sm';
 
-/**
- * "Sonnet 5.5 · change": the model a button will use, as muted text; "change" reveals the provider and model selects
- * inline. Once revealed it stays open for the rest of the session (per kind: cover letter / answer).
- */
-function ModelPick({ label, what, choice, disabled }: { label: string; what: string; choice: ModelChoice; disabled: boolean }) {
-  const [open, setOpen] = useState(() => { try { return sessionStorage.getItem(PICK_KEY(what)) === '1'; } catch { return false; } });
-  if (open) return <div className="w-full"><ModelSelect label={label} choice={choice} disabled={disabled} /></div>;
-  const name = (choice.options.find((o) => o.id === choice.value)?.label ?? 'Default model').replace(/^Claude /, '');
-  const reveal = () => {
-    try { sessionStorage.setItem(PICK_KEY(what), '1'); } catch { /* not remembered */ }
-    setOpen(true);
-  };
-  return (
-    <span className="text-[13px] text-muted">
-      {name} · <button type="button" className="link text-[13px]" aria-label={`Change ${what} model`} onClick={reveal}>change</button>
-    </span>
-  );
-}
-
-async function copy(text: string, done: string) {
+/** Puts text on the clipboard; true when it worked (the caller then shows "Copied"). */
+async function copy(text: string, done: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     notify.success(done);
+    return true;
   } catch {
     notify.error('Failed to copy');
+    return false;
   }
 }
 
-function ScreeningPairsBlock({ pairs }: { pairs: ScreeningPair[] }) {
+/** "Copied" for a moment after a successful copy: `flash()` starts it. One flag per button or block. */
+function useCopied(ms = 1600): [boolean, () => void] {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const flash = useCallback(() => {
+    setCopied(true);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setCopied(false), ms);
+  }, [ms]);
+  return [copied, flash];
+}
+
+/**
+ * Text that copies when pressed: click anywhere on it. A selection made inside it (dragging over part of the text)
+ * is left alone, so part of it can still be copied by hand. The visually hidden button is the keyboard and
+ * screen-reader way in ("Copy answer 2"); its click reaches the block's handler, so it copies once.
+ */
+function CopyBlock({ text, label, done, className = '', children }: {
+  text: string;
+  /** What the hidden button names: "Copy <label>". */
+  label: string;
+  /** The toast. */
+  done: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const block = useRef<HTMLDivElement>(null);
+  const [copied, flash] = useCopied();
+  async function press(e: ReactMouseEvent) {
+    const sel = window.getSelection();
+    const viaButton = !!(e.target as HTMLElement).closest('button');
+    // Text selected inside (or across) this block: the click that ends a drag-select must not replace it with a copy.
+    const selecting = !!sel && !sel.isCollapsed && sel.rangeCount > 0 && !!block.current && sel.getRangeAt(0).intersectsNode(block.current);
+    if (selecting && !viaButton) return;
+    if (await copy(text, done)) flash();
+  }
   return (
-    <ol aria-label="Answers" className="space-y-2">
-      {pairs.map((p, i) => (
-        <li key={i} className="space-y-1 rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-900/60">
-          <p className="whitespace-pre-wrap text-[13px] font-semibold text-strong">{p.question}</p>
-          <p className="whitespace-pre-wrap text-sm leading-relaxed text-body">{p.answer}</p>
-          <button type="button" className="link text-[13px]" aria-label={`Copy answer ${i + 1}`} onClick={() => void copy(p.answer, 'Answer copied')}>
-            Copy
-          </button>
-        </li>
-      ))}
-    </ol>
+    <div ref={block} onClick={(e) => void press(e)}
+      className={`group relative cursor-pointer rounded-xl border p-3 text-sm leading-relaxed text-body transition-colors focus-within:ring-2 focus-within:ring-sky-600 dark:focus-within:ring-sky-400 ${
+        copied
+          ? 'border-emerald-500 bg-emerald-50 dark:border-emerald-600 dark:bg-emerald-950/30'
+          : 'border-zinc-200 bg-zinc-50 hover:border-sky-400 hover:bg-sky-50/60 dark:border-zinc-800 dark:bg-zinc-900/60 dark:hover:border-sky-600 dark:hover:bg-sky-950/30'
+      } ${className}`}>
+      {children}
+      <span aria-hidden className={`pointer-events-none absolute right-2 top-2 rounded-md px-1.5 py-0.5 text-[11px] font-semibold shadow-sm ${
+        copied
+          ? 'bg-emerald-600 text-white'
+          : 'bg-white text-sky-700 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 dark:bg-zinc-900 dark:text-sky-300'
+      }`}>
+        {copied ? 'Copied ✓' : 'Click to copy'}
+      </span>
+      <button type="button" className="sr-only" aria-label={`Copy ${label}`}>Copy</button>
+    </div>
+  );
+}
+
+/**
+ * A row of actions with the model they will use at its right: the name as plain text and a settings button that folds
+ * the provider and model selects open and closed. Models are rarely switched, so it starts closed every time (nothing
+ * is remembered between cards).
+ */
+function ActionRow({ what, label, choice, disabled, children }: {
+  /** "cover letter" / "answer": names the settings button. */
+  what: string;
+  /** The select's label ("Write with"). */
+  label: string;
+  choice: ModelChoice;
+  disabled: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const name = (choice.options.find((o) => o.id === choice.value)?.label ?? '').replace(/^Claude /, '');
+  const canPick = choice.loading || choice.options.length > 0;
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {children}
+        <span className="ml-auto inline-flex items-center gap-1 text-[13px] text-muted">
+          <span title={`${what} model`}>{name || (choice.loading ? '' : 'Default model')}</span>
+          {canPick && (
+            <button type="button" className={`btn-icon ${open ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100' : ''}`}
+              aria-label={`${what.charAt(0).toUpperCase()}${what.slice(1)} model settings`} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((v) => !v)}>
+              <Settings size={16} aria-hidden />
+            </button>
+          )}
+        </span>
+      </div>
+      {open && (
+        <div id={panelId} className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-zinc-900/60">
+          <ModelSelect label={label} choice={choice} disabled={disabled} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -228,23 +295,25 @@ function unwrapScreeningAnswer(raw: string, index = 0): string {
   return decodeAnswerEscapes(text);
 }
 
-const SOFT_BOX = 'rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm leading-relaxed text-body dark:border-zinc-800 dark:bg-zinc-900/60';
-
 /**
- * Cover letter for one tailored resume, written only when its button is pressed. Before: one line, "Write cover
- * letter" and the model ("Sonnet 5.5 · change"). After: the letter in a soft box with Copy and Regenerate.
+ * Cover letter for one tailored resume, written only when its button is pressed. Before: one big "Write cover letter".
+ * After: "Copy cover letter" (and Regenerate) over a folded letter: people copy it without reading it again, so the text
+ * opens only on request, and clicking the opened text copies it too.
  */
 export function CoverLetterSection({ job, onChanged, showProvider = false }: {
   job: ResumeJob; onChanged: () => void;
-  /** "Written by <provider badge>" under the letter (the Generated page). */
+  /** "Written by <provider badge>" under the opened letter (the Generated page). */
   showProvider?: boolean;
 }) {
   const titleId = useId();
   const coverLetterModel = useModelChoice('cover_letter');
   const [regenerating, setRegenerating] = useState(false);
+  const [open, setOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [copied, flash] = useCopied();
   const coverLetterHistory = job.coverLetterHistory ?? [];
   const text = job.coverLetterText || '';
+  const words = text.trim() ? text.trim().split(/\s+/).length : 0;
 
   async function write() {
     setRegenerating(true);
@@ -263,52 +332,72 @@ export function CoverLetterSection({ job, onChanged, showProvider = false }: {
   }
 
   if (!text && job.status !== 'completed') return null;
-  const button = (
-    <button type="button" className="btn-outline btn-sm" onClick={() => void write()} disabled={regenerating}>
-      {regenerating ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Writing...</> : text ? 'Regenerate' : 'Write cover letter'}
-    </button>
-  );
+  const writing = <><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Writing...</>;
+  const letterId = `${titleId}-letter`;
   return (
     <section className="space-y-2">
+      <ActionRow what="cover letter" label={text ? 'Regenerate with' : 'Write with'} choice={coverLetterModel} disabled={regenerating}>
+        {text ? (
+          <>
+            <button type="button" className={PRIMARY} onClick={() => void copy(text, 'Cover letter copied').then((ok) => { if (ok) flash(); })}>
+              {copied ? <><Check className="h-4 w-4" aria-hidden /> Copied</> : <><Copy className="h-4 w-4" aria-hidden /> Copy cover letter</>}
+            </button>
+            <button type="button" className="btn-outline btn-sm" onClick={() => void write()} disabled={regenerating}>
+              {regenerating ? writing : <><RefreshCw className="h-3.5 w-3.5" aria-hidden /> Regenerate</>}
+            </button>
+          </>
+        ) : (
+          <button type="button" className={PRIMARY} onClick={() => void write()} disabled={regenerating}>
+            {regenerating ? writing : <><PenLine className="h-4 w-4" aria-hidden /> Write cover letter</>}
+          </button>
+        )}
+      </ActionRow>
+      {job.coverLetterLlmFallbackReason && (
+        <p className="text-[13px] text-amber-800 dark:text-amber-300">Written by a fallback model: {job.coverLetterLlmFallbackReason}</p>
+      )}
       {text && (
         <>
-          <pre className={`max-h-64 overflow-y-auto whitespace-pre-wrap font-sans ${SOFT_BOX}`}>{text}</pre>
-          {showProvider && job.coverLetterLlmProvider && (
-            <div className="flex items-center gap-2">
-              <span className="text-[13px] text-muted">Written by</span>
-              <LlmProviderBadge provider={job.coverLetterLlmProvider} model={job.coverLetterLlmModel} fallbackUsed={job.coverLetterLlmFallbackUsed} />
+          <button type="button" className="inline-flex items-center gap-1 rounded-md py-0.5 text-[13px] font-medium text-muted hover:text-strong"
+            aria-expanded={open} aria-controls={letterId} onClick={() => setOpen((v) => !v)}>
+            {open ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
+            {open ? 'Hide' : 'Show'} cover letter <span className="font-normal">· {words} {words === 1 ? 'word' : 'words'}</span>
+          </button>
+          {open && (
+            <div id={letterId} className="space-y-2">
+              <CopyBlock text={text} label="cover letter" done="Cover letter copied">
+                <pre className="whitespace-pre-wrap font-sans">{text}</pre>
+              </CopyBlock>
+              {showProvider && job.coverLetterLlmProvider && (
+                <div className="flex items-center gap-2">
+                  <span className="text-[13px] text-muted">Written by</span>
+                  <LlmProviderBadge provider={job.coverLetterLlmProvider} model={job.coverLetterLlmModel} fallbackUsed={job.coverLetterLlmFallbackUsed} />
+                </div>
+              )}
+              {coverLetterHistory.length > 0 && (
+                <div className="space-y-2">
+                  <button type="button" onClick={() => setHistoryOpen((v) => !v)} className="link text-[13px]" aria-expanded={historyOpen} aria-controls={`${titleId}-cover-history`}>
+                    {historyOpen ? 'Hide' : 'Show'} previous versions ({coverLetterHistory.length})
+                  </button>
+                  {historyOpen && (
+                    <ul id={`${titleId}-cover-history`} className="space-y-2">
+                      {coverLetterHistory.map((v, i) => (
+                        <li key={`${v.createdAt}-${i}`}>
+                          <CopyBlock text={v.text} label={`previous version ${i + 1}`} done="Cover letter copied">
+                            <div className="mb-1.5 flex items-center justify-between gap-2 pr-24 text-[13px] text-muted">
+                              <span className="truncate" title={v.model}>{v.model || v.provider}</span>
+                              <span className="whitespace-nowrap">{new Date(v.createdAt).toLocaleString()}</span>
+                            </div>
+                            <pre className="whitespace-pre-wrap font-sans text-[13px] leading-relaxed">{v.text}</pre>
+                          </CopyBlock>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
             </div>
           )}
-          {job.coverLetterLlmFallbackReason && (
-            <p className="text-[13px] text-amber-800 dark:text-amber-300">Written by a fallback model: {job.coverLetterLlmFallbackReason}</p>
-          )}
         </>
-      )}
-      <div className="flex flex-wrap items-center gap-3">
-        {text && <button type="button" className="btn-outline btn-sm" onClick={() => void copy(text, 'Cover letter copied')}>Copy</button>}
-        {button}
-        <ModelPick label={text ? 'Regenerate with' : 'Write with'} what="cover letter" choice={coverLetterModel} disabled={regenerating} />
-      </div>
-      {coverLetterHistory.length > 0 && (
-        <div className="space-y-2">
-          <button type="button" onClick={() => setHistoryOpen((v) => !v)} className="link text-[13px]" aria-expanded={historyOpen} aria-controls={`${titleId}-cover-history`}>
-            {historyOpen ? 'Hide' : 'Show'} previous versions ({coverLetterHistory.length})
-          </button>
-          {historyOpen && (
-            <ul id={`${titleId}-cover-history`} className="space-y-2">
-              {coverLetterHistory.map((v, i) => (
-                <li key={`${v.createdAt}-${i}`} className={`space-y-1.5 ${SOFT_BOX}`}>
-                  <div className="flex items-center justify-between gap-2 text-[13px] text-muted">
-                    <span className="truncate" title={v.model}>{v.model || v.provider}</span>
-                    <span className="whitespace-nowrap">{new Date(v.createdAt).toLocaleString()}</span>
-                  </div>
-                  <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap font-sans text-[13px] leading-relaxed">{v.text}</pre>
-                  <button type="button" className="link text-[13px]" onClick={() => void copy(v.text, 'Cover letter copied')}>Copy</button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
       )}
     </section>
   );
@@ -317,7 +406,10 @@ export function CoverLetterSection({ job, onChanged, showProvider = false }: {
 /** Question and answer blocks, as "Copy all answers" copies them. */
 export const answersText = (pairs: ScreeningPair[]) => normalizeScreeningPairs(pairs).map((p) => `${p.question}\n${p.answer}`).join('\n\n');
 
-/** The saved screening answers of one tailored resume, each under its question; nothing until there are answers. */
+/**
+ * The saved screening answers of one tailored resume, each under its question; nothing until there are answers.
+ * Pressing an answer's block copies that answer (not its question).
+ */
 export function AnswersSection({ job }: { job: ResumeJob }) {
   const pairs = normalizeScreeningPairs(job.screeningPairs || []);
   if (!pairs.length) return null;
@@ -330,7 +422,17 @@ export function AnswersSection({ job }: { job: ResumeJob }) {
           Copy all answers
         </button>
       </div>
-      <ScreeningPairsBlock pairs={pairs} />
+      <p className="text-[13px] text-muted">Click an answer to copy it.</p>
+      <ol aria-label="Answers" className="space-y-2">
+        {pairs.map((p, i) => (
+          <li key={i}>
+            <CopyBlock text={p.answer} label={`answer ${i + 1}`} done="Answer copied" className="space-y-1">
+              <p className="whitespace-pre-wrap text-[13px] font-semibold text-strong">{p.question}</p>
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-body">{p.answer}</p>
+            </CopyBlock>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
@@ -397,25 +499,29 @@ export function AskForm({ job, onChanged, onDirty }: {
       )}
       {ignored.length > 0 && <p className="text-[13px] text-muted">Ignored answer choices: {ignored.join(', ')}. To keep one as a question, number it (e.g. 3. Gender).</p>}
       {n > MAX_QUESTIONS && <p className="text-[13px] text-amber-700 dark:text-amber-400">Up to {MAX_QUESTIONS} questions at a time: remove some, or answer them in two goes.</p>}
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn-outline btn-sm" onClick={() => void ask()} disabled={asking || n === 0 || n > MAX_QUESTIONS}>
-          {asking ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Answering...</> : n ? `Answer ${n} question${s}` : 'Answer questions'}
+      <ActionRow what="answer" label="Answer with" choice={screeningModel} disabled={asking}>
+        <button type="button" className={PRIMARY} onClick={() => void ask()} disabled={asking || n === 0 || n > MAX_QUESTIONS}>
+          {asking
+            ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Answering...</>
+            : <><MessageSquareText className="h-4 w-4" aria-hidden /> {n ? `Answer ${n} question${s}` : 'Answer questions'}</>}
         </button>
-        <ModelPick label="Answer with" what="answer" choice={screeningModel} disabled={asking} />
-      </div>
+      </ActionRow>
     </div>
   );
 }
 
-/** Cover letter, answers and the question box for one tailored resume. Nothing is requested until a button is pressed. */
+/**
+ * Cover letter, the question box and the answers for one tailored resume. Nothing is requested until a button is
+ * pressed. The question box and its button come first: they stay put as answers pile up below them.
+ */
 export default function ApplicationQuestions({ job, onChanged }: { job: ResumeJob; onChanged: () => void }) {
   return (
     <div className="space-y-4">
       <h3 className="text-[13px] font-semibold text-strong">Cover letter</h3>
       <CoverLetterSection job={job} onChanged={onChanged} />
       <h3 className="text-[13px] font-semibold text-strong">Application questions</h3>
-      <AnswersSection job={job} />
       <AskForm job={job} onChanged={onChanged} />
+      <AnswersSection job={job} />
     </div>
   );
 }

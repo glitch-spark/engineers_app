@@ -56,38 +56,44 @@ function ProfileCard({ p, rowId, focus, minMatch, onDownload, onTailored, onChan
   const bidTrack = p.appliedAt ? `Applied ${relativeTime(p.appliedAt, Date.now())} via Bid Track` : 'Not applied yet';
   return (
     <section ref={card} tabIndex={-1} aria-label={`${p.name} profile`} data-focused={focus || undefined}
-      className={`space-y-3 rounded-xl border border-zinc-200 p-4 outline-none dark:border-zinc-700 ${focus ? 'ring-2 ring-sky-400' : ''}`}>
-      <div>
-        <div className="flex items-center justify-between gap-3">
-          <h4 className="truncate text-[15px] font-semibold text-strong">{p.name}</h4>
-          <span className={`${PILL} ${TONE_CLASS[chipTone(p)]}`}>{statusLabel(p, minMatch)}</span>
+      className={`rounded-xl border-2 bg-white shadow-sm outline-none dark:bg-zinc-950 ${
+        focus ? 'border-sky-500 ring-2 ring-sky-300/70 dark:border-sky-400 dark:ring-sky-500/40' : 'border-zinc-300 dark:border-zinc-600'}`}>
+      {/* The header sticks to the top of the panel while this card scrolls, so a long card (letter, answers) still says whose it is.
+          -top-4 cancels the panel body's p-4 (SidePanel): a sticky box otherwise stops inside that padding, with text scrolling above it. */}
+      <header className="sticky -top-4 z-10 flex items-center justify-between gap-3 rounded-t-[0.7rem] border-b border-zinc-200 bg-zinc-100 px-4 py-2.5 dark:border-zinc-700 dark:bg-zinc-900">
+        <h4 className="truncate text-[15px] font-semibold text-strong">{p.name}</h4>
+        <span className={`${PILL} ${TONE_CLASS[chipTone(p)]}`}>{statusLabel(p, minMatch)}</span>
+      </header>
+      <div className="space-y-4 p-4">
+        <div className="space-y-2">
+          <p className="text-[13px] text-muted">{p.score != null && <span className={p.score >= minMatch ? 'font-semibold text-emerald-700 dark:text-emerald-400' : ''}>Match {p.score}</span>}{p.score != null && ' · '}{bidTrack}</p>
+          <div className="flex items-center justify-between gap-3 text-[13px]">
+            <span className="truncate text-muted">{p.file ?? 'No resume yet'}</span>
+            {p.tailoredJobId && <button type="button" className="btn-outline btn-sm" aria-label={`Download ${p.name} PDF`} onClick={() => onDownload([rowId], p.accountId)}>PDF ↓</button>}
+            {(p.state === 'needs_tailor' || p.state === 'failed') && <button type="button" className="btn-success btn-sm" aria-label={`Tailor ${p.name}`} disabled={busy} onClick={() => void tailor()}>{busy ? 'Tailoring…' : 'Tailor'}</button>}
+          </div>
         </div>
-        <p className="mt-0.5 text-[13px] text-muted">{p.score != null && <span className={p.score >= minMatch ? 'font-semibold text-emerald-700 dark:text-emerald-400' : ''}>Match {p.score}</span>}{p.score != null && ' · '}{bidTrack}</p>
+        {resume && data && (
+          <>
+            <div ref={letter} role="group" tabIndex={-1} aria-label={`${p.name} cover letter`} className="space-y-2 border-t border-zinc-200 pt-4 outline-none dark:border-zinc-700">
+              <h5 className={H}>Cover letter</h5>
+              <CoverLetterSection job={data} onChanged={() => { void mutate(); onChanged(); }} />
+            </div>
+            {/* The paste box and its button come before the answers: they stay put as answers pile up below. */}
+            <div role="group" aria-label={`${p.name} application questions`} className="space-y-4 border-t border-zinc-200 pt-4 dark:border-zinc-700">
+              <h5 className={H}>Application questions</h5>
+              <AskForm job={data} onDirty={askDirty} onChanged={() => { void mutate(); onChanged(); }} />
+              <AnswersSection job={data} />
+            </div>
+          </>
+        )}
+        {canMark(p) && (
+          <button type="button" className="btn-success w-full justify-center" aria-label={`Ready to apply: ${p.name}`} disabled={busy} onClick={() => void ready(true)}>Ready to apply ✓</button>
+        )}
+        {p.readyAt && !p.appliedAt && (
+          <p className="text-[13px] text-muted">Waiting for Bid Track to record the application · <button type="button" className="link text-[13px]" disabled={busy} onClick={() => void ready(false)}>Undo ready</button></p>
+        )}
       </div>
-      <div className="flex items-center justify-between gap-3 text-[13px]">
-        <span className="truncate text-muted">{p.file ?? 'No resume yet'}</span>
-        {p.tailoredJobId && <button type="button" className="btn-outline btn-sm" aria-label={`Download ${p.name} PDF`} onClick={() => onDownload([rowId], p.accountId)}>PDF ↓</button>}
-        {(p.state === 'needs_tailor' || p.state === 'failed') && <button type="button" className="btn-success btn-sm" aria-label={`Tailor ${p.name}`} disabled={busy} onClick={() => void tailor()}>{busy ? 'Tailoring…' : 'Tailor'}</button>}
-      </div>
-      {resume && data && (
-        <>
-          <div ref={letter} role="group" tabIndex={-1} aria-label={`${p.name} cover letter`} className="space-y-2 outline-none">
-            <h5 className={H}>Cover letter</h5>
-            <CoverLetterSection job={data} onChanged={() => { void mutate(); onChanged(); }} />
-          </div>
-          <div role="group" aria-label={`${p.name} application questions`} className="space-y-2">
-            <h5 className={H}>Application questions</h5>
-            <AnswersSection job={data} />
-            <AskForm job={data} onDirty={askDirty} onChanged={() => { void mutate(); onChanged(); }} />
-          </div>
-        </>
-      )}
-      {canMark(p) && (
-        <button type="button" className="btn-success w-full justify-center" aria-label={`Ready to apply: ${p.name}`} disabled={busy} onClick={() => void ready(true)}>Ready to apply ✓</button>
-      )}
-      {p.readyAt && !p.appliedAt && (
-        <p className="text-[13px] text-muted">Waiting for Bid Track to record the application · <button type="button" className="link text-[13px]" disabled={busy} onClick={() => void ready(false)}>Undo ready</button></p>
-      )}
     </section>
   );
 }
@@ -185,7 +191,7 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, on
           {warning && <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[13px] text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{warning}</div>}
         </div>
 
-        <section className="space-y-3">
+        <section className="space-y-5">
           <h3 className={h3}>Profiles</h3>
           {profiles.map((p) => (
             <ProfileCard key={`${rowId}:${p.accountId}`} p={p} rowId={rowId} onDirty={askDirty} focus={p.accountId === focusAccountId} minMatch={minMatch} onDownload={onDownload}

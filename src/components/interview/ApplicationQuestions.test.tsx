@@ -20,6 +20,11 @@ const paste = (text: string) => fireEvent.change(box(), { target: { value: text 
 const found = () => within(screen.getByRole('list', { name: 'Questions found' })).getAllByRole('listitem').map((li) => li.textContent);
 const writeText = vi.fn();
 
+const LETTER = 'Dear Acme,\n\nI would love to join.'; // 7 words
+const PAIRS = [{ question: 'Why us?', answer: 'Because.' }, { question: 'Notice?', answer: 'Two weeks.' }];
+const answerItems = () => within(screen.getByRole('list', { name: 'Answers' })).getAllByRole('listitem');
+const showLetter = () => fireEvent.click(screen.getByRole('button', { name: /Show cover letter/ }));
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -28,10 +33,11 @@ beforeEach(() => {
     models: [model('sonnet', 'Claude Sonnet 5.5', true), model('haiku', 'Claude Haiku 5.5'), model('opus', 'Claude Opus 5.5')],
   }));
   api.askResumeJobScreening.mockResolvedValue({ pairs: [] });
+  api.regenerateCoverLetter.mockResolvedValue({});
   writeText.mockResolvedValue(undefined);
   Object.assign(navigator, { clipboard: { writeText } });
 });
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { window.getSelection()?.removeAllRanges(); cleanup(); vi.clearAllMocks(); });
 
 describe('Application questions box', () => {
   it('generates nothing on open and offers "Write cover letter"', async () => {
@@ -45,39 +51,119 @@ describe('Application questions box', () => {
     expect(api.regenerateCoverLetter).not.toHaveBeenCalled();
   });
 
-  it('cover letter and answers default to Sonnet 5.5 as small text; "change" reveals provider + model inline and stays open this session', async () => {
-    renderBox();
-    await waitFor(() => expect(screen.getAllByText(/Sonnet 5\.5 ·/)).toHaveLength(2));
-    expect(screen.queryByRole('combobox')).toBeNull(); // no provider toggle or model select until asked
-    fireEvent.click(screen.getByRole('button', { name: 'Change cover letter model' }));
-    const pick = await screen.findByRole('combobox', { name: /Write with/ }) as HTMLSelectElement;
-    expect(pick.value).toBe('sonnet');
-    expect(screen.getByRole('button', { name: 'Change answer model' })).toBeTruthy(); // the other one stays compact
-    cleanup();
-    renderBox();
-    expect(await screen.findByRole('combobox', { name: /Write with/ })).toBeTruthy();
+  describe('model settings', () => {
+    it('show the model as plain text; the settings button opens provider + model for that one action and closes them again', async () => {
+      renderBox();
+      await waitFor(() => expect(screen.getAllByText('Sonnet 5.5')).toHaveLength(2)); // cover letter + answers, default model
+      expect(screen.queryByRole('combobox')).toBeNull(); // no provider toggle or model select until asked
+      const gear = screen.getByRole('button', { name: 'Cover letter model settings' });
+      expect(gear.getAttribute('aria-expanded')).toBe('false');
+      fireEvent.click(gear);
+      expect(gear.getAttribute('aria-expanded')).toBe('true');
+      expect(((await screen.findByRole('combobox', { name: /Write with/ })) as HTMLSelectElement).value).toBe('sonnet');
+      expect(screen.queryByRole('combobox', { name: /Answer with/ })).toBeNull(); // the answer model stays closed
+      fireEvent.click(gear);
+      expect(screen.queryByRole('combobox')).toBeNull();
+    });
+
+    it('are closed again on the next card: opening them once keeps nothing open for the session', async () => {
+      renderBox();
+      fireEvent.click(await screen.findByRole('button', { name: 'Cover letter model settings' }));
+      expect(await screen.findByRole('combobox', { name: /Write with/ })).toBeTruthy();
+      cleanup();
+      renderBox();
+      await screen.findByRole('button', { name: 'Cover letter model settings' });
+      expect(screen.queryByRole('combobox')).toBeNull();
+    });
+
+    it('a model picked there is the one "Write cover letter" sends, and the text shows it', async () => {
+      renderBox();
+      fireEvent.click(await screen.findByRole('button', { name: 'Cover letter model settings' }));
+      fireEvent.change(await screen.findByRole('combobox', { name: /Write with/ }), { target: { value: 'haiku' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Write cover letter' }));
+      await waitFor(() => expect(api.regenerateCoverLetter).toHaveBeenCalledWith('j1', { model: 'haiku' }));
+      expect(screen.getByText('Haiku 5.5')).toBeTruthy();
+    });
+
+    it('a pick remembered before the Sonnet default (old key) is not used: cover letter and answer picks start on v2', async () => {
+      localStorage.setItem('resume-model:u1:cover_letter', 'opus');
+      localStorage.setItem('resume-model:u1:screening', 'opus');
+      renderBox();
+      await waitFor(() => expect(screen.getAllByText('Sonnet 5.5')).toHaveLength(2));
+    });
   });
 
-  it('after writing: the letter in a box with Copy and Regenerate; answers listed once there are some', async () => {
-    renderBox(job({ coverLetterText: 'Dear Acme', screeningPairs: [{ question: 'Why?', answer: 'Because.' }] }));
-    expect(screen.getByText('Dear Acme')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith('Dear Acme'));
-    expect(screen.getByRole('button', { name: 'Regenerate' })).toBeTruthy();
-    expect(screen.getByText('Answers (1)')).toBeTruthy();
-  });
+  describe('cover letter', () => {
+    it('is folded once written: the text is hidden, "Show cover letter" opens it with a word count, "Hide" folds it again', async () => {
+      renderBox(job({ coverLetterText: LETTER }));
+      expect(screen.queryByText(/I would love to join/)).toBeNull();
+      const toggle = screen.getByRole('button', { name: /Show cover letter/ });
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(toggle.textContent).toContain('7 words');
+      fireEvent.click(toggle);
+      expect(screen.getByText(/I would love to join/)).toBeTruthy();
+      expect(screen.getByRole('button', { name: /Hide cover letter/ }).getAttribute('aria-expanded')).toBe('true');
+      fireEvent.click(screen.getByRole('button', { name: /Hide cover letter/ }));
+      expect(screen.queryByText(/I would love to join/)).toBeNull();
+    });
 
-  it('the Generated page shows who wrote the letter (showProvider)', async () => {
-    render(<SWRConfig value={{ provider: () => new Map() }}><CoverLetterSection job={job({ coverLetterText: 'Dear Acme', coverLetterLlmProvider: 'anthropic', coverLetterLlmModel: 'claude-sonnet-5-5' } as never)} onChanged={vi.fn()} showProvider /></SWRConfig>);
-    expect(screen.getByText('Written by')).toBeTruthy();
-    expect(screen.getByText('Anthropic')).toBeTruthy();
-  });
+    it('"Copy cover letter" copies the whole letter without unfolding it', async () => {
+      renderBox(job({ coverLetterText: LETTER }));
+      fireEvent.click(screen.getByRole('button', { name: 'Copy cover letter' }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(LETTER));
+      expect(screen.queryByText(/I would love to join/)).toBeNull();
+    });
 
-  it('a pick remembered before the Sonnet default (old key) is not used: cover letter and answer picks start on v2', async () => {
-    localStorage.setItem('resume-model:u1:cover_letter', 'opus');
-    localStorage.setItem('resume-model:u1:screening', 'opus');
-    renderBox();
-    await waitFor(() => expect(screen.getAllByText(/Sonnet 5\.5 ·/)).toHaveLength(2));
+    it('clicking the unfolded letter itself copies it', async () => {
+      renderBox(job({ coverLetterText: LETTER }));
+      showLetter();
+      fireEvent.click(screen.getByText(/I would love to join/));
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(writeText).toHaveBeenCalledWith(LETTER);
+    });
+
+    it('selecting text inside the letter does not copy it, so part of it can be copied by hand', async () => {
+      renderBox(job({ coverLetterText: LETTER }));
+      showLetter();
+      const body = screen.getByText(/I would love to join/);
+      const range = document.createRange();
+      range.selectNodeContents(body);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      fireEvent.click(body); // the click that ends a drag-select
+      expect(writeText).not.toHaveBeenCalled();
+    });
+
+    it('with a letter, Regenerate (not "Write cover letter") writes again with the selected model', async () => {
+      renderBox(job({ coverLetterText: LETTER }));
+      expect(screen.queryByRole('button', { name: 'Write cover letter' })).toBeNull();
+      await screen.findAllByText('Sonnet 5.5'); // the model list has loaded: the default is what gets sent
+      fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
+      await waitFor(() => expect(api.regenerateCoverLetter).toHaveBeenCalledWith('j1', { model: 'sonnet' }));
+    });
+
+    it('previous versions sit inside the fold, and clicking one copies it', async () => {
+      const history = [{ text: 'Old letter', provider: 'anthropic', model: 'claude-sonnet-5-5', createdAt: '2026-12-09T10:00:00Z' }];
+      renderBox(job({ coverLetterText: LETTER, coverLetterHistory: history } as never));
+      expect(screen.queryByRole('button', { name: /previous versions/ })).toBeNull();
+      showLetter();
+      fireEvent.click(screen.getByRole('button', { name: /Show previous versions \(1\)/ }));
+      fireEvent.click(screen.getByText('Old letter'));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith('Old letter'));
+    });
+
+    it('a fallback-model warning stays visible while the letter is folded', async () => {
+      renderBox(job({ coverLetterText: LETTER, coverLetterLlmFallbackReason: 'Anthropic was unavailable' } as never));
+      expect(screen.getByText(/Written by a fallback model: Anthropic was unavailable/)).toBeTruthy();
+      expect(screen.queryByText(/I would love to join/)).toBeNull();
+    });
+
+    it('the Generated page shows who wrote the letter (showProvider), inside the unfolded letter', async () => {
+      render(<SWRConfig value={{ provider: () => new Map() }}><CoverLetterSection job={job({ coverLetterText: 'Dear Acme', coverLetterLlmProvider: 'anthropic', coverLetterLlmModel: 'claude-sonnet-5-5' } as never)} onChanged={vi.fn()} showProvider /></SWRConfig>);
+      showLetter();
+      expect(screen.getByText('Written by')).toBeTruthy();
+      expect(screen.getByText('Anthropic')).toBeTruthy();
+    });
   });
 
   it('a messy paste lists the questions it found, with a count', async () => {
@@ -102,7 +188,7 @@ describe('Application questions box', () => {
 
   it('Answer N questions sends the list in one request with the default model (Claude Sonnet 5.5), then clears the box', async () => {
     const onChanged = renderBox();
-    await waitFor(() => expect(screen.getAllByText(/Sonnet 5\.5 ·/)).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByText('Sonnet 5.5')).toHaveLength(2));
     paste('1. Why us?\n2. Notice period?');
     fireEvent.click(screen.getByRole('button', { name: 'Answer 2 questions' }));
     await waitFor(() => expect(api.askResumeJobScreening).toHaveBeenCalledTimes(1));
@@ -125,15 +211,52 @@ describe('Application questions box', () => {
     expect(screen.getByText(/Up to 10 questions at a time/)).toBeTruthy();
   });
 
-  it('each answer sits under its question with Copy; Copy all answers copies question and answer blocks', async () => {
-    renderBox(job({ screeningPairs: [{ question: 'Why us?', answer: 'Because.' }, { question: 'Notice?', answer: 'Two weeks.' }] }));
-    const answers = within(screen.getByRole('list', { name: 'Answers' })).getAllByRole('listitem');
-    expect(answers[0].textContent).toContain('Why us?');
-    expect(answers[0].textContent).toContain('Because.');
-    fireEvent.click(within(answers[1]).getByRole('button', { name: 'Copy answer 2' }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith('Two weeks.'));
-    fireEvent.click(screen.getByRole('button', { name: 'Copy all answers' }));
-    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('Why us?\nBecause.\n\nNotice?\nTwo weeks.'));
-    expect(screen.queryByRole('button', { name: /Regenerate/ })).toBeNull(); // re-asking appends: no per-answer regenerate
+  describe('answers', () => {
+    it('clicking an answer block copies just that answer, whichever line of it is hit; Copy all answers copies question and answer blocks', async () => {
+      renderBox(job({ screeningPairs: PAIRS }));
+      const answers = answerItems();
+      expect(answers[0].textContent).toContain('Why us?');
+      expect(answers[0].textContent).toContain('Because.');
+      fireEvent.click(within(answers[1]).getByText('Two weeks.'));
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(writeText).toHaveBeenLastCalledWith('Two weeks.'); // not "Notice?\nTwo weeks."
+      fireEvent.click(within(answers[0]).getByText('Why us?')); // the question line is part of the block
+      await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('Because.'));
+      fireEvent.click(screen.getByRole('button', { name: 'Copy all answers' }));
+      await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('Why us?\nBecause.\n\nNotice?\nTwo weeks.'));
+      expect(screen.queryByRole('button', { name: /Regenerate/ })).toBeNull(); // re-asking appends: no per-answer regenerate
+    });
+
+    it('keyboard and screen-reader users copy an answer with its own "Copy answer N" button, and it copies once, not twice', async () => {
+      renderBox(job({ screeningPairs: PAIRS }));
+      fireEvent.click(screen.getByRole('button', { name: 'Copy answer 2' }));
+      await waitFor(() => expect(writeText).toHaveBeenCalled());
+      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(writeText).toHaveBeenCalledWith('Two weeks.');
+    });
+
+    it('selecting text inside an answer does not copy the whole answer', async () => {
+      renderBox(job({ screeningPairs: PAIRS }));
+      const line = within(answerItems()[0]).getByText('Because.');
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      fireEvent.click(line);
+      expect(writeText).not.toHaveBeenCalled();
+    });
+
+    it('a copied answer says "Copied ✓" for a moment, then goes back; a copy the browser refuses never says it', async () => {
+      renderBox(job({ screeningPairs: PAIRS }));
+      const answers = answerItems();
+      fireEvent.click(within(answers[0]).getByText('Because.'));
+      expect(await within(answers[0]).findByText('Copied ✓')).toBeTruthy();
+      writeText.mockRejectedValueOnce(new Error('denied'));
+      fireEvent.click(within(answers[1]).getByText('Two weeks.'));
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+      await new Promise((r) => setTimeout(r, 20)); // the rejection settles
+      expect(within(answers[1]).queryByText('Copied ✓')).toBeNull();
+      await waitFor(() => expect(within(answers[0]).queryByText('Copied ✓')).toBeNull(), { timeout: 3000 });
+    });
   });
 });
