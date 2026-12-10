@@ -11,6 +11,8 @@ export interface User {
   /** ISO timestamps (UTC). Missing from older backends and cached sessions. */
   createdAt?: string | null;
   lastLoginAt?: string | null;
+  /** Job scraper Run now / Cancel run: admins, interview managers, and people an admin gave the right. Missing from older backends. */
+  canRunScraper?: boolean;
 }
 
 export interface LoginResponse {
