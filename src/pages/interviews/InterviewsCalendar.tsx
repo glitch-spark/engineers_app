@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import useSWR from 'swr';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import * as api from '../../api/endpoints';
+import Spinner from '../../components/Spinner';
+import { ErrorState } from '../../components/states';
 import type { InterviewRoundRow } from '../../api/endpoints';
 import type { Interview } from '../../components/interview/types';
 import { monthGrid, rangeFor, weekDays } from '../../lib/calendarLayout';
@@ -54,9 +56,11 @@ export default function InterviewsCalendar({
   const showPeriod = (v: 'week' | 'month', key: string) => update(filtersForCalendar(v, key, today));
   const range = rangeFor(view, anchor);
   const query = roundsQuery(filters, range, tz, { callers });
-  const { data, isLoading, isValidating } = useSWR(valid ? ['interview-rounds', JSON.stringify(query)] : null, () => api.listInterviewRounds(query), {
+  const { data, error, isLoading, isValidating, mutate } = useSWR(valid ? ['interview-rounds', JSON.stringify(query)] : null, () => api.listInterviewRounds(query), {
     keepPreviousData: true,
   });
+  // A failed request shows the error, never an empty week (that reads as "no interviews").
+  const failed = valid && !!error && !isLoading;
   const events = useMemo(() => {
     const base = toEvents(valid ? data?.rounds ?? [] : [], tz);
     return callers ? base.map((e) => ({ ...e, cls: callerChipClass(e.row, byId), detail: isUnassigned(e.row) ? callerLabel(e.row) : `${callerInitials(callerLabel(e.row))} ${callerLabel(e.row)}` })) : base;
@@ -76,12 +80,22 @@ export default function InterviewsCalendar({
       {/* The same days and filters as the grid below (a month counts its whole 6-week grid). */}
       <InterviewTotals query={summaryQuery(valid ? query : null, { callers, exclusiveTo: true })} status={filters.status} onStatus={(status) => update({ status })} />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
           <button type="button" className="btn-icon" onClick={() => go(-1)} aria-label={`Previous ${view}`}><ChevronLeft size={16} aria-hidden /></button>
           <button type="button" className="btn-outline btn-sm" onClick={() => showPeriod(view, today)}>Today</button>
           <button type="button" className="btn-icon" onClick={() => go(1)} aria-label={`Next ${view}`}><ChevronRight size={16} aria-hidden /></button>
-          <h2 className="ml-2 text-sm font-semibold tabular-nums" aria-live="polite">{rangeLabel(view, days, anchor)}</h2>
-          {isValidating && !loading && <span className="spinner spinner-sm ml-2" aria-label="Refreshing" />}
+          <h2 className="ml-2 min-w-0 truncate text-sm font-semibold tabular-nums" aria-live="polite">{rangeLabel(view, days, anchor)}</h2>
+          {isValidating && !loading && (
+            <span role="status" className="ml-2 inline-flex items-center">
+              <Spinner size="sm" className="text-sky-600 dark:text-sky-400" /><span className="sr-only">Refreshing</span>
+            </span>
+          )}
+          {/* Said next to the period, so an empty grid isn't mistaken for a failed one (and nothing moves). */}
+          {valid && !loading && !failed && events.length === 0 && (
+            <span role="status" className="ml-2 text-sm text-muted">
+              {callers ? `No caller rounds this ${view}${filters.caller ? ' for this caller' : ''}` : `No rounds this ${view}`}
+            </span>
+          )}
         </div>
         <div className="segmented" role="group" aria-label="Calendar view">
           {(['week', 'month'] as const).map((v) => (
@@ -96,27 +110,36 @@ export default function InterviewsCalendar({
       {!valid && (
         <p className="panel p-4 text-center text-sm text-muted">Pick a valid date range to see the calendar.</p>
       )}
-      <div className="relative" aria-busy={loading} hidden={!valid}>
-        {view === 'week' ? (
-          <>
-            <div className="hidden sm:block"><CalendarWeek days={days} events={events} tz={tz} onOpen={open} onNew={newAt} /></div>
-            <div className="sm:hidden"><CalendarAgenda days={days} events={events} onOpen={open} onNew={newAt} /></div>
-          </>
-        ) : (
-          <CalendarMonth days={days} anchor={anchor} events={events} tz={tz} onOpen={open} onNew={newAt}
-            onShowWeek={(date) => showPeriod('week', date)} />
-        )}
-        {loading && (
-          <div className="absolute inset-0 z-40 flex items-start justify-center rounded-xl bg-white/70 pt-24 backdrop-blur-[1px] dark:bg-zinc-950/70">
-            <div className="flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm shadow-sm dark:border-zinc-800 dark:bg-zinc-900" role="status">
-              <span className="spinner spinner-sm" aria-hidden />
-              Loading {callers ? 'caller rounds' : 'interviews'}…
+      {failed ? (
+        <ErrorState title="Couldn't load the calendar" error={error} onRetry={() => void mutate()} retrying={isValidating} />
+      ) : (
+        <div className="relative" aria-busy={loading} hidden={!valid}>
+          {view === 'week' ? (
+            <>
+              <div className="hidden sm:block"><CalendarWeek days={days} events={events} tz={tz} onOpen={open} onNew={newAt} /></div>
+              <div className="sm:hidden"><CalendarAgenda days={days} events={events} onOpen={open} onNew={newAt} /></div>
+            </>
+          ) : (
+            <>
+              <div className="hidden sm:block">
+                <CalendarMonth days={days} anchor={anchor} events={events} tz={tz} onOpen={open} onNew={newAt}
+                  onShowWeek={(date) => showPeriod('week', date)} />
+              </div>
+              {/* Seven 39 px columns don't fit a phone: the month as a list of the days that have rounds. */}
+              <div className="sm:hidden">
+                <CalendarAgenda days={days} events={events} onOpen={open} onNew={newAt} onlyDaysWithRounds month={anchor.getMonth()} />
+              </div>
+            </>
+          )}
+          {loading && (
+            <div className="absolute inset-0 z-10 flex items-start justify-center rounded-xl bg-white/70 pt-24 backdrop-blur-[1px] dark:bg-zinc-950/70">
+              <div className="flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm shadow-sm dark:border-zinc-800 dark:bg-zinc-900" role="status">
+                <Spinner size="sm" className="text-sky-600 dark:text-sky-400" />
+                Loading {callers ? 'caller rounds' : 'interviews'}…
+              </div>
             </div>
-          </div>
-        )}
-      </div>
-      {valid && callers && !loading && events.length === 0 && (
-        <p className="text-sm text-muted">No caller rounds in this period{filters.caller ? ' for this caller' : ''}.</p>
+          )}
+        </div>
       )}
     </div>
   );

@@ -53,7 +53,7 @@ export default function CallerFields({
         <div className="mt-3 space-y-3 border-t border-zinc-200 pt-3 dark:border-zinc-800">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor={id('name')} className="block text-sm font-medium mb-1">
+              <label htmlFor={id('name')} className="form-label mb-1 block">
                 Caller
               </label>
               <Select
@@ -69,7 +69,7 @@ export default function CallerFields({
               </p>
             </div>
             <div>
-              <label htmlFor={id('method')} className="block text-sm font-medium mb-1">Method</label>
+              <label htmlFor={id('method')} className="form-label mb-1 block">Method</label>
               <Select
                 id={id('method')}
                 value={method}
@@ -80,7 +80,7 @@ export default function CallerFields({
             </div>
           </div>
           <div>
-            <label htmlFor={id('value')} className="block text-sm font-medium mb-1">
+            <label htmlFor={id('value')} className="form-label mb-1 block">
               {method === 'video' ? 'Meeting link' : method ? 'Phone number' : 'Link or number'}
             </label>
             <input

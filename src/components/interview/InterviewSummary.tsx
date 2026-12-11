@@ -7,17 +7,20 @@ import { notify } from '../../lib/notify';
 import { useBriefDownload } from './useBriefDownload';
 import {
   INTERVIEW_STATUSES,
+  STATUS_DOT,
   interviewStatusBadgeClass,
   interviewStatusLabel,
+  interviewStatusTint,
   normalizeInterviewStatus,
   stageBadgeClass,
   stageLabel,
   statusWhy,
 } from '../../lib/stageBadge';
-import { STATUS_DOT } from '../../pages/interviews/RoundTrail';
 import ActionMenu from '../ActionMenu';
+import Button from '../Button';
 import { CALLER_METHOD_OPTIONS, type Interview } from './types';
 import RoundCallerPicker from './RoundCallerPicker';
+import InstantSaveSelect from './InstantSaveSelect';
 import { TailoredScore } from '../jobApplies/Suggestions';
 import { KIND_LABEL } from './CompanyMatchField';
 import { LinkedResumeDownload, reasonLabel } from './LinkedResumeCard';
@@ -65,9 +68,18 @@ function StatusNote({ status, reason, note, className = '' }: {
 
 function QuickAdd({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="text-sm text-sky-700 hover:underline dark:text-sky-400">
+    <button type="button" onClick={onClick} className="link text-sm">
       + {label}
     </button>
+  );
+}
+
+/** The Rounds heading; it takes focus after a round is deleted (its ⋯ button is gone). */
+function RoundsHeading({ interviewId, count }: { interviewId: string; count: number }) {
+  return (
+    <h3 id={`interview-rounds-${interviewId}`} tabIndex={-1} className="text-xs font-semibold uppercase tracking-wide text-muted focus:outline-none">
+      Rounds ({count})
+    </h3>
   );
 }
 
@@ -97,18 +109,21 @@ export function SummaryOnlyView({
   tz,
   focusRoundId,
   onCallerSaved,
+  className = 'space-y-5',
 }: {
   iv: Interview;
   tz: string;
   focusRoundId?: string;
   onCallerSaved: (saved: Interview) => void;
+  /** The side panel scrolls and pads its body; a page passes its own padding. */
+  className?: string;
 }) {
-  const rounds = [...(iv.stageHistory ?? [])].reverse();
+  const rounds = (iv.stageHistory ?? []).toReversed();
   const listRef = useScrollToFocused(focusRoundId, iv._id);
   return (
-    <div className="flex-1 space-y-5 overflow-y-auto p-4">
+    <div className={className}>
       <section aria-label="Rounds">
-        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Rounds ({rounds.length})</h3>
+        <div className="mb-2"><RoundsHeading interviewId={iv._id} count={rounds.length} /></div>
         {rounds.length === 0 ? (
           <p className="text-sm text-muted">No rounds yet.</p>
         ) : (
@@ -118,7 +133,7 @@ export function SummaryOnlyView({
               const focused = isFocused(e, focusRoundId);
               return (
                 <li key={e.id} className={`relative ${focused ? FOCUS_RING : ''}`} data-focused={focused ? 'true' : undefined}>
-                  <span className={`absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-zinc-950 ${STATUS_DOT[status] ?? 'bg-zinc-300'}`} aria-hidden />
+                  <span className={`absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-zinc-950 ${STATUS_DOT[status] ?? 'bg-zinc-300 dark:bg-zinc-600'}`} aria-hidden />
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-medium text-strong">{stageLabel(e.stage)}</span>
                     <span className="text-xs tabular-nums text-muted">{when(e.scheduledAt, e.endsAt, tz)}</span>
@@ -146,7 +161,8 @@ type SummaryProps = {
   canEdit: boolean;
   /** Set the round's status and change its time: the owner, Admin and interview managers. */
   canSetStatus: boolean;
-  onStatus: (roundId: string, status: string) => void;
+  /** Saves a round's status (its select shows the pick, busy, until this settles; false or a failure puts it back). */
+  onStatus: (roundId: string, status: string) => Promise<unknown>;
   onEditRound: (roundId: string) => void;
   onDeleteRound: (roundId: string) => void;
   onEditDetails: () => void;
@@ -188,7 +204,7 @@ function FullSummary({
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const now = new Date();
   const history = iv.stageHistory ?? [];
-  const rounds = [...history].reverse();
+  const rounds = history.toReversed();
   const spot = spotlightRound(history, now);
   const progress = stagesReached(history);
 
@@ -203,7 +219,13 @@ function FullSummary({
 
   // The round's brief as a PDF plus its resume, to share with whoever takes the interview.
   const { start: startBrief, busy: briefing, dialog: briefDialog } = useBriefDownload(tz);
-  const brief = (roundId: string) => startBrief(iv, roundId);
+  const brief = (roundId: string) => {
+    if (briefing) {
+      notify.info('A brief is already being prepared.');
+      return;
+    }
+    void startBrief(iv, roundId);
+  };
 
   const toggle = (id: string) => setExpanded((prev) => {
     const next = new Set(prev);
@@ -216,7 +238,7 @@ function FullSummary({
   const link = meetingLink(spotRound?.caller);
 
   return (
-    <div className="flex-1 space-y-5 overflow-y-auto p-4">
+    <div className="space-y-5">
       {briefDialog}
       {spot && spotRound && (
         <section
@@ -235,11 +257,12 @@ function FullSummary({
                 </span>
               )}
             </p>
-            <button type="button" className="btn-outline btn-sm shrink-0" disabled={briefing}
+            <Button variant="outline" size="sm" className="shrink-0" busy={briefing} busyLabel="Preparing…"
+              icon={<Download size={13} aria-hidden />}
               title="A PDF of this round, plus the resume, to share with whoever takes the interview"
-              onClick={() => void brief(spotRound.id)}>
-              <Download size={13} aria-hidden /> {briefing ? 'Preparing…' : 'Download brief'}
-            </button>
+              onClick={() => brief(spotRound.id)}>
+              Download brief
+            </Button>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <span className={`badge ${stageBadgeClass(spotRound.stage)}`}>{stageLabel(spotRound.stage)}</span>
@@ -259,7 +282,7 @@ function FullSummary({
           <RoundDetailsView round={spotRound} />
           {spotRound.caller?.enabled && (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-              <PhoneCall size={14} className="text-sky-600" aria-hidden />
+              <PhoneCall size={14} className="text-sky-600 dark:text-sky-400" aria-hidden />
               <RoundCallerPicker interview={iv} roundId={spotRound.id} onSaved={onCallerSaved} />
               <span className="text-muted">· {methodLabel(spotRound.caller.method)}</span>
               {link && spot.kind === 'next' && (
@@ -291,7 +314,7 @@ function FullSummary({
           <dt className="text-muted">Job post</dt>
           <dd className="min-w-0">
             {safeHref(iv.jobUrl) ? (
-              <a href={safeHref(iv.jobUrl)} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 text-sky-700 hover:underline dark:text-sky-400">
+              <a href={safeHref(iv.jobUrl)} target="_blank" rel="noreferrer" className="link-inline max-w-full">
                 <span className="truncate">{shortUrl(iv.jobUrl || '')}</span>
                 <ExternalLink size={12} className="shrink-0" aria-hidden />
               </a>
@@ -338,8 +361,8 @@ function FullSummary({
 
       <section aria-label="Rounds">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Rounds ({rounds.length})</h3>
-          <ol className="flex items-center gap-2 text-[11px]" aria-label="Stages reached">
+          <RoundsHeading interviewId={iv._id} count={rounds.length} />
+          <ol className="flex flex-wrap items-center gap-2 text-micro" aria-label="Stages reached">
             {progress.map((s) => (
               <li key={s.key} className={`inline-flex items-center gap-1 ${s.reached ? 'text-body' : 'text-faint'}`}>
                 <span className={`h-1.5 w-1.5 rounded-full ${s.reached ? 'bg-emerald-500' : 'bg-zinc-300 dark:bg-zinc-600'}`} aria-hidden />
@@ -356,33 +379,35 @@ function FullSummary({
             const open = expanded.has(e.id);
             return (
               <li key={e.id} className={`relative ${focused ? FOCUS_RING : ''}`} data-focused={focused ? 'true' : undefined}>
-                <span className={`absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-zinc-950 ${STATUS_DOT[status] ?? 'bg-zinc-300'}`} aria-hidden />
+                <span className={`absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-zinc-950 ${STATUS_DOT[status] ?? 'bg-zinc-300 dark:bg-zinc-600'}`} aria-hidden />
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-medium text-strong">{stageLabel(e.stage)}</span>
                   <span className="text-xs tabular-nums text-muted">{when(e.scheduledAt, e.endsAt, tz)}</span>
                   <span className="ml-auto flex items-center gap-1">
                     {canSetStatus ? (
-                      <select
-                        aria-label={`Status of ${stageLabel(e.stage)}`}
-                        className={`select focus-ring !h-7 !w-auto !py-0 !text-xs ${interviewStatusBadgeClass(status)}`}
+                      <InstantSaveSelect
+                        label={`Status of ${stageLabel(e.stage)}`}
                         value={status}
-                        onChange={(ev) => onStatus(e.id, ev.target.value)}
-                      >
-                        {INTERVIEW_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                      </select>
+                        options={[...INTERVIEW_STATUSES]}
+                        onSave={(next) => onStatus(e.id, next)}
+                        className="h-7 py-0 pl-2.5 text-xs"
+                        classNameFor={interviewStatusTint}
+                      />
                     ) : (
                       <span className={`badge ${interviewStatusBadgeClass(status)}`}>{interviewStatusLabel(status)}</span>
                     )}
                     <ActionMenu
                       label={`Actions for ${stageLabel(e.stage)} round`}
                       items={[
-                        { label: 'Download brief', onSelect: () => void brief(e.id) },
+                        { label: 'Download brief', busy: briefing, onSelect: () => brief(e.id) },
                         ...(canSetStatus && !canEdit && onReschedule ? [
                           { label: 'Change time', onSelect: () => onReschedule(e.id) },
                         ] : []),
                         ...(canEdit ? [
                           { label: 'Edit round', onSelect: () => onEditRound(e.id) },
-                          { label: 'Delete round', danger: true, onSelect: () => onDeleteRound(e.id) },
+                          rounds.length > 1
+                            ? { label: 'Delete round', danger: true, onSelect: () => onDeleteRound(e.id) }
+                            : { label: 'Delete round', danger: true, disabled: true, hint: 'An interview needs at least one round', onSelect: () => {} },
                         ] : []),
                       ]}
                     />
@@ -407,7 +432,7 @@ function FullSummary({
                       {open ? e.note : preview}
                     </p>
                     {(e.note || '').trim().length > 140 && (
-                      <button type="button" className="mt-0.5 text-[11px] font-medium text-sky-700 hover:underline dark:text-sky-400"
+                      <button type="button" className="link mt-0.5 text-micro font-medium"
                         aria-expanded={open} onClick={() => toggle(e.id)}>
                         {open ? 'Show less' : 'Show more'}
                       </button>

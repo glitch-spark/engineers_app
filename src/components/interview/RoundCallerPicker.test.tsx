@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import RoundCallerPicker from './RoundCallerPicker';
 import type { Interview } from './types';
 
@@ -68,6 +68,55 @@ describe('RoundCallerPicker', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change caller' }));
     fireEvent.keyDown(screen.getByLabelText('Caller for Tech round 1'), { key: 'Escape' });
     expect(screen.queryByLabelText('Caller for Tech round 1')).toBeNull();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('arrow keys move through the callers without assigning any (no Slack post per key); Enter assigns once', async () => {
+    const saved = iv({ callerId: 'ana1', callerName: 'Ana' });
+    assign.mockResolvedValue(saved);
+    const onSaved = vi.fn();
+    render(<RoundCallerPicker interview={iv({ callerId: null, callerName: 'TBD' })} roundId="r1" onSaved={onSaved} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Assign caller' }));
+    const select = screen.getByLabelText('Caller for Tech round 1');
+    fireEvent.keyDown(select, { key: 'ArrowDown' });
+    fireEvent.change(select, { target: { value: 'ana1' } });
+    fireEvent.keyDown(select, { key: 'ArrowDown' });
+    fireEvent.change(select, { target: { value: 'bo1' } });
+    fireEvent.keyDown(select, { key: 'ArrowUp' });
+    fireEvent.change(select, { target: { value: 'ana1' } });
+    expect(assign).not.toHaveBeenCalled();
+    fireEvent.keyDown(select, { key: 'Enter' });
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith('iv1', 'r1', 'ana1');
+  });
+
+  it('shows the picked caller busy while it saves, and a second pick sends nothing', async () => {
+    let done: (v: unknown) => void = () => {};
+    assign.mockReturnValue(new Promise((resolve) => { done = resolve; }));
+    render(<RoundCallerPicker interview={iv({ callerId: 'bo1', callerName: 'Bo' })} roundId="r1" onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change caller' }));
+    const select = screen.getByLabelText('Caller for Tech round 1') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'ana1' } });
+    expect(select.value).toBe('ana1');
+    expect(select.disabled).toBe(true);
+    expect(select.getAttribute('aria-busy')).toBe('true');
+    fireEvent.change(select, { target: { value: '' } });
+    expect(assign).toHaveBeenCalledTimes(1);
+    done(iv({ callerId: 'ana1', callerName: 'Ana' }));
+    await waitFor(() => expect(screen.queryByLabelText('Caller for Tech round 1')).toBeNull());
+  });
+
+  it('moving to Cancel drops a caller reached with the keyboard', async () => {
+    render(<RoundCallerPicker interview={iv({ callerId: 'bo1', callerName: 'Bo' })} roundId="r1" onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change caller' }));
+    const select = screen.getByLabelText('Caller for Tech round 1') as HTMLSelectElement;
+    fireEvent.keyDown(select, { key: 'ArrowUp' });
+    fireEvent.change(select, { target: { value: 'ana1' } });
+    fireEvent.blur(select, { relatedTarget: screen.getByRole('button', { name: 'Cancel' }) });
+    expect(select.value).toBe('bo1');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => {});
     expect(assign).not.toHaveBeenCalled();
   });
 

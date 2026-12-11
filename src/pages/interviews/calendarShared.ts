@@ -1,6 +1,6 @@
 import type { InterviewRoundRow } from '../../api/endpoints';
 import { isLegacyAllDay, type CalEvent } from '../../lib/calendarLayout';
-import { normalizeInterviewStatus, stageBadgeClass, stageLabel } from '../../lib/stageBadge';
+import { interviewStatusLabel, normalizeInterviewStatus, stageBadgeClass, stageLabel } from '../../lib/stageBadge';
 import { toWall } from '../../lib/interviewTimezone';
 
 /** `cls` / `detail` override the stage colour and the stage text (the Callers calendar shows the caller). */
@@ -15,18 +15,29 @@ export function toEvents(rows: InterviewRoundRow[], tz: string): RoundEvent[] {
   });
 }
 
-/** Stage colour; canceled rounds are muted and struck through, rejected get a red edge. */
-export function roundClass(row: InterviewRoundRow): string {
+/** How a round's status marks its chip, whatever colours it (stage or caller): canceled is muted and struck through,
+ *  rejected gets a red edge. */
+export function statusDecoration(row: InterviewRoundRow): string {
   const status = normalizeInterviewStatus(row.status);
-  return [
-    stageBadgeClass(row.stage),
-    status === 'canceled' ? 'opacity-60 line-through' : '',
-    status === 'rejected' ? 'border-l-4 border-l-red-500' : '',
-  ].join(' ');
+  if (status === 'canceled') return 'opacity-60 line-through';
+  if (status === 'rejected') return 'border-l-4 border-l-red-500';
+  return '';
 }
 
+/** Stage colour; canceled rounds are muted and struck through, rejected get a red edge. */
+export function roundClass(row: InterviewRoundRow): string {
+  return `${stageBadgeClass(row.stage)} ${statusDecoration(row)}`;
+}
+
+/** The chip's colour (stage, or the caller's on the Callers calendar) plus its status mark. */
 export function eventClass(e: RoundEvent): string {
-  return e.cls ?? roundClass(e.row);
+  return `${e.cls ?? stageBadgeClass(e.row.stage)} ${statusDecoration(e.row)}`;
+}
+
+/** " · Canceled" / " · Rejected" after a chip's text, so the status isn't shown by colour or strike-through alone. */
+export function eventStatusSuffix(e: RoundEvent): string {
+  const status = normalizeInterviewStatus(e.row.status);
+  return status === 'canceled' || status === 'rejected' ? ` · ${interviewStatusLabel(status)}` : '';
 }
 
 export function eventDetail(e: RoundEvent): string {

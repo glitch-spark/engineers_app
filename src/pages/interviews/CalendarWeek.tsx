@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PhoneCall, Plus } from 'lucide-react';
 import type { InterviewRoundRow } from '../../api/endpoints';
 import { layoutDayEvents, sameDay } from '../../lib/calendarLayout';
-import { eventClass, eventDetail, localDateKey, timeText, type RoundEvent } from './calendarShared';
+import { eventClass, eventDetail, eventStatusSuffix, localDateKey, timeText, type RoundEvent } from './calendarShared';
 import { toWall } from '../../lib/interviewTimezone';
 
 const SLOT_PX = 24; // one 30-minute row
@@ -10,6 +10,8 @@ const HOUR_PX = SLOT_PX * 2;
 // The grid always spans the whole day and opens scrolled to this hour.
 const HOURS = { start: 0, end: 24 };
 const SCROLL_TO_HOUR = 7;
+// Room above that hour's line, so its label (centred on the line) isn't cut by the sticky day headers.
+const LABEL_ROOM_PX = 10;
 
 function hourLabel(h: number): string {
   const d = new Date(2000, 0, 1, h);
@@ -45,16 +47,16 @@ export default function CalendarWeek({
   const scrollRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
-  // Open at 7 AM, just below the sticky day headers.
+  // Open at 7 AM, just below the sticky day headers, with its "7 AM" label in full.
   useLayoutEffect(() => {
     const box = scrollRef.current;
     const grid = gridRef.current;
     if (!box || !grid) return;
-    box.scrollTop = grid.offsetTop + (SCROLL_TO_HOUR - hours.start) * HOUR_PX - (headRef.current?.offsetHeight ?? 0);
+    box.scrollTop = grid.offsetTop + (SCROLL_TO_HOUR - hours.start) * HOUR_PX - (headRef.current?.offsetHeight ?? 0) - LABEL_ROOM_PX;
   }, [hours.start]);
 
   return (
-    <div ref={scrollRef} className="panel relative max-h-[calc(100vh-13rem)] min-h-[24rem] overflow-auto">
+    <div ref={scrollRef} className="panel relative max-h-[calc(100dvh-13rem)] min-h-[24rem] overflow-auto overscroll-contain">
       <div className="grid min-w-[760px] grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]">
         <div ref={headRef} className="sticky top-0 z-30 border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950" />
         {days.map((d) => {
@@ -64,7 +66,7 @@ export default function CalendarWeek({
               <span className={`text-xs ${today ? 'font-semibold text-sky-700 dark:text-sky-400' : 'text-muted'}`}>
                 {d.toLocaleDateString('en-US', { weekday: 'short' })} <span className="tabular-nums">{d.getDate()}</span>
               </span>
-              <button type="button" className="btn-icon h-6 w-6 p-0" onClick={() => onNew(localDateKey(d))}
+              <button type="button" className="btn-icon h-7 w-7 p-0" onClick={() => onNew(localDateKey(d))}
                 aria-label={`New interview on ${d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}`}>
                 <Plus size={13} aria-hidden />
               </button>
@@ -74,13 +76,13 @@ export default function CalendarWeek({
 
         {hasAllDay && (
           <>
-            <div className="border-b border-zinc-200 px-1 py-1 text-right text-[10px] text-muted dark:border-zinc-800">all day</div>
+            <div className="border-b border-zinc-200 px-1 py-1 text-right text-micro text-muted dark:border-zinc-800">all day</div>
             {days.map((d) => (
               <div key={`ad-${localDateKey(d)}`} className="space-y-0.5 border-b border-l border-zinc-200 p-0.5 dark:border-zinc-800">
                 {events.filter((e) => e.allDay && sameDay(e.start, d)).map((e) => (
                   <button key={e.id} type="button" onClick={() => onOpen(e.row)}
-                    className={`block w-full truncate rounded border px-1 py-0.5 text-left text-[11px] ${eventClass(e)}`}>
-                    {e.row.companyName || 'Interview'} · {eventDetail(e)}
+                    className={`block w-full truncate rounded border px-1 py-0.5 text-left text-micro ${eventClass(e)}`}>
+                    {e.row.companyName || 'Interview'} · {eventDetail(e)}{eventStatusSuffix(e)}
                   </button>
                 ))}
               </div>
@@ -90,7 +92,7 @@ export default function CalendarWeek({
 
         <div ref={gridRef} className="relative" style={{ height }}>
           {Array.from({ length: hours.end - hours.start }, (_, i) => (
-            <div key={i} className="absolute right-1 -translate-y-1/2 text-[10px] text-muted" style={{ top: i * HOUR_PX }}>
+            <div key={i} className="absolute right-1 -translate-y-1/2 text-micro text-muted" style={{ top: i * HOUR_PX }}>
               {i === 0 ? '' : hourLabel(hours.start + i)}
             </div>
           ))}
@@ -128,8 +130,8 @@ export default function CalendarWeek({
                     key={e.id}
                     type="button"
                     onClick={() => onOpen(e.row)}
-                    aria-label={`${timeText(e.start)} ${e.row.companyName || 'Interview'} · ${eventDetail(e)}`}
-                    className={`absolute z-20 overflow-hidden rounded-md border px-1 py-0.5 text-left text-[11px] leading-tight shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-600 ${eventClass(e)}`}
+                    aria-label={`${timeText(e.start)} ${e.row.companyName || 'Interview'} · ${eventDetail(e)}${eventStatusSuffix(e)}`}
+                    className={`absolute z-20 overflow-hidden rounded-md border px-1 py-0.5 text-left text-micro leading-tight shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-600 dark:focus-visible:outline-sky-400 ${eventClass(e)}`}
                     style={{
                       top,
                       height: Math.max(mins / 30 * SLOT_PX - 2, 18),
@@ -141,7 +143,7 @@ export default function CalendarWeek({
                       {e.row.hasCaller && <PhoneCall size={10} aria-hidden />}
                       <span className="truncate">{e.row.companyName || 'Interview'}</span>
                     </span>
-                    <span className="block truncate opacity-80">{timeText(e.start)} · {eventDetail(e)}</span>
+                    <span className="block truncate opacity-80">{timeText(e.start)} · {eventDetail(e)}{eventStatusSuffix(e)}</span>
                   </button>
                 );
               })}

@@ -1,4 +1,5 @@
 import useSWR from 'swr';
+import { ErrorState } from '../../components/states';
 import * as api from '../../api/endpoints';
 import type { NeedsInputItem } from '../../api/endpoints';
 import { useAuth } from '../../auth/useAuth';
@@ -26,10 +27,20 @@ export default function NeedsInput({ filterUser, onSaved }: { filterUser: string
   const { tz } = useInterviewTimezone();
   const isAdmin = user?.role === 'admin';
   const userId = isAdmin && filterUser && filterUser !== 'all' ? filterUser : undefined;
-  const { data } = useSWR(['interviews-needs-input', userId ?? ''], () => api.getNeedsInput(userId));
+  const { data, error, isValidating, mutate } = useSWR(['interviews-needs-input', userId ?? ''], () => api.getNeedsInput(userId));
   const { dialog, followUp, ask, button, resultButtons, outcomeButtons } = useNeedsInputActions(onSaved);
   const items = data?.items ?? [];
 
+  // Failed: say so (rounds may be waiting for an answer), rather than hide the block as if there were none.
+  if (error && !data) {
+    return (
+      <>
+        {dialog}
+        <ErrorState compact className="panel" title="Couldn't load the rounds that need your input" error={error}
+          onRetry={() => void mutate()} retrying={isValidating} />
+      </>
+    );
+  }
   if (!items.length) return dialog;
 
   const buttons = (row: NeedsInputItem) => {
@@ -48,9 +59,9 @@ export default function NeedsInput({ filterUser, onSaved }: { filterUser: string
   return (
     <section className="panel p-3" aria-labelledby="needs-input-title">
       {dialog}
-      <h2 id="needs-input-title" className="text-sm font-semibold text-strong">Needs your input ({items.length})</h2>
+      <h2 id="needs-input-title" className="card-title">Needs your input ({items.length})</h2>
       <p className="mt-0.5 text-xs text-muted">Rounds waiting for an answer from you.</p>
-      <div className="max-h-96 overflow-y-auto">
+      <div className="max-h-96 overflow-y-auto overscroll-contain">
         {GROUPS.map(({ need, title }) => {
           const rows = items.filter((row) => row.need === need);
           if (!rows.length) return null;
@@ -64,9 +75,9 @@ export default function NeedsInput({ filterUser, onSaved }: { filterUser: string
                     <li key={needsInputKey(row)} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2 text-sm">
                       <div className="min-w-0 flex-1 basis-56">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="font-medium text-strong">{row.companyName || 'Untitled company'}</span>
+                          <span className="break-words font-medium text-strong">{row.companyName || 'Untitled company'}</span>
                           {row.profileName && <span className="text-muted">{row.profileName}</span>}
-                          <span className={`badge ${stageBadgeClass(row.stage)}`}>{stageLabel(row.stage)}</span>
+                          <span className={`badge whitespace-nowrap ${stageBadgeClass(row.stage)}`}>{stageLabel(row.stage)}</span>
                           <span className="tabular-nums text-muted">{roundTime(row, tz)}</span>
                         </div>
                         {(missing || (isAdmin && row.ownerName)) && (

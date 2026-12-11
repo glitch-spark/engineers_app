@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Loader2 } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import type { ResumeMatch } from '../../api/endpoints';
+import Spinner from '../Spinner';
+import { formatDate } from '../../lib/dates';
 import { TailoredScore } from '../jobApplies/Suggestions';
 
 const DEBOUNCE_MS = 250;
 const MIN_CHARS = 2;
 
+/** "Dec 11, 2026" (the app's one date format, not the browser's locale); '' for none. */
 export function shortDay(iso: string | null | undefined): string {
   if (!iso) return '';
-  const d = new Date(iso);
-  return isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  const text = formatDate(iso);
+  return text === '—' ? '' : text;
 }
 
 export const KIND_LABEL: Record<'tailored' | 'fixed' | 'uploaded', string> = {
@@ -109,7 +111,8 @@ export default function CompanyMatchField({
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActive(Math.max(activeIndex - 1, 0));
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      // Not while an IME is composing: that Enter picks the typed characters, not a result.
       if (open && matches[activeIndex]) {
         e.preventDefault();
         pick(matches[activeIndex]);
@@ -141,7 +144,7 @@ export default function CompanyMatchField({
         aria-autocomplete="list"
         aria-activedescendant={showList && matches.length ? optionId(activeIndex) : undefined}
         aria-required
-        className="input w-full !pr-9"
+        className="input w-full pr-9"
         value={value}
         disabled={disabled || !accountId}
         placeholder={accountId ? 'Search your resumes by company…' : 'Select a profile first'}
@@ -154,7 +157,7 @@ export default function CompanyMatchField({
         onKeyDown={onKeyDown}
       />
       {loading && (
-        <Loader2 className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted" aria-hidden />
+        <Spinner size="sm" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400" />
       )}
       <span role="status" className="sr-only">
         {showList && !loading ? `${matches.length} ${matches.length === 1 ? 'resume' : 'resumes'} found` : ''}

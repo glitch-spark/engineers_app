@@ -3,6 +3,7 @@ import * as api from '../../api/endpoints';
 import { ApiError } from '../../api/client';
 import type { InterviewResumeLink } from '../../api/endpoints';
 import Modal from '../Modal';
+import Button from '../Button';
 import { notify } from '../../lib/notify';
 
 export const MISSING_FILE_FOR_CALLER = 'The resume file is missing — ask the owner to restore it.';
@@ -33,7 +34,7 @@ export function useResumeRestore(): { offer: (link: InterviewResumeLink) => bool
   };
 
   const run = async () => {
-    if (!target) return;
+    if (!target || working) return;
     setWorking(true);
     try {
       // 409 "the file is there": made already (an earlier click, or another person): just download it.
@@ -52,7 +53,7 @@ export function useResumeRestore(): { offer: (link: InterviewResumeLink) => bool
   };
 
   const dialog = target && (
-    <Modal open onClose={() => { if (!working) setTarget(null); }} title="Resume file missing">
+    <Modal open onClose={() => setTarget(null)} busy={working} title="Resume file missing">
       <div className="space-y-4 text-sm">
         <p>
           The file for <span className="font-medium text-strong">{target.filename}</span> is missing: resumes made before
@@ -68,11 +69,14 @@ export function useResumeRestore(): { offer: (link: InterviewResumeLink) => bool
             minute, uses AI, and may read differently from the resume that was sent.
           </p>
         )}
+        {working && !target.copy && (
+          <p role="status" className="hint">Regenerating — this takes about a minute. The dialog closes when the resume is downloaded.</p>
+        )}
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn-outline" onClick={() => setTarget(null)} disabled={working}>Skip</button>
-          <button type="button" className="btn" onClick={() => void run()} disabled={working}>
-            {working ? (target.copy ? 'Copying…' : 'Regenerating… about a minute') : target.copy ? 'Copy & download' : 'Regenerate & download'}
-          </button>
+          <Button variant="outline" onClick={() => setTarget(null)} disabled={working}>Skip</Button>
+          <Button onClick={() => void run()} busy={working} busyLabel={target.copy ? 'Copying…' : 'Regenerating…'}>
+            {target.copy ? 'Copy & download' : 'Regenerate & download'}
+          </Button>
         </div>
       </div>
     </Modal>

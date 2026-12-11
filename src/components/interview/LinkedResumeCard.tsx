@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { Download, ExternalLink, FileText, Loader2 } from 'lucide-react';
+import { Download, ExternalLink, FileText } from 'lucide-react';
 import * as api from '../../api/endpoints';
+import Spinner from '../Spinner';
 import type { InterviewResumeLink } from '../../api/endpoints';
 import { NO_MATCH_REASONS } from '../../lib/interviewForm';
 import { notify } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
 import { TailoredScore } from '../jobApplies/Suggestions';
 import { KIND_LABEL, shortDay } from './CompanyMatchField';
-import { isDeletedResume } from './useDeletedResume';
+import { isDeletedResume, saveResumeFile } from './useDeletedResume';
 import { useAuth } from '../../auth/useAuth';
 import { canRestoreResume, isMissingFile, MISSING_FILE_FOR_CALLER, useResumeRestore } from './useResumeRestore';
 
@@ -25,8 +26,8 @@ export async function downloadLinkedResume(
     if ((link.kind === 'tailored' || link.kind === 'fixed') && link.resumeJobId) {
       await api.downloadTailoredResume(link.resumeJobId, link.filename || 'Resume.pdf', interviewId);
     } else if (link.kind === 'uploaded' && link.resumeId) {
-      const { url } = await api.getAccountResumeFileUrl(accountId, link.resumeId, interviewId);
-      window.open(url, '_blank', 'noopener');
+      // A download link, not window.open: after the await the click no longer counts, and popup blockers stop it.
+      await saveResumeFile(accountId, link.resumeId, interviewId);
     }
   } catch (err) {
     if (onMissing && isMissingFile(err) && onMissing(link)) return;
@@ -79,16 +80,18 @@ export function LinkedResumeDownload({ link, accountId, compact, interviewId, ow
         type="button"
         className={compact ? 'btn-icon' : 'btn-outline btn-sm'}
         disabled={busy}
-        title={label}
-        aria-label={label}
+        aria-busy={busy || undefined}
+        title={busy ? 'Downloading…' : label}
+        aria-label={busy ? 'Downloading…' : label}
         onClick={async () => {
+          if (busy) return;
           setBusy(true);
           await downloadLinkedResume(link, accountId, offerRestore, interviewId);
           setBusy(false);
         }}
       >
-        {busy ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Download size={13} aria-hidden />}
-        {!compact && ' Download'}
+        {busy ? <Spinner size="xs" /> : <Download size={13} aria-hidden />}
+        {!compact && (busy ? ' Downloading…' : ' Download')}
       </button>
     </>
   );
@@ -117,23 +120,26 @@ export default function LinkedResumeCard({
 }) {
   const [jd, setJd] = useState<string | null>(null);
   const [loadingJd, setLoadingJd] = useState(false);
+  const [jdFailed, setJdFailed] = useState(false);
   const description = link?.jobDescription ?? jd;
 
   async function loadJd() {
-    if (!interviewId) return;
+    if (!interviewId || loadingJd) return;
     setLoadingJd(true);
+    setJdFailed(false);
     try {
       const iv = (await api.getInterview(interviewId)) as { resumeLink?: InterviewResumeLink | null };
       setJd(iv.resumeLink?.jobDescription || '');
     } catch {
-      setJd('');
+      // Not "No job description saved": that would say something that isn't known.
+      setJdFailed(true);
     } finally {
       setLoadingJd(false);
     }
   }
 
   const change = onChange && (
-    <button type="button" className="text-sm text-sky-700 hover:underline dark:text-sky-400" onClick={onChange}>
+    <button type="button" className="link text-sm" onClick={onChange}>
       Change
     </button>
   );
@@ -156,7 +162,7 @@ export default function LinkedResumeCard({
         </span>
       </div>
       {loading ? (
-        <p className="flex items-center gap-1.5 text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
+        <p className="flex items-center gap-1.5 text-muted" role="status"><Spinner size="xs" className="text-sky-600 dark:text-sky-400" /> Loading…</p>
       ) : error || !link ? (
         <p className="text-red-700 dark:text-red-400">Couldn’t load this resume. Change it, or tick No company found.</p>
       ) : link.kind === 'none' ? (
@@ -185,21 +191,26 @@ export default function LinkedResumeCard({
             )}
           </p>
           {safeHref(link.jobUrl) && (
-            <a href={safeHref(link.jobUrl)} target="_blank" rel="noreferrer"
-              className="inline-flex max-w-full items-center gap-1 text-sky-700 hover:underline dark:text-sky-400">
+            <a href={safeHref(link.jobUrl)} target="_blank" rel="noreferrer" className="link-inline max-w-full">
               <span className="truncate">{link.jobUrl}</span>
               <ExternalLink size={12} className="shrink-0" aria-hidden />
             </a>
           )}
           {description ? (
             <details>
-              <summary className="cursor-pointer text-sky-700 dark:text-sky-400">Job description</summary>
+              <summary className="link cursor-pointer">Job description</summary>
               <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-white p-2 font-sans text-xs text-body dark:bg-zinc-950">
                 {description}
               </pre>
             </details>
+          ) : interviewId && jdFailed ? (
+            <p role="alert" className="text-xs text-red-700 dark:text-red-400">
+              Couldn&apos;t load the job description.{' '}
+              <button type="button" className="link font-medium" onClick={loadJd} disabled={loadingJd}>Try again</button>
+            </p>
           ) : interviewId && jd === null ? (
-            <button type="button" className="text-sky-700 hover:underline dark:text-sky-400" onClick={loadJd} disabled={loadingJd}>
+            <button type="button" className="link inline-flex items-center gap-1.5" onClick={loadJd} disabled={loadingJd} aria-busy={loadingJd || undefined}>
+              {loadingJd && <Spinner size="xs" />}
               {loadingJd ? 'Loading job description…' : 'Show job description'}
             </button>
           ) : (

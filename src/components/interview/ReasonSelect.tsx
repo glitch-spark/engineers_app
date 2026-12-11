@@ -24,7 +24,7 @@ export default function ReasonSelect({
       <Select
         id={id}
         label={label}
-        labelClassName="mb-1 block text-sm font-medium"
+        labelClassName="form-label mb-1 block"
         required
         placeholder="Pick a reason"
         options={options}
@@ -58,7 +58,7 @@ export function RescheduleQuestion({
         onChange={(v) => onChange({ rescheduleReason: v })} />
       {reason && reason !== JUST_FIXING_TIME && (
         <div>
-          <label htmlFor={`${id}-note`} className="mb-1 block text-sm font-medium">Details (optional)</label>
+          <label htmlFor={`${id}-note`} className="form-label mb-1 block">Details (optional)</label>
           <input id={`${id}-note`} className="input" value={note} disabled={disabled} maxLength={STATUS_NOTE_MAX}
             onChange={(e) => onChange({ rescheduleNote: e.target.value })} />
         </div>

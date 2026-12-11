@@ -89,9 +89,9 @@ export default function ApplicationFields({
 
   return (
     <fieldset className="space-y-3">
-      <legend className="text-xs font-semibold uppercase tracking-wide text-muted mb-2">Application</legend>
+      <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Application</legend>
       <div>
-        <label htmlFor={id('profile')} className="block text-sm font-medium mb-1">Profile{req}</label>
+        <label htmlFor={id('profile')} className="form-label mb-1 block">Profile{req}</label>
         <Select
           id={id('profile')}
           value={app.accountId}
@@ -102,12 +102,13 @@ export default function ApplicationFields({
             // Not picked by hand: the new profile's default replaces it once its bidders load.
             ...(app.appliedByTouched ? {} : { appliedBy: '' }),
           })}
-          options={[{ value: '', label: 'Select profile…' }, ...options]}
+          options={[{ value: '', label: !data ? 'Loading profiles…' : 'Select profile…' }, ...options]}
           disabled={disabled}
+          required
         />
       </div>
       <div>
-        <label htmlFor={id('applied-by')} className="block text-sm font-medium mb-1">
+        <label htmlFor={id('applied-by')} className="form-label mb-1 block">
           Applied by{autoAppliedBy && req}
         </label>
         <Select
@@ -124,16 +125,17 @@ export default function ApplicationFields({
             ...(app.accountId ? appliedByOptions : []),
           ]}
           disabled={disabled || !app.accountId}
+          required={!!autoAppliedBy}
           ariaDescribedBy={id('applied-by-hint')}
         />
-        <p id={id('applied-by-hint')} className="mt-1 text-xs text-muted">
+        <p id={id('applied-by-hint')} className="hint mt-1">
           {appliedError
             ? "Couldn't load the bidders: you can still pick Self."
             : 'Self, or the bidder who applied. Interviews count for that bidder on Bidders → Performance.'}
         </p>
       </div>
       <div>
-        <label htmlFor={id('company')} className="block text-sm font-medium mb-1">Company{req}</label>
+        <label htmlFor={id('company')} className="form-label mb-1 block">Company{req}</label>
         {link.mode === 'search' ? (
           <CompanyMatchField
             id={id('company')}
@@ -191,17 +193,18 @@ export default function ApplicationFields({
       {link.mode === 'none' && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label htmlFor={id('reason')} className="block text-sm font-medium mb-1">Reason{req}</label>
+            <label htmlFor={id('reason')} className="form-label mb-1 block">Reason{req}</label>
             <Select
               id={id('reason')}
               value={link.reason}
               onChange={(v) => onChange({ link: { ...link, reason: v as NoMatchReason | '' } })}
               options={[{ value: '', label: 'Why no company was found…' }, ...NO_MATCH_REASONS]}
               disabled={disabled}
+              required
             />
           </div>
           <div>
-            <label htmlFor={id('reason-note')} className="block text-sm font-medium mb-1">
+            <label htmlFor={id('reason-note')} className="form-label mb-1 block">
               Note{link.reason === 'other' && req}
             </label>
             <input
@@ -218,7 +221,7 @@ export default function ApplicationFields({
       )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label htmlFor={id('position')} className="block text-sm font-medium mb-1">Position</label>
+          <label htmlFor={id('position')} className="form-label mb-1 block">Position</label>
           <input
             id={id('position')}
             className="input"
@@ -233,11 +236,14 @@ export default function ApplicationFields({
           </datalist>
         </div>
         <div>
-          <label htmlFor={id('job')} className="block text-sm font-medium mb-1">Job URL</label>
+          <label htmlFor={id('job')} className="form-label mb-1 block">Job URL</label>
           <input
             id={id('job')}
             className="input"
             type="url"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
             value={app.jobUrl}
             disabled={disabled}
             placeholder="https://…"

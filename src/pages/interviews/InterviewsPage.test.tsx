@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   followUpInterviewStage: vi.fn(),
   getInterviewSummary: vi.fn(),
   listInterviewRounds: vi.fn(),
+  deleteInterview: vi.fn(),
+  listAccounts: vi.fn(),
   role: 'staff',
 }));
 
@@ -35,6 +37,8 @@ vi.mock('../../api/endpoints', async () => ({
   followUpInterviewStage: mocks.followUpInterviewStage,
   getInterviewSummary: mocks.getInterviewSummary,
   listInterviewRounds: mocks.listInterviewRounds,
+  deleteInterview: mocks.deleteInterview,
+  listAccounts: mocks.listAccounts,
 }));
 
 vi.mock('../../auth/useAuth', () => ({
@@ -51,6 +55,7 @@ beforeEach(() => {
   mocks.getNeedsInput.mockResolvedValue({ items: [], counts: { outcome: 0, follow_up: 0, heard_back: 0, reason: 0 } });
   mocks.getInterviewSummary.mockResolvedValue({ total: 0, byStatus: { scheduled: 0, completed: 0, passed: 0, rejected: 0, canceled: 0 } });
   mocks.listInterviewRounds.mockResolvedValue({ rounds: [], interviews: {} });
+  mocks.listAccounts.mockResolvedValue({ accounts: [] });
 });
 afterEach(() => {
   cleanup();
@@ -543,7 +548,7 @@ describe('Interviews page: Needs your input', () => {
     mocks.getNeedsInput.mockResolvedValue(feed([item()]));
     renderPage();
     fireEvent.click(within(await section()).getByRole('button', { name: 'Rejected' }));
-    fireEvent.click(within(await screen.findByRole('dialog', { name: /Reject round/ })).getByRole('button', { name: 'Back' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: /Reject round/ })).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /Reject round/ })).toBeNull());
     expect(mocks.updateInterviewStage).not.toHaveBeenCalled();
     expect(within(await section()).getAllByRole('listitem')).toHaveLength(1);
@@ -747,5 +752,129 @@ describe('Interviews page: Region filter and the totals strip', () => {
     fireEvent.change(select, { target: { value: 'completed' } });
     await waitFor(() => expect(mocks.updateInterviewStage).toHaveBeenCalledWith('iv1', 'r1', { status: 'completed' }));
     await waitFor(() => expect(mocks.getInterviewSummary.mock.calls.length).toBeGreaterThan(before));
+  });
+});
+
+describe('Interviews page: loading, failures, saves and unsaved work', () => {
+  const page = (url: string) => render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
+      <MemoryRouter initialEntries={[url]}>
+        <Routes>
+          <Route path="/interviews" element={<InterviewsPage view="list" />} />
+          <Route path="/interviews/calendar" element={<InterviewsPage view="calendar" />} />
+          <Route path="/interviews/callers" element={<InterviewsPage view="list" callers />} />
+        </Routes>
+      </MemoryRouter>
+    </SWRConfig>,
+  );
+  const one = (over: Record<string, unknown> = {}) => ({
+    interviews: [{
+      _id: 'iv1', companyName: 'Acme Corp', createdBy: 'me', status: 'scheduled',
+      stageHistory: [{ id: 'r1', stage: 'intro', status: 'scheduled', scheduledAt: '2030-01-01T10:00:00Z' }], ...over,
+    }],
+    pagination: { page: 1, limit: 20, total: 1, totalPages: 1, hasNext: false, hasPrev: false },
+  });
+
+  it('a failed list load shows the error with Retry, not "No interviews match", and Retry loads the list', async () => {
+    mocks.listInterviews.mockRejectedValue(new TypeError('Failed to fetch'));
+    page('/interviews');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("Couldn't load interviews");
+    expect(screen.queryByText(/No interviews/)).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Interviews pages' })).toBeNull();
+    mocks.listInterviews.mockResolvedValue(one());
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect((await screen.findAllByText('Acme Corp')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('an empty week says so, and with filters set offers Clear filters', async () => {
+    page('/interviews');
+    expect(await screen.findByText('No interviews this week')).toBeTruthy();
+    cleanup();
+    page('/interviews?stage=intro');
+    expect(await screen.findByText('No interviews match these filters')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeTruthy();
+  });
+
+  it('Caller interviews: a failed load shows the error with Retry, not the empty text', async () => {
+    mocks.listCallerRounds.mockRejectedValue(new TypeError('Failed to fetch'));
+    page('/interviews/callers');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("Couldn't load caller rounds");
+    expect(within(alert).getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(screen.queryByText(/No caller rounds/)).toBeNull();
+  });
+
+  it('Calendar: a failed load shows the error with Retry instead of an empty week', async () => {
+    mocks.listInterviewRounds.mockRejectedValue(new TypeError('Failed to fetch'));
+    page('/interviews/calendar');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("Couldn't load the calendar");
+    expect(within(alert).getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
+  it('the row Status select: arrow keys save nothing until Enter, then one PATCH; a pick while saving sends no second one', async () => {
+    mocks.listInterviews.mockResolvedValue(one());
+    let done: (v: unknown) => void = () => {};
+    mocks.updateInterviewStage.mockReturnValue(new Promise((resolve) => { done = resolve; }));
+    page('/interviews');
+    const select = (await screen.findAllByLabelText('Status of Acme Corp'))[0] as HTMLSelectElement;
+    fireEvent.keyDown(select, { key: 'ArrowDown' });
+    fireEvent.change(select, { target: { value: 'completed' } });
+    fireEvent.keyDown(select, { key: 'ArrowDown' });
+    fireEvent.change(select, { target: { value: 'passed' } }); // passing Passed asks nothing
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.keyDown(select, { key: 'ArrowUp' });
+    fireEvent.change(select, { target: { value: 'completed' } });
+    expect(mocks.updateInterviewStage).not.toHaveBeenCalled();
+    fireEvent.keyDown(select, { key: 'Enter' });
+    await waitFor(() => expect(mocks.updateInterviewStage).toHaveBeenCalledTimes(1));
+    expect(mocks.updateInterviewStage).toHaveBeenCalledWith('iv1', 'r1', { status: 'completed' });
+    expect(select.value).toBe('completed');
+    expect(select.disabled).toBe(true);
+    fireEvent.change(select, { target: { value: 'rejected' } });
+    expect(mocks.updateInterviewStage).toHaveBeenCalledTimes(1);
+    done({});
+    await waitFor(() => expect(select.disabled).toBe(false));
+  });
+
+  it('Delete from the row menu asks first, then sends one request on a double click', async () => {
+    mocks.listInterviews.mockResolvedValue(one());
+    mocks.deleteInterview.mockReturnValue(new Promise(() => {}));
+    page('/interviews');
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Actions for Acme Corp' }))[0]);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete interview?' });
+    const confirm = within(dialog).getByRole('button', { name: 'Delete interview' });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(mocks.deleteInterview).toHaveBeenCalledTimes(1);
+    expect(within(dialog).getByRole('button', { name: 'Deleting interview…' })).toBeTruthy();
+  });
+
+  it('asks before throwing away a typed New interview form; a clean one closes at once', async () => {
+    page('/interviews');
+    // The page header's button (an empty week offers the same action in its empty state).
+    const newButton = async () => (await screen.findAllByRole('button', { name: 'New interview' }))[0];
+    fireEvent.click(await newButton());
+    const clean = await screen.findByRole('dialog', { name: 'New interview' });
+    fireEvent.keyDown(clean, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New interview' })).toBeNull());
+
+    fireEvent.click(await newButton());
+    const panel = await screen.findByRole('dialog', { name: 'New interview' });
+    fireEvent.change(within(panel).getByLabelText('Notes'), { target: { value: 'Prep the system design' } });
+    fireEvent.keyDown(panel, { key: 'Escape' });
+    const question = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull());
+    expect(screen.getByRole('dialog', { name: 'New interview' })).toBeTruthy();
+    expect((within(panel).getByLabelText('Notes') as HTMLTextAreaElement).value).toBe('Prep the system design');
+    // The X asks too; Discard closes it.
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close panel' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New interview' })).toBeNull());
   });
 });

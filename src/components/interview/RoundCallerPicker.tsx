@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import * as api from '../../api/endpoints';
-import Select from '../Select';
+import Button from '../Button';
 import { useAuth } from '../../auth/useAuth';
 import { notify } from '../../lib/notify';
 import { useCallers, callerPickerOptions } from '../../lib/useCallers';
 import { CALLER_DOT, UNASSIGNED_CHIP, isUnassigned } from '../../lib/callerColors';
 import { stageLabel } from '../../lib/stageBadge';
+import InstantSaveSelect from './InstantSaveSelect';
 import type { Interview } from './types';
 
 /** A caller round's caller: the dot and name, and for admins / interview managers a Change caller button that
- * swaps in a select. Picking a caller saves at once. Everyone else sees the name only. */
+ * swaps in a select. Picking a caller with the mouse saves at once (and may post to Slack); with the keyboard the
+ * caller reached is saved on Enter, so arrowing through the list assigns nobody on the way. Everyone else sees the
+ * name only. */
 export default function RoundCallerPicker({
   interview,
   roundId,
@@ -25,6 +28,7 @@ export default function RoundCallerPicker({
   const [saving, setSaving] = useState(false);
   const wrapRef = useRef<HTMLSpanElement>(null);
   const changeRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(false);
 
   const entry = interview.stageHistory?.find((e) => e.id === roundId);
@@ -50,12 +54,7 @@ export default function RoundCallerPicker({
     people, external, ownerId, currentUserId: user?.id, savedId, savedName: typedName,
   });
 
-  const pick = async (value: string) => {
-    if (saving) return;
-    if (value === savedId) {
-      setEditing(false);
-      return;
-    }
+  const assign = async (value: string) => {
     setSaving(true);
     try {
       const saved = await api.assignRoundCaller(interview._id, roundId, value);
@@ -64,6 +63,7 @@ export default function RoundCallerPicker({
       setEditing(false);
     } catch (err) {
       notify.error(err, 'Failed to assign the caller');
+      throw err; // the select goes back to the saved caller
     } finally {
       setSaving(false);
     }
@@ -71,37 +71,36 @@ export default function RoundCallerPicker({
 
   return (
     <span ref={wrapRef} className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span className="inline-flex items-center gap-1.5">
+      <span className="inline-flex min-w-0 items-center gap-1.5">
         <span
           className={`h-2.5 w-2.5 shrink-0 rounded-full ${unassigned ? `border ${UNASSIGNED_CHIP}` : known ? CALLER_DOT[known.color] : 'bg-zinc-400'}`}
           aria-hidden
         />
-        <span className={unassigned ? 'text-muted' : 'font-medium'}>
+        <span className={`break-words ${unassigned ? 'text-muted' : 'font-medium'}`}>
           {unassigned ? 'No caller yet' : caller?.callerName}
         </span>
       </span>
       {canManage && (editing ? (
-        // Escape closes only the picker: `data-keep-escape` makes the pane's Escape handler stand down.
-        <span className="inline-flex items-center gap-2" data-keep-escape
+        // Escape closes only the picker: `data-keep-escape` makes the pane's Escape handler stand down. (With a caller
+        // reached by keyboard and not saved yet, the first Escape only puts the saved caller back.)
+        <span className="inline-flex flex-wrap items-center gap-2" data-keep-escape
           onKeyDown={(ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); setEditing(false); } }}>
-          <span className="w-44">
-            <Select
-              label={label}
-              labelClassName="sr-only"
-              value={savedId}
-              onChange={(v) => void pick(v)}
-              options={options}
-              disabled={saving}
-            />
-          </span>
-          <button type="button" className="btn-outline btn-sm" onClick={() => setEditing(false)} disabled={saving}>
+          <InstantSaveSelect
+            label={label}
+            value={savedId}
+            options={options}
+            onSave={assign}
+            width="w-44"
+            revertOnBlurTo={cancelRef}
+          />
+          <Button ref={cancelRef} variant="outline" size="sm" onClick={() => setEditing(false)} disabled={saving}>
             Cancel
-          </button>
+          </Button>
         </span>
       ) : (
-        <button ref={changeRef} type="button" className="btn-outline btn-sm" onClick={() => setEditing(true)}>
+        <Button ref={changeRef} variant="outline" size="sm" onClick={() => setEditing(true)}>
           {unassigned ? 'Assign caller' : 'Change caller'}
-        </button>
+        </Button>
       ))}
     </span>
   );

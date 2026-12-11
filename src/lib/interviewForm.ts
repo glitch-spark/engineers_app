@@ -273,7 +273,8 @@ export function missingFields(
     // A new interview says who applied; older ones may stay unset until someone picks.
     if (mode === 'new' && !app.appliedBy) out.push('Applied by');
     // A new interview links its resume or says why there's none; editing older ones may leave it unlinked.
-    if (mode === 'new' && app.link.mode === 'search') out.push('Resume match or reason');
+    // Named after what the form shows: a result of the Company search, or the "No company found" box.
+    if (mode === 'new' && app.link.mode === 'search') out.push('a Company search result or "No company found"');
     if (app.link.mode === 'none') {
       if (!app.link.reason) out.push('Reason');
       else if (app.link.reason === 'other' && !app.link.note.trim()) out.push('Note');

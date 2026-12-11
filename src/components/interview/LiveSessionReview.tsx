@@ -11,7 +11,7 @@ const ORIGIN_LABEL: Record<string, string> = {
 
 function SessionView({ s, index }: { s: Session; index: number }) {
   const [open, setOpen] = useState(false);
-  const lines = [...s.transcripts].sort((a, b) => a.startTs - b.startTs);
+  const lines = s.transcripts.toSorted((a, b) => a.startTs - b.startTs);
   return (
     <div className="rounded-lg border border-zinc-200 dark:border-zinc-800">
       <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -73,17 +73,28 @@ function SessionView({ s, index }: { s: Session; index: number }) {
 /** Saved live sessions of a round (transcript, questions, suggested answers). Hidden when there are none. */
 export default function LiveSessionReview({ interviewId, roundId }: { interviewId: string; roundId: string }) {
   const [open, setOpen] = useState(false);
-  const { data, error } = useSWR(
+  const { data, error, isValidating, mutate } = useSWR(
     ['round-live-sessions', interviewId, roundId] as const,
     () => api.getRoundLiveSessions(interviewId, roundId),
     { revalidateOnFocus: false, shouldRetryOnError: false },
   );
   if (error instanceof ApiError && error.status === 404) return null;
+  if (error && !data) {
+    // Not hidden as if there were none: a round may have a saved session that failed to load.
+    return (
+      <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">
+        Couldn&apos;t load the live sessions.{' '}
+        <button type="button" className="link font-medium" onClick={() => void mutate()} disabled={isValidating}>
+          {isValidating ? 'Retrying…' : 'Retry'}
+        </button>
+      </p>
+    );
+  }
   const sessions = data?.sessions ?? [];
   if (sessions.length === 0) return null;
   return (
     <section className="mt-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800" aria-label="Live session review">
-      <h3 className="text-sm font-semibold text-strong">
+      <h3 className="card-title">
         <button type="button" className="flex w-full items-center gap-2 text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
           <span>Live session</span>
