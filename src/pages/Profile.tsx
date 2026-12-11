@@ -11,6 +11,7 @@ import { listTimeZones, normalizeSlackTimezone } from '../lib/slackDigestPrefs';
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import Select from '../components/Select';
+import ModelSettingsCard from '../components/profile/ModelSettingsCard';
 import { Avatar } from '../components/NameWithAvatar';
 import { ErrorState } from '../components/states';
 import { SkeletonCard, SkeletonText } from '../components/LoadingSpinner';
@@ -397,6 +398,8 @@ export default function ProfilePage() {
       )}
 
       <SlackAlertsCard />
+
+      <ModelSettingsCard />
 
       <div className="card mt-4">
         <div className="flex flex-wrap items-start justify-between gap-4 mb-6">

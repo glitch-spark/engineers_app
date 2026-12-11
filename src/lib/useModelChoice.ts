@@ -37,26 +37,26 @@ export interface ModelChoice {
 /**
  * The selectable models for one task plus the user's current pick.
  *
- * `value` is the remembered choice if the server still offers it, else the server default, else the
- * first model. It is '' when the model list could not load: callers then omit the model from the
- * request and the server picks its default, so generation never depends on this endpoint.
+ * `value` is the pick made on this page, else the model list's default, else the first model. For resume, cover
+ * letter and answers that default is the person's own (Account settings > Model settings) when they saved one, so a
+ * pick here is for this visit only: a remembered pick would hide the account default. It is '' when the model list
+ * could not load: callers then omit the model from the request and the server picks (the person's default too), so
+ * generation never depends on this endpoint.
  *
- * `scope` 'job_applies' (resume only): the cheap models Job Applies tailors with, remembered apart from the
- * Resume page's pick.
+ * `scope` 'job_applies' (resume only): the cheap models Job Applies tailors with. That list and the judge model have
+ * no account default, so their picks are remembered, apart from the Resume page's.
  */
 export function useModelChoice(task: api.ModelTask, scope?: 'job_applies'): ModelChoice {
   const { user } = useAuth();
-  // ':v2': one-time resets so everyone starts on the server default: the Resume page's pick (Haiku), and the cover
-  // letter and answer picks (Sonnet 5.5, 2026-12-08).
-  const version = (task === 'resume' && !scope) || task === 'cover_letter' || task === 'screening' ? ':v2' : '';
-  const storageKey = `resume-model${version}:${user?.id ?? 'anon'}:${task}${scope ? `:${scope}` : ''}`;
+  const remembered = task === 'judge' || !!scope;
+  const storageKey = `resume-model:${user?.id ?? 'anon'}:${task}${scope ? `:${scope}` : ''}`;
   const { data, isLoading } = useSWR(
     scope ? ['resume-models', task, scope] : ['resume-models', task],
     () => (scope ? api.listJobAppliesResumeModels() : api.listResumeModels(task)),
     { shouldRetryOnError: false, revalidateOnFocus: false },
   );
-  const [stored, setStored] = useState<string | null>(() => readStored(storageKey));
-  useEffect(() => setStored(readStored(storageKey)), [storageKey]);
+  const [stored, setStored] = useState<string | null>(() => (remembered ? readStored(storageKey) : null));
+  useEffect(() => setStored(remembered ? readStored(storageKey) : null), [storageKey, remembered]);
 
   const all = useMemo(() => data?.models ?? [], [data]);
   const providers = useMemo(() => data?.providers ?? [], [data]);
@@ -70,9 +70,9 @@ export function useModelChoice(task: api.ModelTask, scope?: 'job_applies'): Mode
   const setValue = useCallback(
     (id: string) => {
       setStored(id);
-      writeStored(storageKey, id);
+      if (remembered) writeStored(storageKey, id);
     },
-    [storageKey],
+    [storageKey, remembered],
   );
   const setProvider = useCallback(
     (id: string) => {

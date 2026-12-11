@@ -1,14 +1,8 @@
 import { useId } from 'react';
 import Select from './Select';
 import Segmented from './Segmented';
-import { formatUsd } from '../lib/modelCost';
+import { modelOptionLabel as optionLabel } from '../lib/modelCost';
 import type { ModelChoice } from '../lib/useModelChoice';
-import type { ModelOption } from '../api/endpoints';
-
-function optionLabel(o: ModelOption): string {
-  const cost = o.estCostUsd == null ? 'cost n/a' : `~${formatUsd(o.estCostUsd)}/run`;
-  return [o.label, o.tag, cost].filter(Boolean).join(' · ');
-}
 
 interface ModelSelectProps {
   label: string;
