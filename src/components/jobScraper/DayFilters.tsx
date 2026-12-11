@@ -18,7 +18,8 @@ const MORE_KEYS: DayKey[] = ['seniority', 'dup', 'clearance', 'citizens', 'nonsw
 const SOURCE_LABEL: Record<string, string> = { '': 'All sources', scraped: 'Scraped', manual: 'Manual sheet' };
 const BUTTON = 'btn-outline !rounded-lg !py-2 !text-[13px] !font-medium inline-flex items-center gap-1';
 export const LINK = 'text-[13px] font-medium text-sky-700 hover:underline dark:text-sky-400';
-export const ROW = 'flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800';
+/** A whole row is the click target (the <label> wraps the radio/checkbox), so it shows a pointer and does not select text. */
+export const ROW = 'flex cursor-pointer select-none items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800';
 
 /**
  * A filter button ("Location: US") opening a small popover. Closes on Escape (focus back on the button), outside click,
@@ -44,10 +45,12 @@ export function Dropdown({ label, value, single = false, children }: { label: st
         <ChevronDown size={14} aria-hidden />
       </button>
       {open && (
-        <div role="dialog" aria-label={label}
+        // tabIndex -1: a press on an option's text then keeps focus inside the popover. Without it focus fell to <main>,
+        // onBlur closed the popover mid-click and only the radio circle itself could be clicked.
+        <div role="dialog" aria-label={label} tabIndex={-1}
           ref={(el) => { if (el && !end && el.getBoundingClientRect().right > window.innerWidth) setEnd(true); }}
           onChange={(e) => { const t = e.target as HTMLInputElement; if (single && t.type === 'radio' && t.value !== 'custom') close(); }}
-          className={`absolute ${end ? 'right-0' : 'left-0'} top-full z-30 mt-1 min-w-[12rem] space-y-1 rounded-xl border border-zinc-200 bg-white p-2 shadow-strong dark:border-zinc-700 dark:bg-zinc-900`}>
+          className={`absolute ${end ? 'right-0' : 'left-0'} top-full z-30 mt-1 min-w-[12rem] space-y-0.5 outline-none rounded-xl border border-zinc-200 bg-white p-2 shadow-strong dark:border-zinc-700 dark:bg-zinc-900`}>
           {children}
         </div>
       )}

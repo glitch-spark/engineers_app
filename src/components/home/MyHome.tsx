@@ -333,16 +333,19 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
             const days = daysWithoutResult(row);
             return (
               <li key={needsInputKey(row)} className={LINE}>
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 shrink-0"
-                  aria-label={`I followed up with ${row.companyName || 'the company'}`}
-                  // Stays ticked while it saves; a saved row leaves the list, a failed one comes back unticked.
-                  checked={isSaving(row)}
-                  disabled={isSaving(row) || !!userId}
-                  onChange={() => followUp(row)}
-                />
-                <span className={NAME}>Follow up</span>
+                {/* the box and its "Follow up" name tick together */}
+                <label className={`flex shrink-0 items-center gap-2 ${isSaving(row) || userId ? '' : 'cursor-pointer'}`}>
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 shrink-0"
+                    aria-label={`I followed up with ${row.companyName || 'the company'}`}
+                    // Stays ticked while it saves; a saved row leaves the list, a failed one comes back unticked.
+                    checked={isSaving(row)}
+                    disabled={isSaving(row) || !!userId}
+                    onChange={() => followUp(row)}
+                  />
+                  <span className={NAME}>Follow up</span>
+                </label>
                 <span className="min-w-0 flex-1 basis-52">
                   <b className="font-medium text-strong">{row.companyName || 'Untitled company'}</b> · {stageLabel(row.stage)}
                   <span className="text-muted"> · {days === null ? 'no result yet' : `no result for ${days} days`}</span>
