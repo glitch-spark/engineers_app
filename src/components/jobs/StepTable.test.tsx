@@ -534,13 +534,13 @@ describe('StepTable', () => {
   }
 
   it('closing a dirty panel asks exactly once (the panel\'s own confirm)', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     await dirtyPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole('dialog', { name: 'Discard unsaved changes?' })).toHaveLength(1);
     expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(screen.queryByLabelText('Description')).toBeNull());
-    confirm.mockRestore();
+    expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
   });
 
   it('unsaved work in the panel (description edit, pasted questions): another row asks "Discard changes?" first', async () => {

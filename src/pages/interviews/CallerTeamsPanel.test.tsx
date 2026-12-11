@@ -126,20 +126,19 @@ describe('CallerTeamsPanel', () => {
   });
 
   it('asks before discarding edits, and not when nothing changed', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     renderIt();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit team' }));
     let p = await panel();
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(await screen.findByRole('button', { name: 'Edit team' }));
     p = await panel();
     fireEvent.click(p.getByRole('checkbox', { name: /Sam/ }));
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog')).not.toBeNull();
-    confirm.mockRestore();
+    const question = screen.getByRole('dialog', { name: 'Discard unsaved changes?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('dialog', { name: "Edit Jamil's group" })).toBeTruthy();
   });
 
   it('ignores Escape while saving', async () => {
