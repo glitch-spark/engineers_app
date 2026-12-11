@@ -2,6 +2,7 @@ import { useId, useMemo } from 'react';
 import useSWR from 'swr';
 import Select from '../../components/Select';
 import DateRangeFilter from '../../components/filters/DateRangeFilter';
+import { CallerPayoutButton } from './CallerPayoutDialog';
 import FilterBar, { FilterField } from '../../components/filters/FilterBar';
 import SearchFilter from '../../components/filters/SearchFilter';
 import * as api from '../../api/endpoints';
@@ -118,6 +119,8 @@ export default function InterviewFilters({
         allowFuture
         // The zone's date, so the bar, the list and the calendar all agree on what "this week" is.
         today={zonedDateKey(new Date(), tz)}
+        // Caller interviews: one caller's payout PDF for this date range (admins and interview managers only).
+        afterSelect={callersView ? <CallerPayoutButton filters={filters} /> : undefined}
       />
     </FilterBar>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import Select from '../Select';
 import {
@@ -68,6 +68,7 @@ export default function DateRangeFilter<P extends string = DatePreset>({
   label = 'Date range',
   min,
   hint,
+  afterSelect,
 }: {
   value: DateRangeValue<P>;
   onChange: (value: DateRangeValue<P>) => void;
@@ -92,6 +93,8 @@ export default function DateRangeFilter<P extends string = DatePreset>({
   min?: string;
   /** Guidance shown behind an ⓘ next to the label (hover shows it; tap / click toggles it). */
   hint?: string;
+  /** Shown right next to the dropdown, before the ‹ period › stepper (Caller interviews: the Pay button). */
+  afterSelect?: ReactNode;
 }) {
   const [hintOpen, setHintOpen] = useState(false);
   const id = useId();
@@ -200,6 +203,7 @@ export default function DateRangeFilter<P extends string = DatePreset>({
           placeholder={inList ? undefined : 'Pick a range'}
         />
       </div>
+      {afterSelect}
       {showStepper && (
         <div className="flex h-[38px] items-center gap-1">
           <button
