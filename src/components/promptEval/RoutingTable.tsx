@@ -1,5 +1,5 @@
-import { Loader2 } from 'lucide-react';
 import type { EvalJobDescription, EvalRoute, EvalRouteUnit } from '../../api/endpoints';
+import Spinner from '../Spinner';
 import { ROLE_LABEL } from './format';
 
 const AUTO = '';
@@ -29,16 +29,21 @@ export default function RoutingTable({
   return (
     <div>
       <div className="mb-1 flex items-center gap-2">
-        <span className="text-xs font-medium text-muted">Which unit each job description gets</span>
-        {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted" aria-label="Updating" />}
+        <span className="form-label">Which unit each job description gets</span>
+        {loading && <Spinner size="xs" className="text-muted" />}
+        {/* Always mounted, so the change to "Updating" is announced. */}
+        <span role="status" className="sr-only">
+          {loading ? 'Updating the units…' : ''}
+        </span>
         {manual > 0 && <span className="ml-auto text-xs text-muted">{manual} picked by hand</span>}
       </div>
       {jds.length === 0 ? (
         <p className="text-sm text-muted">Pick job descriptions to see which unit each one gets.</p>
       ) : (
-        <div className="max-h-80 overflow-auto rounded-xl border border-zinc-200 dark:border-zinc-700">
+        <div className="max-h-80 overflow-auto overscroll-contain rounded-xl border border-zinc-200 dark:border-zinc-700">
           <table className="min-w-full text-sm">
-            <thead className="table-head sticky top-0">
+            {/* Opaque in both themes: rows scroll under the sticky header. */}
+            <thead className="table-head sticky top-0 z-10 dark:bg-zinc-900">
               <tr>
                 <th className="px-3 py-1.5 text-left font-medium">Job description</th>
                 <th className="px-3 py-1.5 text-left font-medium">Unit</th>

@@ -1,13 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { Link, useNavigate } from 'react-router-dom';
-import { GitCompareArrows, Loader2, RotateCcw, Trash2 } from 'lucide-react';
+import { GitCompareArrows, RotateCcw, Trash2 } from 'lucide-react';
 import * as api from '../../api/endpoints';
+import { ApiError } from '../../api/client';
 import type { PromptEvalRow, PromptEvalRun } from '../../api/endpoints';
 import { formatUsd } from '../../lib/modelCost';
 import { notify } from '../../lib/notify';
-import ConfirmDialog from '../ConfirmDialog';
-import { formatDateTime } from '../jobApplies/format';
+import Button from '../Button';
+import Spinner from '../Spinner';
+import { SkeletonCard } from '../LoadingSpinner';
+import { EmptyState, ErrorState } from '../states';
+import { useConfirmDialog } from '../useConfirmDialog';
 import {
   PROMPT_SOURCE_LABEL,
   ROLE_LABEL,
@@ -22,6 +26,7 @@ import {
   judgeLabel,
   modelShort,
   promptModeLabel,
+  runDateTime,
   runTitle,
   scoreClass,
 } from './format';
@@ -44,16 +49,16 @@ function UnitScores({ run }: { run: PromptEvalRun }) {
   return (
     <section className="panel p-4">
       <h3 className="card-title">Score per unit</h3>
-      <p className="hint mt-0.5 mb-2">Averages over the scored job descriptions each unit generated.</p>
+      <p className="hint mb-2 mt-0.5">Averages over the scored job descriptions each unit generated.</p>
       <div className="overflow-x-auto">
         <table className="min-w-full text-sm">
           <thead className="text-xs text-muted">
             <tr>
-              <th className="py-1 pr-3 text-left font-medium">Unit</th>
-              <th className="py-1 pr-3 text-right font-medium">Match</th>
-              <th className="py-1 pr-3 text-right font-medium">Believability</th>
-              <th className="py-1 pr-3 text-right font-medium">Job descriptions</th>
-              <th className="py-1 text-right font-medium">Picked by hand</th>
+              <th scope="col" className="py-1 pr-3 text-left font-medium">Unit</th>
+              <th scope="col" className="py-1 pr-3 text-right font-medium">Match</th>
+              <th scope="col" className="py-1 pr-3 text-right font-medium">Believability</th>
+              <th scope="col" className="py-1 pr-3 text-right font-medium">Job descriptions</th>
+              <th scope="col" className="py-1 text-right font-medium">Picked by hand</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -89,33 +94,86 @@ function UnitScores({ run }: { run: PromptEvalRun }) {
   );
 }
 
+/** What the run page looks like while it loads: the header, the four stat cards, the radar and the rows. */
+function RunSkeleton() {
+  return (
+    <div role="status" className="space-y-6">
+      <span className="sr-only">Loading the run…</span>
+      <div aria-hidden="true" className="space-y-2">
+        <div className="h-6 w-72 max-w-full animate-pulse skeleton" />
+        <div className="h-4 w-96 max-w-full animate-pulse skeleton" />
+      </div>
+      <div aria-hidden="true" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <SkeletonCard key={i} className="h-28 rounded-xl" />
+        ))}
+      </div>
+      <SkeletonCard className="h-72 rounded-xl" />
+    </div>
+  );
+}
+
+/** What the polite status line says about a run: its progress while it runs, then how it ended. */
+function useRunAnnouncement(run: PromptEvalRun | undefined): string {
+  const [text, setText] = useState('');
+  const previous = useRef<PromptEvalRun['status'] | null>(null);
+  useEffect(() => {
+    if (!run) return;
+    const was = previous.current;
+    previous.current = run.status;
+    if (isRunActive(run.status)) setText(`Run in progress, ${run.counts.done} of ${run.counts.total} done.`);
+    else if (was && isRunActive(was)) {
+      setText(
+        run.status === 'failed'
+          ? 'Run failed.'
+          : `Run finished: average match ${formatScore(run.avgMatch)}, believability ${formatScore(run.avgBelievability)}.`,
+      );
+    }
+  }, [run]);
+  return text;
+}
+
 /** One run: aggregates, the per-role radar, the prompt it used, and every scored JD. */
 export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: (run: PromptEvalRun) => void }) {
   const navigate = useNavigate();
-  const { data: run, error, isLoading, mutate } = useSWR(['prompt-eval-run', runId], () => api.getPromptEvalRun(runId), {
+  const { data: run, error, isValidating, mutate } = useSWR(['prompt-eval-run', runId], () => api.getPromptEvalRun(runId), {
     refreshInterval: (latest) => (latest && isRunActive(latest.status) ? 3000 : 0),
   });
   const [metric, setMetric] = useState<RadarMetric>('match');
   const [openRow, setOpenRow] = useState<PromptEvalRow | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [confirm, confirmDialog] = useConfirmDialog();
+  const announcement = useRunAnnouncement(run);
 
-  if (isLoading && !run) {
-    return (
-      <p role="status" className="flex items-center gap-2 text-sm text-muted">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading run…
+  // The status line is the second child in every branch, so it stays mounted from the first load to the end of the
+  // run: both the progress and the finish are announced.
+  const withStatus = (body: React.ReactNode) => (
+    <>
+      {body}
+      <p role="status" className="sr-only">
+        {announcement}
       </p>
-    );
-  }
-  if (error || !run) {
-    return (
-      <div className="empty-state">
-        <p className="empty-state-title">Run not found</p>
-        <p className="empty-state-desc">It may have been deleted.</p>
-        <Link to="/resume/eval" className="link-inline mt-3">
-          Back to runs
-        </Link>
-      </div>
+    </>
+  );
+
+  if (!run) {
+    if (!error) return withStatus(<RunSkeleton />);
+    if (error instanceof ApiError && error.status === 404) {
+      return withStatus(
+        <EmptyState
+          title="Run not found"
+          description="It may have been deleted, or it belongs to someone else."
+          action={<Link to="/resume/eval" className="link-inline">Back to runs</Link>}
+        />,
+      );
+    }
+    return withStatus(
+      <ErrorState
+        title="Couldn't load this run"
+        error={error}
+        onRetry={() => void mutate()}
+        retrying={isValidating}
+        action={<Link to="/resume/eval" className="btn-outline btn-sm">Back to runs</Link>}
+      />,
     );
   }
 
@@ -124,26 +182,26 @@ export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: 
   // Keep the panel's row fresh while polling.
   const currentRow = openRow ? run.rows.find((r) => r.jdId === openRow.jdId) ?? openRow : null;
 
-  async function doDelete() {
-    setDeleting(true);
-    try {
-      await api.deletePromptEvalRun(run!._id);
-      notify.success('Run deleted');
-      navigate('/resume/eval');
-    } catch (err) {
-      notify.error(err, 'Could not delete the run');
-      setDeleting(false);
-    }
+  async function deleteRun() {
+    const ok = await confirm({
+      title: 'Delete this run?',
+      body: 'The scores and generated resumes of this run are removed. Other runs are untouched.',
+      confirmLabel: 'Delete run',
+      action: () => api.deletePromptEvalRun(run!._id),
+    });
+    if (!ok) return;
+    notify.success('Run deleted');
+    navigate('/resume/eval');
   }
 
-  return (
+  return withStatus(
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="section-title flex flex-wrap items-center gap-2">
-            <span className="truncate">{runTitle(run)}</span>
-            <span className={RUN_STATUS_BADGE[run.status]}>
-              {active && <Loader2 className="mr-1 h-3 w-3 animate-spin" aria-hidden />}
+            <span className="min-w-0 [overflow-wrap:anywhere]">{runTitle(run)}</span>
+            <span className={`${RUN_STATUS_BADGE[run.status]} gap-1`}>
+              {active && <Spinner size="xs" />}
               {RUN_STATUS_LABEL[run.status]}
             </span>
           </h2>
@@ -152,7 +210,7 @@ export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: 
               {run.accountName}
             </Link>
             {' · '}
-            {formatDateTime(run.createdAt)}
+            {runDateTime(run.createdAt)}
             {' · resume '}
             <span className="font-mono text-xs">{modelShort(run.resumeModelId)}</span>
             {' · judge '}
@@ -160,16 +218,16 @@ export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: 
             {' · '}
             {promptModeLabel(run)}
           </p>
-          {run.error && <p className="mt-1 text-sm text-red-700 dark:text-red-400">{run.error}</p>}
+          {run.error && <p className="mt-1 text-sm text-red-700 [overflow-wrap:anywhere] dark:text-red-400">{run.error}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-outline btn-sm" onClick={() => onRerun(run)}>
-            <RotateCcw className="h-4 w-4" aria-hidden /> Re-run with same settings
-          </button>
+          <Button variant="outline" size="sm" icon={<RotateCcw className="h-4 w-4" aria-hidden />} onClick={() => onRerun(run)}>
+            Re-run with same settings
+          </Button>
           <Link to={`/resume/eval?with=${run._id}`} className="btn-outline btn-sm">
             <GitCompareArrows className="h-4 w-4" aria-hidden /> Compare with…
           </Link>
-          <button type="button" className="btn-icon" onClick={() => setConfirmDelete(true)} aria-label="Delete run" title="Delete run">
+          <button type="button" className="btn-icon" onClick={() => void deleteRun()} aria-label="Delete run" title="Delete run">
             <Trash2 className="h-4 w-4" aria-hidden />
           </button>
         </div>
@@ -197,7 +255,7 @@ export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: 
 
       {profileMode && <UnitScores run={run} />}
 
-      <div className="grid gap-4 lg:grid-cols-5">
+      <div className="grid gap-4 lg:grid-cols-5 lg:items-start">
         <section className="panel p-4 lg:col-span-3">
           <header className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h3 className="card-title">Score per role</h3>
@@ -207,13 +265,13 @@ export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: 
         </section>
         <section className="panel p-4 lg:col-span-2">
           <h3 className="card-title">{profileMode ? 'Prompts used' : 'Prompt used'}</h3>
-          <p className="hint mt-0.5 mb-2">
+          <p className="hint mb-2 mt-0.5">
             {profileMode
               ? 'Each unit’s prompt as this run used it; its template came from the profile.'
               : `${run.units?.[0] ? `${run.units[0].name} · ` : ''}${PROMPT_SOURCE_LABEL[run.promptSource]}`}
           </p>
           {profileMode ? (
-            <ul className="max-h-72 space-y-1 overflow-auto">
+            <ul className="max-h-72 space-y-1 overflow-auto overscroll-contain">
               {(run.units ?? []).map((u) => (
                 <li key={u.id}>
                   <details className="rounded-lg border border-zinc-200 dark:border-zinc-700">
@@ -221,7 +279,7 @@ export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: 
                       <span className="text-strong">{u.name}</span>
                       {u.edited && <span className="badge-info">edited for this run</span>}
                     </summary>
-                    <pre className="whitespace-pre-wrap border-t border-zinc-200 bg-zinc-50 p-2 text-xs text-body dark:border-zinc-700 dark:bg-zinc-900">
+                    <pre className="code-block rounded-none border-0 border-t text-body">
                       {u.body || 'No custom prompt text; the built-in rules ran alone.'}
                     </pre>
                   </details>
@@ -229,9 +287,7 @@ export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: 
               ))}
             </ul>
           ) : run.promptBody ? (
-            <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-xs text-body dark:border-zinc-700 dark:bg-zinc-900">
-              {run.promptBody}
-            </pre>
+            <pre className="code-block max-h-72 overscroll-contain text-body">{run.promptBody}</pre>
           ) : (
             <p className="text-sm text-muted">No custom prompt text; the built-in rules ran alone.</p>
           )}
@@ -242,44 +298,47 @@ export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: 
         <table className="min-w-full text-sm">
           <thead className="table-head whitespace-nowrap">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">Role</th>
-              <th className="px-3 py-2 text-left font-medium">Job description</th>
-              {profileMode && <th className="px-3 py-2 text-left font-medium">Unit</th>}
-              <th className="px-3 py-2 text-left font-medium">Resume model</th>
-              <th className="px-3 py-2 text-left font-medium">Judge</th>
-              <th className="px-3 py-2 text-right font-medium">Match</th>
-              <th className="px-3 py-2 text-right font-medium">Believability</th>
-              <th className="px-3 py-2 text-left font-medium">Status</th>
-              <th className="px-3 py-2 text-right font-medium">Time</th>
+              <th scope="col" className="px-3 py-2 text-left font-medium">Role</th>
+              <th scope="col" className="px-3 py-2 text-left font-medium">Job description</th>
+              {profileMode && <th scope="col" className="px-3 py-2 text-left font-medium">Unit</th>}
+              <th scope="col" className="px-3 py-2 text-left font-medium">Resume model</th>
+              <th scope="col" className="px-3 py-2 text-left font-medium">Judge</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">Match</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">Believability</th>
+              <th scope="col" className="px-3 py-2 text-left font-medium">Status</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">Time</th>
             </tr>
           </thead>
           <tbody>
+            {run.rows.length === 0 && (
+              <tr>
+                <td colSpan={profileMode ? 9 : 8}>
+                  <EmptyState compact title="No job descriptions in this run" description="Its rows appear here as they are generated and judged." />
+                </td>
+              </tr>
+            )}
             {run.rows.map((row) => {
               const busy = row.status === 'generating' || row.status === 'judging';
               return (
-                <tr
-                  key={row.jdId}
-                  className="table-row cursor-pointer align-middle"
-                  onClick={() => setOpenRow(row)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setOpenRow(row);
-                    }
-                  }}
-                  tabIndex={0}
-                  role="button"
-                  aria-label={`Open ${row.jdTitle}`}
-                >
+                // A real button in the title cell, stretched over the whole row, opens the details: the row keeps its
+                // cells (and their scores) for screen readers.
+                <tr key={row.jdId} className="table-row reveal-scope relative align-middle">
                   <td className="px-3 py-2">
                     <span className="badge-neutral">{ROLE_LABEL[row.role]}</span>
                   </td>
                   <td className="px-3 py-2">
-                    <div className="text-strong">{row.jdTitle}</div>
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      onClick={() => setOpenRow(row)}
+                      className="text-left font-medium text-strong hover:underline focus-visible:outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-sm focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-sky-600 dark:focus-visible:after:ring-sky-400"
+                    >
+                      {row.jdTitle}
+                    </button>
                     <div className="text-xs text-muted">{row.jdCompany}</div>
                   </td>
                   {profileMode && (
-                    <td className="px-3 py-2 whitespace-nowrap">
+                    <td className="whitespace-nowrap px-3 py-2">
                       <span className="text-body">{row.unitName ?? '—'}</span>
                       {row.unitPick && (
                         <span className={`${row.unitPick === 'manual' ? 'badge-info' : 'badge-neutral'} ml-1`} title={row.unitReason ?? undefined}>
@@ -288,12 +347,12 @@ export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: 
                       )}
                     </td>
                   )}
-                  <td className="px-3 py-2 whitespace-nowrap">
+                  <td className="whitespace-nowrap px-3 py-2">
                     <span className="font-mono text-xs text-muted">{modelShort(row.genModelId ?? row.genModel)}</span>
                     {row.genCached && <span className="badge-neutral ml-1" title="Reused from the cache">cached</span>}
                     {row.genFallbackUsed && <span className="badge-warning ml-1">fallback</span>}
                   </td>
-                  <td className="px-3 py-2 whitespace-nowrap">
+                  <td className="whitespace-nowrap px-3 py-2">
                     <span className="font-mono text-xs text-muted">
                       {row.judgeModel === 'rules' ? 'rules' : row.judgeModelId || row.judgeModel ? modelShort(row.judgeModelId ?? row.judgeModel) : '—'}
                     </span>
@@ -310,12 +369,12 @@ export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: 
                     <span className={scoreClass(row.verdict?.believabilityScore)}>{formatScore(row.verdict?.believabilityScore)}</span>
                   </td>
                   <td className="px-3 py-2">
-                    <span className={ROW_STATUS_BADGE[row.status]}>
-                      {busy && <Loader2 className="mr-1 h-3 w-3 animate-spin" aria-hidden />}
+                    <span className={`${ROW_STATUS_BADGE[row.status]} gap-1`}>
+                      {busy && <Spinner size="xs" />}
                       {ROW_STATUS_LABEL[row.status]}
                     </span>
                     {row.error && (
-                      <div className="mt-0.5 max-w-[16rem] truncate text-xs text-red-700 dark:text-red-400" title={row.error}>
+                      <div className="mt-0.5 max-w-[16rem] truncate text-xs text-red-700 reveal-on-focus dark:text-red-400" title={row.error}>
                         {row.error}
                       </div>
                     )}
@@ -329,18 +388,7 @@ export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: 
       </div>
 
       <RowDetailPanel run={run} row={currentRow} onClose={() => setOpenRow(null)} />
-      <ConfirmDialog
-        open={confirmDelete}
-        title="Delete this run?"
-        body="The scores and generated resumes of this run are removed. Other runs are untouched."
-        busy={deleting}
-        onConfirm={doDelete}
-        onCancel={() => setConfirmDelete(false)}
-      />
-      {active && <span className="sr-only" aria-live="polite">Run in progress, {run.counts.done} of {run.counts.total} done</span>}
-      <button type="button" className="sr-only" onClick={() => mutate()}>
-        Refresh
-      </button>
-    </div>
+      {confirmDialog}
+    </div>,
   );
 }

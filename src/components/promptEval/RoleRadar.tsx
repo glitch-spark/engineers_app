@@ -34,9 +34,9 @@ export default function RoleRadar({ series, metric, height = 320 }: { series: Ra
       }),
     [series, metric],
   );
-  const anyScored = series.some((s) => EVAL_ROLES.some((role) => s.scores[role]?.[metric] != null));
+  const scoredRoles = EVAL_ROLES.filter((role) => series.some((s) => s.scores[role]?.[metric] != null));
 
-  if (series.length === 0 || !anyScored) {
+  if (series.length === 0 || scoredRoles.length === 0) {
     return (
       <p className="flex items-center justify-center text-sm text-muted" style={{ height }}>
         No scored roles yet.
@@ -45,37 +45,56 @@ export default function RoleRadar({ series, metric, height = 320 }: { series: Ra
   }
 
   return (
-    <div style={{ height }} role="img" aria-label={`${METRIC_LABEL[metric]} score per role`}>
-      <ResponsiveContainer width="100%" height="100%">
-        <RadarChart data={data} outerRadius="72%" margin={{ top: 8, right: 24, bottom: 8, left: 24 }}>
-          <PolarGrid stroke={chart.grid} strokeDasharray="3 3" />
-          <PolarAngleAxis dataKey="role" tick={{ fill: chart.axis, fontSize: 12 }} />
-          <PolarRadiusAxis angle={90} domain={[0, 100]} tickCount={6} tick={{ fill: chart.axis, fontSize: 10 }} axisLine={false} />
-          <Tooltip
-            contentStyle={{ backgroundColor: chart.tooltipBg, borderColor: chart.tooltipBorder, color: chart.tooltipText, fontSize: 12 }}
-            formatter={(value: number | string) => [typeof value === 'number' ? Math.round(value) : value, METRIC_LABEL[metric]]}
-          />
-          {series.map((s, i) => {
-            const color = SERIES_COLORS[i % SERIES_COLORS.length][mode];
-            return (
-              <Radar
-                key={s.id}
-                name={s.label}
-                dataKey={s.id}
-                stroke={color}
-                strokeWidth={2}
-                fill={color}
-                fillOpacity={series.length > 1 ? 0.12 : 0.25}
-                dot={{ r: 4, fill: color, strokeWidth: 0 }}
-                connectNulls={false}
-                isAnimationActive={false}
+    <>
+      <div style={{ height }} role="img" aria-label={`${METRIC_LABEL[metric]} score per role`}>
+        <ResponsiveContainer width="100%" height="100%">
+          {/* Side margins leave room for the axis labels on a narrow card ("Senior SWE", "Backend" were cut off on
+              phones); on wider cards the height sets the radius, so they change nothing there. */}
+          <RadarChart data={data} outerRadius="72%" margin={{ top: 8, right: 56, bottom: 8, left: 56 }}>
+            <PolarGrid stroke={chart.grid} strokeDasharray="3 3" />
+            <PolarAngleAxis dataKey="role" tick={{ fill: chart.axis, fontSize: 12 }} />
+            {/* The 0–100 ticks run between the first two spokes, clear of the "Fullstack" label. */}
+            <PolarRadiusAxis angle={72} domain={[0, 100]} tickCount={6} tick={{ fill: chart.axis, fontSize: 10 }} axisLine={false} />
+            <Tooltip
+              contentStyle={{ backgroundColor: chart.tooltipBg, borderColor: chart.tooltipBorder, color: chart.tooltipText, fontSize: 12 }}
+              formatter={(value: number | string) => [typeof value === 'number' ? Math.round(value) : value, METRIC_LABEL[metric]]}
+            />
+            {series.map((s, i) => {
+              const color = SERIES_COLORS[i % SERIES_COLORS.length][mode];
+              return (
+                <Radar
+                  key={s.id}
+                  name={s.label}
+                  dataKey={s.id}
+                  stroke={color}
+                  strokeWidth={2}
+                  fill={color}
+                  fillOpacity={series.length > 1 ? 0.12 : 0.25}
+                  dot={{ r: 4, fill: color, strokeWidth: 0 }}
+                  connectNulls={false}
+                  isAnimationActive={false}
+                />
+              );
+            })}
+            {series.length > 1 && (
+              <Legend
+                wrapperStyle={{ color: chart.axis, fontSize: 12 }}
+                // Body-coloured text (the series colour stays on the swatch: some series colours are too light for
+                // text), wrapped anywhere so a long run label can't run off the card.
+                formatter={(value: string) => (
+                  <span className="text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-300">{value}</span>
+                )}
               />
-            );
-          })}
-          {series.length > 1 && <Legend wrapperStyle={{ color: chart.axis, fontSize: 12 }} />}
-        </RadarChart>
-      </ResponsiveContainer>
-    </div>
+            )}
+          </RadarChart>
+        </ResponsiveContainer>
+      </div>
+      {scoredRoles.length === 1 && (
+        <p className="hint text-center">
+          Only {ROLE_LABEL[scoredRoles[0]]} has a score so far, so the chart shows one point; more roles fill in the shape.
+        </p>
+      )}
+    </>
   );
 }
 

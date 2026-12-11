@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { Copy, ExternalLink } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, Copy, ExternalLink } from 'lucide-react';
 import type { PromptEvalRow, PromptEvalRun, ScorePart } from '../../api/endpoints';
 import { notify } from '../../lib/notify';
 import { formatUsd } from '../../lib/modelCost';
 import { openTemplatePreview } from '../../lib/templatePreview';
+import Button from '../Button';
 import SidePanel from '../SidePanel';
 import {
   ROLE_LABEL,
@@ -21,7 +22,7 @@ function NoteList({ title, items }: { title: string; items: string[] | undefined
   return (
     <div>
       <h3 className="text-xs font-medium uppercase tracking-wide text-muted">{title}</h3>
-      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-body">
+      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-body [overflow-wrap:anywhere]">
         {items.map((it, i) => (
           <li key={i}>{it}</li>
         ))}
@@ -113,6 +114,11 @@ export default function RowDetailPanel({
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(t);
+  }, [copied]);
   const v = row?.verdict;
   const hasParts = !!(v?.matchParts?.length || v?.believabilityParts?.length);
 
@@ -121,7 +127,7 @@ export default function RowDetailPanel({
     try {
       openTemplatePreview(row.resumeHtml, `${run.accountName} · ${row.jdTitle}`);
     } catch (err) {
-      notify.error(err, 'Could not open the preview');
+      notify.error(err, "Couldn't open the preview");
     }
   }
 
@@ -130,9 +136,9 @@ export default function RowDetailPanel({
     try {
       await navigator.clipboard.writeText(row.resumeText);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      notify.success('Resume text copied');
     } catch (err) {
-      notify.error(err, 'Could not copy');
+      notify.error(err, "Couldn't copy the resume text");
     }
   }
 
@@ -150,10 +156,10 @@ export default function RowDetailPanel({
             <span className={ROW_STATUS_BADGE[row.status]}>{ROW_STATUS_LABEL[row.status]}</span>
             {v && (
               <>
-                <span className={scoreClass(v.matchScore)} aria-label={`Match score ${v.matchScore}`}>
+                <span className={scoreClass(v.matchScore)}>
                   Match {formatScore(v.matchScore)}
                 </span>
-                <span className={scoreClass(v.believabilityScore)} aria-label={`Believability score ${v.believabilityScore}`}>
+                <span className={scoreClass(v.believabilityScore)}>
                   Believability {formatScore(v.believabilityScore)}
                 </span>
               </>
@@ -162,12 +168,12 @@ export default function RowDetailPanel({
           </div>
 
           {row.error && (
-            <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+            <p role="alert" className="alert-error [overflow-wrap:anywhere]">
               {row.error}
             </p>
           )}
 
-          {v?.summary && <p className="text-sm text-body">{v.summary}</p>}
+          {v?.summary && <p className="text-sm text-body [overflow-wrap:anywhere]">{v.summary}</p>}
 
           {hasParts && v && (
             <section className="space-y-3">
@@ -242,19 +248,32 @@ export default function RowDetailPanel({
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="card-title">Generated resume</h3>
                 <div className="flex gap-2">
-                  <button type="button" className="btn-outline btn-sm" onClick={copyText}>
-                    <Copy className="h-4 w-4" aria-hidden />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    icon={copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+                    onClick={() => void copyText()}
+                  >
                     {copied ? 'Copied' : 'Copy text'}
-                  </button>
-                  <button type="button" className="btn-outline btn-sm" onClick={preview} disabled={!row.resumeHtml}>
-                    <ExternalLink className="h-4 w-4" aria-hidden />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    icon={<ExternalLink className="h-4 w-4" aria-hidden />}
+                    onClick={preview}
+                    disabled={!row.resumeHtml}
+                    aria-describedby={row.resumeHtml ? undefined : `${row.jdId}-no-preview`}
+                  >
                     Preview
-                  </button>
+                  </Button>
                 </div>
               </div>
-              <pre className="max-h-[28rem] overflow-auto whitespace-pre-wrap rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-xs text-body dark:border-zinc-700 dark:bg-zinc-900">
-                {row.resumeText}
-              </pre>
+              {!row.resumeHtml && (
+                <p id={`${row.jdId}-no-preview`} className="hint mb-2">
+                  No HTML was kept for this resume, so there is nothing to preview.
+                </p>
+              )}
+              <pre className="code-block max-h-[28rem] overscroll-contain text-body [overflow-wrap:anywhere]">{row.resumeText}</pre>
             </section>
           )}
         </div>

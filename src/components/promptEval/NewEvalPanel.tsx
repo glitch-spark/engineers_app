@@ -1,16 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { Loader2, Play, Save } from 'lucide-react';
+import { Play, Save } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import { useAuth } from '../../auth/useAuth';
-import { notify } from '../../lib/notify';
 import { formatUsd } from '../../lib/modelCost';
+import { notify } from '../../lib/notify';
+import { useAsyncAction } from '../../lib/useAsyncAction';
 import { useModelChoice } from '../../lib/useModelChoice';
+import Button from '../Button';
 import Segmented from '../Segmented';
 import ModelSelect from '../ModelSelect';
 import ResumePromptField from '../ResumePromptField';
 import Select from '../Select';
 import SidePanel from '../SidePanel';
+import { ErrorState, LoadingState } from '../states';
+import { useConfirmDialog } from '../useConfirmDialog';
 import JdPicker from './JdPicker';
 import RoutingTable from './RoutingTable';
 import ScopePicker, { roundRobinIds, type ScopeKey } from './ScopePicker';
@@ -51,6 +55,8 @@ const ORIGIN_HINT: Record<PromptOrigin, string> = {
   prefill: 'Prefilled from the run you are repeating.',
 };
 
+const LABEL = 'form-label mb-1 block';
+
 /**
  * Start an eval: pick a profile, then one resume unit (its prompt editable for this run) or the whole profile (every
  * unit, each JD routed to one), choose the resume and judge models, tick the job descriptions. `accountId` locks the
@@ -70,7 +76,13 @@ export default function NewEvalPanel({
   onStarted: (runId: string) => void;
 }) {
   const { user } = useAuth();
-  const { data: lookup } = useSWR(open ? 'resume-accounts-lookup' : null, () => api.lookupAccounts());
+  const formId = useId();
+  const {
+    data: lookup,
+    error: lookupError,
+    isValidating: lookupLoading,
+    mutate: reloadLookup,
+  } = useSWR(open ? 'resume-accounts-lookup' : null, () => api.lookupAccounts());
   const profiles = useMemo(
     () =>
       (lookup?.accounts ?? []).filter(
@@ -85,6 +97,8 @@ export default function NewEvalPanel({
   const [unitEdits, setUnitEdits] = useState<Record<string, string>>(prefill?.unitPrompts ?? {});
   const [overrides, setOverrides] = useState<Record<string, string>>(prefill?.unitOverrides ?? {});
   const [prompt, setPrompt] = useState('');
+  /** The text the prompt box was prefilled with: unchanged from it means nothing to lose on close. */
+  const [promptBaseline, setPromptBaseline] = useState('');
   const [origin, setOrigin] = useState<PromptOrigin>('none');
   const [globalPrompt, setGlobalPrompt] = useState<string | null>(null);
   const [jdIds, setJdIds] = useState<string[]>(prefill?.jdIds ?? []);
@@ -92,7 +106,6 @@ export default function NewEvalPanel({
   // Same key as JdPicker, so SWR serves both from one request.
   const { data: library } = useSWR(open ? ['prompt-eval-jds', 'active'] : null, () => api.listEvalJds());
   const [label, setLabel] = useState(prefill?.label ?? '');
-  const [submitting, setSubmitting] = useState(false);
   const [savingUnit, setSavingUnit] = useState<string | null>(null);
   const resumeModel = useModelChoice('resume');
   const judgeModel = useModelChoice('judge');
@@ -139,6 +152,7 @@ export default function NewEvalPanel({
   const routeJds = promptMode === 'profile' ? jdIds : [];
   const {
     data: routeData,
+    error: routeError,
     isValidating: routing,
     mutate: refreshRouting,
   } = useSWR(
@@ -151,7 +165,9 @@ export default function NewEvalPanel({
   const defaultUnitId = route?.defaultUnitId ?? '';
   const selectedUnit = units.find((u) => u.id === unitId) ?? units.find((u) => u.id === defaultUnitId);
   const savedPrompt = (selectedUnit?.body ?? '').trim();
-  const loadingPrompt = !!profileId && (!route || globalPrompt == null);
+  /** The units failed to load for this profile (and none from it are on screen): say so instead of loading forever. */
+  const unitsFailed = !!profileId && !route && !!routeError;
+  const loadingPrompt = !!profileId && !unitsFailed && (!route || globalPrompt == null);
 
   // Single mode: prefill the prompt once per profile + unit (repeat > unit's saved prompt > global > none).
   useEffect(() => {
@@ -165,19 +181,16 @@ export default function NewEvalPanel({
       prefill.accountId === profileId &&
       (prefill.promptMode ?? 'single') === 'single' &&
       (prefill.unitId || defaultUnitId) === selectedUnit.id;
-    if (repeating) {
-      setPrompt(prefill.promptBody ?? '');
-      setOrigin('prefill');
-    } else if (own) {
-      setPrompt(own);
-      setOrigin('profile');
-    } else if (globalPrompt) {
-      setPrompt(globalPrompt);
-      setOrigin('global');
-    } else {
-      setPrompt('');
-      setOrigin('none');
-    }
+    const [text, from]: [string, PromptOrigin] = repeating
+      ? [prefill.promptBody ?? '', 'prefill']
+      : own
+        ? [own, 'profile']
+        : globalPrompt
+          ? [globalPrompt, 'global']
+          : ['', 'none'];
+    setPrompt(text);
+    setPromptBaseline(text);
+    setOrigin(from);
   }, [open, profileId, selectedUnit, globalPrompt, prefill, defaultUnitId]);
 
   function pickProfile(id: string) {
@@ -188,7 +201,11 @@ export default function NewEvalPanel({
   }
 
   const editedUnits = units.filter((u) => isEdited(u, unitEdits));
-  const dirty = promptMode === 'single' ? prompt.trim() !== savedPrompt && prompt.trim() !== '' : editedUnits.length > 0;
+  /** Typed work the panel would lose: the prompt changed from what it was prefilled with, or edited units. */
+  const dirty =
+    (promptMode === 'single' ? prompt.trim() !== promptBaseline.trim() : editedUnits.length > 0) || label.trim() !== (prefill?.label ?? '').trim();
+  /** Save to profile: the prompt differs from the unit's saved one. */
+  const canSaveSingle = prompt.trim() !== savedPrompt && prompt.trim() !== '';
   const resumeOpt = resumeModel.options.find((o) => o.id === resumeModel.value);
   const judgeOpt = judgeModel.options.find((o) => o.id === judgeModel.value);
   const rules = judgeMode === 'rules';
@@ -198,53 +215,58 @@ export default function NewEvalPanel({
   const libraryById = useMemo(() => new Map((library?.jds ?? []).map((j) => [j._id, j])), [library]);
   const pickedJds = jdIds.map((id) => libraryById.get(id)).filter((j): j is api.EvalJobDescription => !!j);
 
-  /** Overwrite one unit's saved prompt; every other unit, and every template, stays as it is. */
-  async function saveUnitPrompt(id: string, text: string): Promise<boolean> {
-    if (!profileId || !route) return false;
-    setSavingUnit(id);
-    try {
-      await api.updateAccount(profileId, {
-        resumePrompts: route.units.map((u) => ({ id: u.id, name: u.name, roles: u.roles, body: u.id === id ? text : u.body })),
-        defaultPromptId: route.defaultUnitId,
-      });
-      await refreshRouting();
-      notify.success('Prompt saved to the profile');
-      return true;
-    } catch (err) {
-      notify.error(err, 'Could not save the prompt');
-      return false;
-    } finally {
-      setSavingUnit(null);
-    }
-  }
+  /** Overwrite one unit's saved prompt; every other unit, and every template, stays as it is. The units are read
+   *  again first, so a unit edited elsewhere since this panel opened keeps its own prompt. */
+  const { run: saveUnitPrompt } = useAsyncAction(
+    async (id: string, text: string) => {
+      setSavingUnit(id);
+      try {
+        const fresh = await api.routeEvalJds({ accountId: profileId, jdIds: [], overrides: {} });
+        await api.updateAccount(profileId, {
+          resumePrompts: fresh.units.map((u) => ({ id: u.id, name: u.name, roles: u.roles, body: u.id === id ? text : u.body })),
+          defaultPromptId: fresh.defaultUnitId,
+        });
+        await refreshRouting();
+        return id;
+      } finally {
+        setSavingUnit(null);
+      }
+    },
+    { success: 'Prompt saved to the profile', error: "Couldn't save the prompt" },
+  );
 
   async function saveSingle() {
-    if (selectedUnit && (await saveUnitPrompt(selectedUnit.id, prompt.trim()))) setOrigin('profile');
+    if (!profileId || !selectedUnit) return;
+    const text = prompt.trim();
+    if (await saveUnitPrompt(selectedUnit.id, text)) {
+      setOrigin('profile');
+      setPromptBaseline(text);
+    }
   }
 
   async function saveEdited(id: string) {
     const text = unitEdits[id];
-    if (text == null) return;
+    if (!profileId || text == null) return;
     if (await saveUnitPrompt(id, text.trim())) {
       setUnitEdits(({ [id]: _saved, ...rest }) => rest);
     }
   }
 
-  async function start() {
-    if (!profileId) {
-      notify.warn('Pick a profile');
-      return;
-    }
-    if (jdIds.length === 0) {
-      notify.warn('Pick at least one job description');
-      return;
-    }
-    if (!route) {
-      notify.warn('Still loading the profile’s resume units');
-      return;
-    }
-    setSubmitting(true);
-    try {
+  /** Why Run eval can't start yet, shown next to it (null: it can). It waits for the units and for the prompt they
+   *  prefill, so a quick click never sends an empty prompt. */
+  const blocked = !profileId
+    ? 'Pick a profile to run an eval.'
+    : unitsFailed
+      ? "The profile's resume units didn't load."
+      : loadingPrompt
+        ? 'Loading the profile’s resume units…'
+        : jdIds.length === 0
+          ? 'Pick at least one job description.'
+          : null;
+
+  const { run: start, pending: starting } = useAsyncAction(
+    async () => {
+      if (blocked || !route) return;
       const res = await api.createPromptEvalRun({
         accountId: profileId,
         resumeModel: resumeModel.value || undefined,
@@ -260,16 +282,36 @@ export default function NewEvalPanel({
         jdIds,
         label: label.trim() || undefined,
       });
-      notify.success(`Eval started on ${res.jdCount} job description${res.jdCount === 1 ? '' : 's'}`);
-      onStarted(res.runId);
-    } catch (err) {
-      notify.error(err, 'Could not start the eval');
-    } finally {
-      setSubmitting(false);
+      return res;
+    },
+    {
+      error: "Couldn't start the eval",
+      onSuccess: (res) => {
+        if (!res) return;
+        notify.success(`Eval started on ${res.jdCount} job description${res.jdCount === 1 ? '' : 's'}`);
+        onStarted(res.runId);
+      },
+    },
+  );
+
+  // The footer's Cancel asks before throwing typed work away, as the X, Escape and the backdrop do.
+  const [confirm, discardDialog] = useConfirmDialog();
+  async function cancel() {
+    if (
+      dirty &&
+      !(await confirm({
+        title: 'Discard unsaved changes?',
+        body: "Your changes in this panel haven't been saved.",
+        confirmLabel: 'Discard',
+      }))
+    ) {
+      return;
     }
+    onClose();
   }
 
   const lockedProfile = profiles.find((p) => p._id === accountId);
+  const noteId = `${formId}-note`;
 
   return (
     <SidePanel
@@ -278,41 +320,65 @@ export default function NewEvalPanel({
       title="New prompt eval"
       subtitle="Generates one resume per job description with one resume unit or the whole profile, then a judge (a model or the Auto apply rules) scores match and believability."
       dirty={dirty}
+      busy={starting}
       wide
       footer={
         <>
-          <span className="mr-auto text-xs text-muted">
-            {jdIds.length === 0
-              ? 'Pick job descriptions to see the estimate.'
-              : estimate == null
+          <span id={noteId} className="mr-auto text-xs text-muted">
+            {blocked ??
+              (estimate == null
                 ? `${jdIds.length} JD${jdIds.length === 1 ? '' : 's'} · cost n/a`
-                : `${jdIds.length} JD${jdIds.length === 1 ? '' : 's'} · ~${formatUsd(estimate)} (${rules ? 'resume; rules judge ~$0' : 'resume + judge'})`}
+                : `${jdIds.length} JD${jdIds.length === 1 ? '' : 's'} · ~${formatUsd(estimate)} (${rules ? 'resume; rules judge ~$0' : 'resume + judge'})`)}
           </span>
-          <button type="button" className="btn-outline text-sm" onClick={onClose} disabled={submitting}>
+          <Button variant="outline" onClick={() => void cancel()} disabled={starting}>
             Cancel
-          </button>
-          <button type="button" className="btn text-sm" onClick={start} disabled={submitting || !profileId || jdIds.length === 0}>
-            {submitting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            icon={<Play className="h-4 w-4" aria-hidden />}
+            disabled={!!blocked}
+            aria-describedby={noteId}
+            busy={starting}
+            busyLabel="Starting…"
+          >
             Run eval
-          </button>
+          </Button>
         </>
       }
     >
-      <div className="grid gap-5 lg:grid-cols-2">
+      <form
+        id={formId}
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void start();
+        }}
+        className="grid gap-5 lg:grid-cols-2"
+      >
         <div className="min-w-0 space-y-5">
           {accountId ? (
             <div>
-              <span className="block text-xs font-medium mb-1 text-muted">Profile</span>
+              <span className={LABEL}>Profile</span>
               <p className="text-sm text-strong">{lockedProfile?.name ?? 'This profile'}</p>
             </div>
+          ) : lookupError && !lookup ? (
+            <ErrorState
+              compact
+              title="Couldn't load your profiles"
+              error={lookupError}
+              onRetry={() => void reloadLookup()}
+              retrying={lookupLoading}
+            />
           ) : (
             <Select
               label="Profile"
-              labelClassName="block text-xs font-medium mb-1 text-muted"
+              labelClassName={LABEL}
               value={profileId}
               onChange={pickProfile}
               options={profiles.map((p) => ({ value: p._id, label: p.name }))}
-              placeholder={profiles.length ? 'Pick a profile' : 'No profiles with a template'}
+              placeholder={!lookup ? 'Loading profiles…' : profiles.length ? 'Pick a profile' : 'No profiles with a template'}
+              disabled={!lookup}
               required
             />
           )}
@@ -330,10 +396,16 @@ export default function NewEvalPanel({
             <p className="hint">{MODE_HINT[promptMode]}</p>
           </div>
 
-          {loadingPrompt ? (
-            <p role="status" className="flex items-center gap-2 text-sm text-muted">
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading resume units…
-            </p>
+          {unitsFailed ? (
+            <ErrorState
+              compact
+              title="Couldn't load this profile's resume units"
+              error={routeError}
+              onRetry={() => void refreshRouting()}
+              retrying={routing}
+            />
+          ) : loadingPrompt ? (
+            <LoadingState size="sm" label="Loading resume units…" />
           ) : !profileId ? (
             <p className="text-sm text-muted">Pick a profile to load its resume units.</p>
           ) : promptMode === 'single' ? (
@@ -341,7 +413,7 @@ export default function NewEvalPanel({
               {units.length > 1 && (
                 <Select
                   label="Resume unit"
-                  labelClassName="block text-xs font-medium mb-1 text-muted"
+                  labelClassName={LABEL}
                   value={selectedUnit?.id ?? ''}
                   onChange={setUnitId}
                   options={units.map((u) => ({
@@ -359,16 +431,18 @@ export default function NewEvalPanel({
                   defaultSource="global"
                 />
                 <div className="mt-2 flex justify-end">
-                  <button
-                    type="button"
-                    className="btn-outline btn-sm"
-                    onClick={saveSingle}
-                    disabled={!dirty || savingUnit != null}
-                    title={dirty ? `Overwrite the saved prompt of ${selectedUnit?.name ?? 'this unit'} with this text` : 'Same as the saved prompt'}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    icon={<Save className="h-4 w-4" aria-hidden />}
+                    onClick={() => void saveSingle()}
+                    disabled={!canSaveSingle || (savingUnit != null && savingUnit !== selectedUnit?.id)}
+                    busy={savingUnit != null && savingUnit === selectedUnit?.id}
+                    busyLabel="Saving…"
+                    title={canSaveSingle ? `Overwrite the saved prompt of ${selectedUnit?.name ?? 'this unit'} with this text` : 'Same as the saved prompt'}
                   >
-                    {savingUnit ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Save className="h-4 w-4" aria-hidden />}
                     Save to profile
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
@@ -380,12 +454,12 @@ export default function NewEvalPanel({
               onChange={(id, text) =>
                 setUnitEdits(({ [id]: _old, ...rest }) => (text === undefined ? rest : { ...rest, [id]: text }))
               }
-              onSave={saveEdited}
+              onSave={(id) => void saveEdited(id)}
               savingId={savingUnit}
             />
           )}
 
-          <ModelSelect label="Resume model" choice={resumeModel} />
+          <ModelSelect label="Resume model" choice={resumeModel} labelClassName={LABEL} />
           <div className="space-y-2">
             <Segmented
               label="Judge"
@@ -396,13 +470,13 @@ export default function NewEvalPanel({
                 { value: 'llm', label: 'AI model' },
               ]}
             />
-            {!rules && <ModelSelect label="Judge model" choice={judgeModel} />}
+            {!rules && <ModelSelect label="Judge model" choice={judgeModel} labelClassName={LABEL} />}
             <p className="hint">{JUDGE_HINT[judgeMode]}</p>
           </div>
         </div>
 
         <div className="min-w-0 space-y-5">
-          <ScopePicker value={scope} onChange={setScope} librarySize={library?.jds.length ?? 0} perJdCost={perJd} />
+          <ScopePicker value={scope} onChange={setScope} librarySize={library?.jds.length} perJdCost={perJd} />
           <JdPicker
             value={jdIds}
             onChange={(ids) => {
@@ -410,7 +484,7 @@ export default function NewEvalPanel({
               setJdIds(ids);
             }}
           />
-          {promptMode === 'profile' && profileId && (
+          {promptMode === 'profile' && profileId && !unitsFailed && (
             <RoutingTable
               jds={pickedJds}
               routes={route?.routes ?? []}
@@ -423,21 +497,25 @@ export default function NewEvalPanel({
             />
           )}
           <div>
-            <label htmlFor="prompt-eval-label" className="block text-xs font-medium mb-1 text-muted">
-              Label (optional)
+            <label htmlFor={`${formId}-label`} className={LABEL}>
+              Label <span className="font-normal text-muted">(optional)</span>
             </label>
             <input
-              id="prompt-eval-label"
+              id={`${formId}-label`}
               className="input w-full text-sm"
               value={label}
               maxLength={120}
+              autoComplete="off"
+              enterKeyHint="go"
               onChange={(e) => setLabel(e.target.value)}
               placeholder='e.g. "v2: shorter bullets"'
+              aria-describedby={`${formId}-label-hint`}
             />
-            <p className="hint mt-1">Shown in the runs list and on compare charts, so you can tell variants apart.</p>
+            <p id={`${formId}-label-hint`} className="hint mt-1">Shown in the runs list and on compare charts, so you can tell variants apart.</p>
           </div>
         </div>
-      </div>
+      </form>
+      {discardDialog}
     </SidePanel>
   );
 }

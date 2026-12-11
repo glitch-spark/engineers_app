@@ -28,8 +28,9 @@ export function roundRobinIds(jds: EvalJobDescription[], roles: EvalRole[], coun
 }
 
 /**
- * Scope presets with the price of each, given the per-JD cost of the chosen resume + judge models.
- * `perJdCost` is null when a model's price is unknown; the chips then show the count only.
+ * Scope presets with the price of each, given the per-JD cost of the chosen resume + judge models. `perJdCost` is null
+ * when a model's price is unknown; the options then show the count only. `librarySize` is undefined until the library
+ * has loaded (the presets depend on it). Native radios in the shared segmented track: one Tab stop, arrow keys move.
  */
 export default function ScopePicker({
   value,
@@ -39,64 +40,48 @@ export default function ScopePicker({
 }: {
   value: ScopeKey;
   onChange: (key: ScopeKey) => void;
-  librarySize: number;
+  librarySize: number | undefined;
   perJdCost: number | null;
 }) {
-  const id = useId();
+  const name = useId();
   const options = useMemo(() => {
-    const sizes: { key: ScopeKey; count: number; label: string }[] = [];
+    if (librarySize == null) return [];
+    const sizes: { key: ScopeKey; count: number | null; label: string }[] = [];
     if (librarySize > 5) sizes.push({ key: '5', count: 5, label: '5 JDs' });
     if (librarySize > 25) sizes.push({ key: '25', count: 25, label: '25 JDs' });
     sizes.push({ key: 'all', count: librarySize, label: `All ${librarySize}` });
+    sizes.push({ key: 'custom', count: null, label: 'Custom' });
     return sizes;
   }, [librarySize]);
 
   return (
-    <div>
-      <span id={id} className="block text-xs font-medium mb-1 text-muted">
-        Scope
-      </span>
-      <div role="radiogroup" aria-labelledby={id} className="flex flex-wrap gap-1.5">
-        {options.map((o) => {
-          const on = value === o.key;
-          const price = perJdCost == null ? null : perJdCost * o.count;
-          return (
-            <button
-              key={o.key}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              onClick={() => onChange(o.key)}
-              className={
-                'focus-ring rounded-lg border px-2.5 py-1 text-xs font-medium transition ' +
-                (on
-                  ? 'border-sky-700 bg-sky-700 text-white dark:border-sky-500 dark:bg-sky-600'
-                  : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800')
-              }
-            >
-              {o.label}
-              <span className={`ml-1 tabular-nums ${on ? 'opacity-80' : 'text-faint'}`}>{price == null ? '' : `· ~${formatUsd(price)}`}</span>
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={value === 'custom'}
-          onClick={() => onChange('custom')}
-          className={
-            'focus-ring rounded-lg border px-2.5 py-1 text-xs font-medium transition ' +
-            (value === 'custom'
-              ? 'border-sky-700 bg-sky-700 text-white dark:border-sky-500 dark:bg-sky-600'
-              : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800')
-          }
-        >
-          Custom
-        </button>
-      </div>
+    <fieldset className="min-w-0">
+      <legend className="form-label mb-1">Scope</legend>
+      {librarySize == null ? (
+        <div aria-hidden="true" className="h-8 w-72 max-w-full animate-pulse rounded-lg skeleton" />
+      ) : (
+        <div className="segmented flex-wrap">
+          {options.map((o) => {
+            const on = value === o.key;
+            const price = o.count == null || perJdCost == null ? null : perJdCost * o.count;
+            return (
+              <label
+                key={o.key}
+                className={`segmented-btn relative cursor-pointer [&:has(:focus-visible)]:ring-2 [&:has(:focus-visible)]:ring-sky-600 dark:[&:has(:focus-visible)]:ring-sky-400 ${
+                  on ? 'segmented-btn-active' : ''
+                }`}
+              >
+                <input type="radio" name={name} value={o.key} checked={on} onChange={() => onChange(o.key)} className="sr-only" />
+                {o.label}
+                {price != null && <span className="tabular-nums text-zinc-600 dark:text-zinc-400">· ~{formatUsd(price)}</span>}
+              </label>
+            );
+          })}
+        </div>
+      )}
       <p className="hint mt-1">
         Presets take one posting per role, then a second per role, and so on. Prices are catalog estimates for the models picked above; real spend has run about two thirds of that, and cached rows cost nothing.
       </p>
-    </div>
+    </fieldset>
   );
 }

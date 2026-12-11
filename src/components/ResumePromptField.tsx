@@ -1,8 +1,11 @@
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import useSWR from 'swr';
-import { Loader2, FileDown } from 'lucide-react';
+import { FileDown } from 'lucide-react';
 import * as api from '../api/endpoints';
 import { notify } from '../lib/notify';
+import { useAsyncAction } from '../lib/useAsyncAction';
+import Spinner from './Spinner';
+import { useConfirmDialog } from './useConfirmDialog';
 
 /** Screening and cover-letter prompts; resume prompts use the backend's RESUME_PROMPT_MAX_CHARS. */
 const DEFAULT_MAX = 30000;
@@ -35,7 +38,6 @@ export default function ResumePromptField({
   inCard?: boolean;
   defaultSource?: 'none' | 'global';
 }) {
-  const [loadingDefault, setLoadingDefault] = useState(false);
   // Resume prompts: the deployment's limit (GET /resume/limits), shared by every field; 30,000 until it loads.
   const { data: limits } = useSWR(kind === 'resume' ? 'resume-limits' : null, api.getResumeLimits, {
     revalidateOnFocus: false,
@@ -43,13 +45,21 @@ export default function ResumePromptField({
   const MAX = (kind === 'resume' && limits?.promptMaxChars) || DEFAULT_MAX;
   // Self-labelling so every caller (Shared prompts, AccountEdit) gets a linked label + hint.
   const id = useId();
+  const [confirm, confirmDialog] = useConfirmDialog();
 
-  async function loadDefault() {
-    if (value.trim() && !window.confirm('Replace the current text with your global prompt?')) {
-      return;
-    }
-    setLoadingDefault(true);
-    try {
+  const { run: loadDefault, pending: loadingDefault } = useAsyncAction(
+    async () => {
+      if (
+        value.trim() &&
+        !(await confirm({
+          title: 'Replace the text with your global prompt?',
+          body: 'What is in this box now is replaced. Nothing is saved until you save the page.',
+          confirmLabel: 'Replace',
+          tone: 'default',
+        }))
+      ) {
+        return;
+      }
       const { user } = await api.getProfile();
       const text = (kind === 'screening' ? user.screeningPromptBody
         : kind === 'coverLetter' ? user.coverLetterPromptBody
@@ -59,52 +69,49 @@ export default function ResumePromptField({
         return;
       }
       onChange(text.slice(0, MAX));
-    } catch (err) {
-      notify.error(err, 'Failed to load global prompt');
-    } finally {
-      setLoadingDefault(false);
-    }
-  }
+    },
+    { error: "Couldn't load the global prompt" },
+  );
 
   return (
     <div className={inCard ? 'flex h-full flex-col' : undefined}>
-      <div className={`flex items-center justify-between ${inCard ? 'mb-3' : 'mb-1'}`}>
-        <label
-          htmlFor={id}
-          className={inCard ? 'block text-sm font-semibold text-zinc-900 dark:text-zinc-50' : 'block text-xs font-medium text-muted'}
-        >
+      <div className={`flex items-center justify-between gap-2 ${inCard ? 'mb-3' : 'mb-1'}`}>
+        <label htmlFor={id} className={inCard ? 'card-title' : 'form-label'}>
           {label}
         </label>
         <div className="flex items-center gap-2">
-          <span id={`${id}-count`} className="text-[11px] text-faint">
+          <span id={`${id}-count`} className="text-xs tabular-nums text-muted">
             {value.length.toLocaleString()}/{MAX.toLocaleString()}<span className="sr-only"> characters used</span>
           </span>
           {defaultSource === 'global' && (
             <button
               type="button"
-              onClick={loadDefault}
+              onClick={() => void loadDefault()}
               disabled={loadingDefault}
-              className="link-inline text-[11px] disabled:opacity-50"
+              aria-busy={loadingDefault || undefined}
+              className="link-inline text-xs disabled:cursor-progress disabled:opacity-60"
             >
-              {loadingDefault ? <Loader2 size={11} className="animate-spin" aria-hidden /> : <FileDown size={11} aria-hidden />}
-              Load global
+              {loadingDefault ? <Spinner size="xs" /> : <FileDown className="h-3 w-3" aria-hidden />}
+              {loadingDefault ? 'Loading…' : 'Load global'}
             </button>
           )}
         </div>
       </div>
+      {/* Outside a card the box grows with the prompt (where field-sizing is supported), up to most of the screen. */}
       <textarea
         id={id}
         aria-describedby={`${id}-hint ${id}-count`}
-        className={`input w-full text-sm ${inCard ? 'min-h-[18rem] flex-1 resize-none' : ''}`}
+        className={`input w-full text-sm ${inCard ? 'min-h-[18rem] flex-1 resize-none' : 'min-h-[12rem] [field-sizing:content] max-h-[70dvh]'}`}
         rows={12}
         value={value}
         maxLength={MAX}
         onChange={(e) => onChange(e.target.value)}
         placeholder="Leave empty to inherit."
       />
-      <p id={`${id}-hint`} className="text-xs text-faint mt-1">
+      <p id={`${id}-hint`} className="mt-1 text-xs text-muted">
         {hint}<span className="sr-only"> Leave empty to inherit.</span>
       </p>
+      {confirmDialog}
     </div>
   );
 }

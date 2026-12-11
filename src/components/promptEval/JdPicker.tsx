@@ -1,8 +1,9 @@
 import { useId, useMemo } from 'react';
 import useSWR from 'swr';
-import { Loader2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import * as api from '../../api/endpoints';
 import type { EvalJobDescription, EvalRole } from '../../api/endpoints';
+import { EmptyState, ErrorState, LoadingState } from '../states';
 import { MAX_JDS_PER_RUN, ROLE_LABEL } from './format';
 
 /** Pick the sample job descriptions for a run: a chip per role selects all of that role, or tick single postings. */
@@ -15,7 +16,7 @@ export default function JdPicker({
   onChange: (ids: string[]) => void;
   max?: number;
 }) {
-  const { data, isLoading, error } = useSWR(['prompt-eval-jds', 'active'], () => api.listEvalJds());
+  const { data, error, isValidating, mutate } = useSWR(['prompt-eval-jds', 'active'], () => api.listEvalJds());
   const id = useId();
   const jds = useMemo(() => data?.jds ?? [], [data]);
   const byRole = useMemo(() => {
@@ -46,28 +47,34 @@ export default function JdPicker({
     onChange(next);
   }
 
-  if (isLoading) {
-    return (
-      <p role="status" className="flex items-center gap-2 text-sm text-muted">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading job descriptions…
-      </p>
-    );
+  if (!data) {
+    if (error) {
+      return (
+        <ErrorState compact title="Couldn't load the job descriptions" error={error} onRetry={() => void mutate()} retrying={isValidating} />
+      );
+    }
+    return <LoadingState size="sm" label="Loading job descriptions…" />;
   }
-  if (error) return <p className="text-sm text-red-700 dark:text-red-400">Could not load the job descriptions.</p>;
   if (jds.length === 0) {
-    return <p className="text-sm text-muted">No job descriptions yet. Add some on the Job descriptions tab.</p>;
+    return (
+      <EmptyState
+        compact
+        title="No job descriptions yet"
+        description="Add sample postings on the Job descriptions tab, then pick them here."
+        action={<Link to="/resume/eval?tab=jds" className="link-inline">Open Job descriptions</Link>}
+      />
+    );
   }
 
   return (
     // min-w-0 overrides the fieldset default (min-inline-size: min-content) so long titles truncate instead of overflowing.
     <fieldset className="min-w-0">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <legend className="block text-xs font-medium text-muted">Job descriptions</legend>
-        <span className={`text-xs tabular-nums ${atCap ? 'text-amber-700 dark:text-amber-400' : 'text-faint'}`}>
-          {selected.size} / {max} selected
-        </span>
-      </div>
-      <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Select by role">
+      {/* The legend is the fieldset's first child (its accessible name); floated so the count can sit beside it. */}
+      <legend className="form-label float-left mb-2">Job descriptions</legend>
+      <span className={`float-right text-xs tabular-nums ${atCap ? 'text-amber-700 dark:text-amber-300' : 'text-muted'}`}>
+        {selected.size} / {max} selected
+      </span>
+      <div className="clear-both mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Select by role">
         {roles.map((role) => {
           const ids = (byRole.get(role) ?? []).map((j) => j._id);
           const on = ids.length > 0 && ids.every((x) => selected.has(x));
@@ -90,7 +97,7 @@ export default function JdPicker({
           );
         })}
       </div>
-      <ul className="row-divider max-h-72 overflow-y-auto rounded-xl border border-zinc-200 dark:border-zinc-700">
+      <ul className="row-divider max-h-72 overflow-y-auto overscroll-contain rounded-xl border border-zinc-200 dark:border-zinc-700">
         {roles.flatMap((role) =>
           (byRole.get(role) ?? []).map((jd) => {
             const on = selected.has(jd._id);
@@ -110,11 +117,11 @@ export default function JdPicker({
                     onChange={() => toggle(jd._id)}
                   />
                   <span className="badge-neutral shrink-0">{ROLE_LABEL[jd.role]}</span>
-                  <span className="min-w-0 flex-1 truncate">
+                  <span className="min-w-0 flex-1 truncate" title={`${jd.title} · ${jd.company}`}>
                     <span className="text-strong">{jd.title}</span>
                     <span className="text-muted"> · {jd.company}</span>
                   </span>
-                  {jd.seedKey && <span className="text-[11px] text-faint">seed</span>}
+                  {jd.seedKey && <span className="text-xs text-muted">seed</span>}
                 </label>
               </li>
             );
