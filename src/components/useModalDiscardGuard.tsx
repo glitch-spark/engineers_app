@@ -6,9 +6,9 @@ import { useConfirmDialog } from './useConfirmDialog';
  * and to its Cancel button, and render `dialog` once. A clean form closes at once; a dirty one asks "Discard unsaved
  * changes?" first (Escape, the backdrop, the X and Cancel all go through it). Nothing happens while `busy`.
  *
- *   const [requestClose, discardDialog] = useDiscardGuard(isDirty, () => setOpen(false), { open, busy: save.pending });
+ *   const [requestClose, discardDialog] = useModalDiscardGuard(isDirty, () => setOpen(false), { open, busy: save.pending });
  */
-export function useDiscardGuard(
+export function useModalDiscardGuard(
   dirty: boolean,
   close: () => void,
   { open, busy = false }: { open: boolean; busy?: boolean },

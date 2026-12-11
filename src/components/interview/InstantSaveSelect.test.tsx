@@ -153,4 +153,18 @@ describe('InstantSaveSelect', () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave).toHaveBeenCalledWith('passed');
   });
+
+  it('shows visible "Enter to save" text for a keyboard draft, in a status element that stays mounted', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<Harness onSave={onSave} />);
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('');
+    fireEvent.keyDown(select(), { key: 'ArrowDown' });
+    fireEvent.change(select(), { target: { value: 'completed' } });
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status.textContent).toBe('Enter to save');
+    expect(status.className).not.toContain('sr-only');
+    fireEvent.keyDown(select(), { key: 'Enter' });
+    await waitFor(() => expect(status.textContent).toBe(''));
+  });
 });

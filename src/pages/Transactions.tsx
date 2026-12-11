@@ -29,7 +29,7 @@ import Button from '../components/Button';
 import Spinner from '../components/Spinner';
 import { EmptyState, TableStateRow } from '../components/states';
 import { useConfirmDialog } from '../components/useConfirmDialog';
-import { useDiscardGuard } from '../components/useDiscardGuard';
+import { useModalDiscardGuard } from '../components/useModalDiscardGuard';
 import NameWithAvatar from '../components/NameWithAvatar';
 import PageHeader from '../components/PageHeader';
 import NetIncomeCard from '../components/dashboard/NetIncomeCard';
@@ -292,7 +292,7 @@ export default function TransactionsPage() {
     },
   );
 
-  const [requestClose, discardDialog] = useDiscardGuard(
+  const [requestClose, discardDialog] = useModalDiscardGuard(
     JSON.stringify(form) !== opened.current,
     () => setOpen(false),
     { open, busy: save.pending },
@@ -630,7 +630,9 @@ export default function TransactionsPage() {
       {(
         <Pagination
           info={listCurrent ? pagination : undefined}
-          onPage={(page) => patchUrl({ page: String(page) })}
+          // After a failed page the pager still shows the last good page: its URL page is the dead one, so a
+          // click on that page retries it instead of doing nothing.
+          onPage={(page) => (showListError && page === filters.page ? void mutate() : patchUrl({ page: String(page) }))}
           pageSize={filters.size}
           onPageSize={(size) => patchUrl({ size: String(size) })}
           label="Transactions pagination"

@@ -167,6 +167,7 @@ export default function ResumeGeneratorPage() {
   // question closes), then queue (busy again).
   const [checking, setChecking] = useState(false);
   const generating = useRef(false);
+  const generateBtn = useRef<HTMLButtonElement>(null);
   async function generate() {
     if (generating.current) return;
     generating.current = true;
@@ -245,6 +246,7 @@ export default function ResumeGeneratorPage() {
           ),
           confirmLabel: 'Queue anyway',
           tone: 'default',
+          fallbackFocus: generateBtn,
         });
       return { eligible, trimmedCompany, ask };
     } catch (err) {
@@ -571,6 +573,7 @@ export default function ResumeGeneratorPage() {
             Also generate a cover letter
           </label>
           <Button
+            ref={generateBtn}
             type="submit"
             icon={<FileDown className="h-4 w-4" aria-hidden />}
             // Enabled with nothing ticked, so a click says what is missing; only no usable profile at all disables it.

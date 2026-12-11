@@ -124,6 +124,21 @@ describe('Tailor resume: Generate', () => {
     confirmSpy.mockRestore();
   });
 
+  it('puts focus back on Generate after the duplicate question is answered', async () => {
+    localStorage.setItem('resume-gen-accountIds', JSON.stringify(['a1']));
+    api.listResumeJobs.mockResolvedValue({ jobs: [{ _id: 'old', companyName: 'Acme' }], pagination: {} });
+    renderPage();
+    await screen.findByText('Ana Backend');
+    fillJob();
+    const generate = screen.getByRole('button', { name: 'Generate (1)' });
+    generate.focus();
+    fireEvent.click(generate);
+    const dialog = await screen.findByRole('dialog', { name: 'Queue another resume for Acme?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Queue another resume for Acme?' })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Generate (1)' })));
+  });
+
   it('shows an error with Retry, not "no profiles", when the profiles fail to load', async () => {
     api.lookupAccounts.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     renderPage();

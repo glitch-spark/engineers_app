@@ -1036,7 +1036,7 @@ export default function JobApplyRun() {
                 {appliedFilter === 'no' ? ' to apply to' : appliedFilter === 'yes' ? ' applied' : ''}
               </p>
             )}
-            <Pagination info={pagination} onPage={goToPage} label="Pages (top)" />
+            <Pagination info={pagination} onPage={goToPage} label="Pages (top)" loading={rowsLoading || rowsValidating} />
           </div>
 
           <div className="table-wrap">
@@ -1240,7 +1240,7 @@ export default function JobApplyRun() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Pagination info={pagination} onPage={goToPage} pageSize={pageSize} onPageSize={changePageSize} sizes={PAGE_SIZES} label="Pages (bottom)" />
+            <Pagination info={pagination} onPage={goToPage} pageSize={pageSize} onPageSize={changePageSize} sizes={PAGE_SIZES} label="Pages (bottom)" loading={rowsLoading || rowsValidating} />
             <button type="button" className="hint hover:text-zinc-800 dark:hover:text-zinc-200" onClick={() => setShowHelp(true)}>
               Press <kbd className="rounded border border-zinc-300 px-1 font-mono dark:border-zinc-600">?</kbd> for keyboard shortcuts
             </button>

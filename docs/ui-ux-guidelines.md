@@ -28,10 +28,10 @@ is wrong.
 | Week navigator | `WeekStepper label onPrev onNext canNext onThisWeek loading` (arrows stay focusable while `loading`) | `src/components/WeekStepper.tsx` |
 | Avatar | `Avatar` / `NameWithAvatar` | `src/components/NameWithAvatar.tsx` |
 | Dialog props | `Modal`: `busy`, `footer`, `initialFocus`, `fallbackFocus`. `SidePanel`: `dirty`, `busy`, `cancelLabel` (a footer Cancel that goes through the same dirty guard as the X), `footer` (a node, or a function receiving that Cancel button), `flushTop` (starts at the screen top, no top bar) | `src/components/` |
-| Form dialog that guards typed work | `const [requestClose, discardDialog] = useDiscardGuard(dirty, close, { open, busy })`: pass `requestClose` to `Modal onClose` and Cancel | `src/components/useDiscardGuard.tsx` |
+| Form dialog that guards typed work | `const [requestClose, discardDialog] = useModalDiscardGuard(dirty, close, { open, busy })`: pass `requestClose` to `Modal onClose` and Cancel | `src/components/useModalDiscardGuard.tsx` (the Jobs panel's page-level guard is `jobScraper/useDiscardGuard`) |
 | Confirm options | `useConfirmDialog` returns `[confirm, dialog, dismiss]`; options `action` (what keeps it open and busy and shows a failure), `tone`, `fallbackFocus`, `disabledReason` | `src/components/useConfirmDialog.tsx` |
 | Control props | `Segmented`: `size`, `disabled`, `hideLabel`; `Switch`: `disabled`, `hideLabel`; `Select`: `invalid`; `CountrySelect`: `disabled`; `MultiSelect`: `unknownLabel`; `Pagination`: `loading` (keep it mounted while the next page loads, also after a failure) | `src/components/` |
-| Kept data after `keepPreviousData` | `useDataFor(key, data)` says whether `data` answers the asked key. Show the error state when a request failed and it doesn't: never last week's data under this week's label | `src/lib/useDataFor.ts` |
+| Kept data after `keepPreviousData` | New pages use `useDataFor(key, data)` to tie data to the asked key (older pages tag the response; don't copy that). It says whether `data` answers the asked key. Show the error state when a request failed and it doesn't: never last week's data under this week's label | `src/lib/useDataFor.ts` |
 
 The component classes in `src/index.css` live in `@layer components`, so a Tailwind utility on the same element
 (`input w-24`, `btn-icon text-red-600`) always wins. Never use `!important` utilities to fight a component class.
@@ -110,7 +110,7 @@ The component classes in `src/index.css` live in `@layer components`, so a Tailw
 
 - `Modal` for short, focused tasks; `SidePanel` for viewing or editing a record next to the list; full pages for long
   multi-step work. Never stack more than two layers.
-- Ask before discarding typed work: `SidePanel dirty` and, for `Modal` forms, `useDiscardGuard` (Escape, backdrop, X
+- Ask before discarding typed work: `SidePanel dirty` and, for `Modal` forms, `useModalDiscardGuard` (Escape, backdrop, X
   and Cancel all ask); never `window.confirm`. Use `cancelLabel` in a SidePanel instead of a hand-made Cancel.
 - Focus moves into the dialog on open, stays trapped inside, Escape closes the top layer only, and focus returns to
   the control that opened it (or a sensible fallback if that control is gone).

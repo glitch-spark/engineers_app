@@ -88,6 +88,25 @@ describe('Users list', () => {
     expect(pager.hasAttribute('aria-busy')).toBe(false);
   });
 
+  it('after a failed page, clicking that page again retries it', async () => {
+    let failing = true;
+    api.listUsers.mockImplementation(async (p: { page: number }) => {
+      if (p.page === 2 && failing) throw new TypeError('Failed to fetch');
+      return p.page === 1
+        ? { users: [person(1)], pagination: pageOf(1) }
+        : { users: [person(21)], pagination: pageOf(2) };
+    });
+    renderPage();
+    expect(await screen.findByText('Person 1')).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Users pagination' })).getByRole('button', { name: 'Page 2' }));
+    expect(await screen.findByText("Couldn't load users")).toBeTruthy();
+    const calls = api.listUsers.mock.calls.length;
+    failing = false;
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Users pagination' })).getByRole('button', { name: 'Page 2' }));
+    expect(await screen.findByText('Person 21')).toBeTruthy();
+    expect(api.listUsers.mock.calls.length).toBeGreaterThan(calls);
+  });
+
   it('shows the created day with the shared date format', async () => {
     renderPage();
     const row = (await screen.findByText('Person 1')).closest('tr')!;
