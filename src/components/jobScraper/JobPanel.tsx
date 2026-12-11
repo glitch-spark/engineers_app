@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import useSWRImmutable from 'swr/immutable';
+import { ChevronRight, ExternalLink, X } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import { relativeTime } from '../../lib/bidsWords';
 import { parseUtc } from '../../lib/jobScraperFilters';
-import { notify } from '../../lib/notify';
+import { friendlyMessage, notify } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
-import ConfirmDialog from '../ConfirmDialog';
-import LoadingSpinner from '../LoadingSpinner';
+import Button from '../Button';
+import Spinner from '../Spinner';
+import { SkeletonText } from '../LoadingSpinner';
+import { ErrorState } from '../states';
+import { useConfirmDialog } from '../useConfirmDialog';
 import CompanyLine, { ManualTag } from '../jobs/CompanyLine';
 import { DECIDED, jobFit, jobWarning, postedAge } from './reviewFacts';
 
@@ -16,10 +20,13 @@ const FIELDS: { key: Field; label: string; kind?: 'date' | 'area' }[] = [
   { key: 'company', label: 'Company' }, { key: 'title', label: 'Title' }, { key: 'location', label: 'Location' },
   { key: 'postedAt', label: 'Posted date', kind: 'date' }, { key: 'url', label: 'Link' }, { key: 'description', label: 'Description', kind: 'area' },
 ];
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
 const plural = (n: number) => `${n} ${n === 1 ? 'job' : 'jobs'}`;
 const read = (j: api.ScrapedJobDetail, f: Field) => (f === 'postedAt' ? (j.postedAt ?? '').slice(0, 10) : j[f] ?? '');
+/** A link-styled button that can be disabled or busy (`.link` has no disabled look of its own). */
+const LINK_BTN = 'link inline-flex items-center gap-1 disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-progress aria-busy:opacity-100';
+/** The description grows with its text by itself where the browser can (field-sizing); elsewhere a small effect does it. */
+const FIELD_SIZING = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('field-sizing', 'content');
 
 /** Where the panel goes next. Plain J/K stay put at the ends; after a review the job leaves the list, so go to the next row, else the previous, else close. */
 export function stepJob(ids: string[], openId: string | null, delta: 1 | -1, leaving = false): string | null {
@@ -29,7 +36,10 @@ export function stepJob(ids: string[], openId: string | null, delta: 1 | -1, lea
   return ids[i + delta] ?? openId;
 }
 
-/** Side panel to review one scraped job and fix wrong scraped data, always in the edit form. Keys: J/K move, A approve, S skip, Esc close. */
+/**
+ * Side panel to review one scraped job and fix wrong scraped data, always in the edit form. Keys: J/K move, A approve, S skip, Esc close.
+ * One request at a time (`busy` names it): the pressed button spins with an "…ing" label, a second press does nothing.
+ */
 export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, onReviewed, onDirty, when = 'today' }: {
   id: string; onClose: () => void; onMove: (delta: 1 | -1) => void; onAdvance: () => void; onChanged: () => void;
   /** Wording for "from <site> ...": the day review says "today", the all-jobs list "that day". */
@@ -39,7 +49,7 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
   /** Tells the parent whether there are unsaved edits (false again on unmount), so it can ask before switching jobs. */
   onDirty?: (dirty: boolean) => void;
 }) {
-  const { data: job, error, mutate } = useSWR(['job-scraper-job', id] as const, () => api.getScrapedJob(id));
+  const { data: job, error, mutate, isValidating } = useSWR(['job-scraper-job', id] as const, () => api.getScrapedJob(id));
   // No stored description → read the posting page once for the opened job; the job detail gets the text.
   const desc = useSWRImmutable(
     job && !job.description ? ['job-scraper-description', id] as const : null,
@@ -48,14 +58,18 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
   );
   // Typed values only (field -> text); untouched fields follow the job (so a fetched description fills in).
   const [form, setForm] = useState<Record<string, string> | null>(null);
-  const [discard, setDiscard] = useState<{ fn: () => void } | null>(null);
+  const [confirm, discardDialog] = useConfirmDialog();
   const [saveError, setSaveError] = useState('');
-  const [busy, setBusy] = useState(false);
+  // 'approved' | 'skipped' | 'new' | 'save' | 'fix' | `undo:<field>`: the running request.
+  const [busy, setBusy] = useState<string | null>(null);
+  const busyRef = useRef<string | null>(null);
   const [fixing, setFixing] = useState<string | null>(null);
 
-  async function run(fn: () => Promise<unknown>) {
-    setBusy(true);
-    try { await fn(); } catch (e) { notify.error(e); } finally { setBusy(false); }
+  async function run(key: string, fn: () => Promise<unknown>) {
+    if (busyRef.current) return;
+    busyRef.current = key;
+    setBusy(key);
+    try { await fn(); } catch (e) { notify.error(e); } finally { busyRef.current = null; setBusy(null); }
   }
   // `form` holds only fields that differ from what the user started editing from (`base`); a field typed back to its baseline is dropped.
   const base = useRef<Record<string, string>>({});
@@ -69,28 +83,17 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
   };
   const val = (f: Field) => form?.[f] ?? (job ? read(job, f) : '');
   /** Run `fn`, but ask first when there are unsaved edits. */
-  const guard = (fn: () => void) => (dirty ? setDiscard({ fn }) : fn());
-  const review = async (status: api.ReviewStatus, advance = true) => {
-    if (!job) return;
-    if (dirty) { // save first; on failure show the error and don't review. busy stays on until the review is done.
-      setBusy(true);
-      if (!(await save(true))) return setBusy(false);
-    }
-    await run(async () => {
-      await api.reviewDayJobs(job.day, { status, ids: [job.id] });
-      await mutate();
-      onReviewed?.(job.id, status);
-      onChanged();
-      if (advance) onAdvance();
-    });
+  const guard = (fn: () => void) => {
+    if (!dirty) return fn();
+    void confirm({ title: 'Discard changes?', body: 'You have unsaved edits to this job.', confirmLabel: 'Discard', tone: 'danger' })
+      .then((discard) => { if (discard) { reset(); setSaveError(''); fn(); } });
   };
   /** Saves the typed changes; false when the save failed (the error is shown in the panel). */
-  async function save(keepBusy = false): Promise<boolean> {
+  async function persist(): Promise<boolean> {
     if (!job || !form) return true;
     const changes: Record<string, string | null> = {};
     for (const f of FIELDS) if (form[f.key] !== undefined) changes[f.key] = f.key === 'postedAt' && !form[f.key] ? null : form[f.key];
     if (!Object.keys(changes).length) { reset(); return true; }
-    setBusy(true);
     try {
       await mutate(await api.updateScrapedJob(job.id, changes), false);
       reset();
@@ -98,14 +101,22 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
       onChanged();
       return true;
     } catch (e) {
-      setSaveError(errText(e));
+      setSaveError(friendlyMessage(e, 'Could not save the changes'));
       return false;
-    } finally {
-      if (!keepBusy) setBusy(false);
     }
   }
-  const undo = (f: Field) => job && run(async () => { await mutate(await api.undoScrapedJobEdit(job.id, f), false); onChanged(); });
-  const fixCompany = () => job?.companyKey && fixing?.trim() && run(async () => {
+  const save = () => run('save', persist);
+  // Unsaved edits are saved first; when that fails the error shows and nothing is reviewed.
+  const review = (status: api.ReviewStatus, advance = true) => job && run(status, async () => {
+    if (dirty && !(await persist())) return;
+    await api.reviewDayJobs(job.day, { status, ids: [job.id] });
+    await mutate();
+    onReviewed?.(job.id, status);
+    onChanged();
+    if (advance) onAdvance();
+  });
+  const undo = (f: Field) => job && run(`undo:${f}`, async () => { await mutate(await api.undoScrapedJobEdit(job.id, f), false); onChanged(); });
+  const fixCompany = () => job?.companyKey && fixing?.trim() && run('fix', async () => {
     const r = await api.setDayCompany(job.day, { from: job.companyKey!, site: job.site, company: fixing.trim() });
     notify.success(`${r.updated} ${r.updated === 1 ? 'job' : 'jobs'} updated`);
     setFixing(null);
@@ -114,7 +125,6 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
   });
 
   const area = useRef<HTMLTextAreaElement>(null);
-  // Description grows with its text up to ~60% of the window, then scrolls inside.
   useEffect(() => { onDirty?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onDirty?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   // Panel width decides one or two columns (the viewport doesn't know how wide the panel is).
@@ -126,9 +136,10 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
     ro.observe(grid);
     return () => ro.disconnect();
   }, [grid]);
+  // Description grows with its text up to ~60% of the window, then scrolls inside (field-sizing does it where supported).
   useEffect(() => {
     const t = area.current;
-    if (!t) return;
+    if (!t || FIELD_SIZING) return;
     t.style.height = 'auto';
     t.style.height = `${Math.min(t.scrollHeight, window.innerHeight * 0.6)}px`;
   }, [form?.description, job?.description, !!job, width]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -136,7 +147,7 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
     if (e.key === 'Escape' && typing(e.target)) { (e.target as HTMLElement).blur(); e.preventDefault(); return; }
-    if (e.repeat || typing(e.target) || document.querySelector('[role="dialog"]') || e.metaKey || e.ctrlKey || e.altKey || busy || !job) return;
+    if (e.repeat || typing(e.target) || document.querySelector('[role="dialog"]') || e.metaKey || e.ctrlKey || e.altKey || busyRef.current || !job) return;
     const k = e.key.toLowerCase();
     if (k === 'j') guard(() => onMove(1));
     else if (k === 'k') guard(() => onMove(-1));
@@ -153,62 +164,73 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
   }, []);
 
   const status = job?.review ?? 'new';
-  const loading = <>
-    {error && <p role="alert" className="text-red-700 dark:text-red-400">Couldn't load this job: {errText(error)}</p>}
-    {!job && !error && <LoadingSpinner text="Loading..." />}
-  </>;
-  if (!job) return <aside aria-label="Job details" className="panel p-5 text-sm">{loading}</aside>;
+  if (!job) {
+    return (
+      <aside aria-label="Job details" className="panel p-5 text-sm">
+        {error
+          ? <ErrorState compact title="Couldn't load this job" error={error} onRetry={() => void mutate()} retrying={isValidating} />
+          : <div className="space-y-4"><span role="status" className="sr-only">Loading the job…</span><SkeletonText lines={2} /><SkeletonText lines={6} /></div>}
+      </aside>
+    );
+  }
 
   const editNote = (key: Field, label: string, named = false) => {
     const edit = job.edits[key];
+    const undoing = busy === `undo:${key}`;
     return edit && (
       <div key={key} className="text-xs text-muted">
         {named && `${label} `}edited by {edit.by} · {relativeTime(parseUtc(edit.at).toISOString(), Date.now())}{' '}
-        <button type="button" className="link" disabled={busy || dirty} aria-label={`Undo ${label}`} onClick={() => void undo(key)}>Undo</button>
+        <button type="button" className={LINK_BTN} disabled={!!busy || dirty} aria-busy={undoing || undefined} aria-label={`Undo ${label}`} onClick={() => void undo(key)}>
+          {undoing ? <><Spinner size="xs" />Undoing…</> : 'Undo'}
+        </button>
       </div>
     );
   };
   const fixCompanyBlock = job.suspectCompany && job.companyKey && (
     fixing === null ? (
-      <button type="button" className="btn" onClick={() => setFixing('')}>
+      <Button variant="outline" size="sm" className="self-start" onClick={() => setFixing('')}>
         Fix company for all {plural(job.sameCompanyToday)} from {job.site} {when}
-      </button>
+      </Button>
     ) : (
-      <div className="flex items-end gap-2">
-        <label className="flex-1">New company name
-          <input className="input w-full" value={fixing} onChange={(e) => setFixing(e.target.value)} maxLength={200} />
+      <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void fixCompany(); }}>
+        <label className="flex-1">
+          <span className="form-label mb-1 block">New company name</span>
+          <input className="input w-full" value={fixing} onChange={(e) => setFixing(e.target.value)} maxLength={200} autoComplete="organization" />
         </label>
-        <button type="button" className="btn btn-primary" disabled={busy || !fixing.trim()} onClick={() => void fixCompany()}>Apply</button>
-      </div>
+        <Button type="submit" busy={busy === 'fix'} busyLabel="Applying…" disabled={!!busy || !fixing.trim()}>Apply</Button>
+      </form>
     )
   );
-  // Jobs page: why the Description field is empty (loading / closed posting / failed load + Retry).
+  // Jobs page: why the Description field is empty (loading / closed posting / failed load + Retry), the reason in words.
+  const failReason = desc.data?.reason ?? (desc.error ? friendlyMessage(desc.error, '') : '');
   const descState = !job.description && (
-    desc.isValidating ? <p className="mt-1 text-[13px] text-muted">Loading description…</p>
-    : desc.data?.status === 'closed' ? <p className="mt-1 text-[13px] text-amber-800 dark:text-amber-300">This job looks closed: {desc.data.reason}</p>
+    desc.isValidating ? <p role="status" className="mt-1 flex items-center gap-1.5 text-sm text-muted"><Spinner size="xs" className="text-sky-600 dark:text-sky-400" />Loading description…</p>
+    : desc.data?.status === 'closed' ? <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">This job looks closed: {desc.data.reason}</p>
     : (desc.data?.status === 'failed' || desc.error) ? (
-      <p className="mt-1 text-[13px] text-muted" title={desc.data?.reason ?? errText(desc.error)}>
-        Couldn't load the description · <a className="link" href={safeHref(job.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>
+      <p className="mt-1 break-words text-sm text-muted">
+        Couldn't load the description{failReason ? ` (${failReason})` : ''} · <a className="link" href={safeHref(job.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>
         {' · '}<button type="button" className="link" onClick={() => void desc.mutate()}>Retry</button>
       </p>
     ) : null
   );
-  // The form: light inputs, paired fields, changed fields highlighted.
+  // The form: the field's own (accessible) border, paired fields, changed fields marked in sky.
   const jobsField = (key: Field, label: string, cls = '') => {
     const fid = `job-panel-${key}`;
     const kind = FIELDS.find((f) => f.key === key)?.kind;
     const changed = form?.[key] !== undefined;
-    const style = `input !border-zinc-200 dark:!border-zinc-700 ${changed ? '!border-sky-300 !bg-sky-50 dark:!bg-sky-950/30' : ''}`;
+    const style = `input ${changed ? 'border-sky-500 bg-sky-50 ring-1 ring-sky-300 dark:border-sky-400 dark:bg-sky-950/30 dark:ring-sky-800' : ''}`;
     const set = (e: { target: { value: string } }) => change(key, e.target.value);
     return (
       <div key={key} className={cls}>
-        <label htmlFor={fid} className="mb-1 block text-xs text-muted">{label}</label>
+        <label htmlFor={fid} className="form-label mb-1 block">{label}</label>
         {kind === 'area'
-          ? <textarea ref={area} id={fid} className={`${style} min-h-40 resize-none`} maxLength={20000} value={val(key)} onChange={set} />
+          ? <textarea ref={area} id={fid} className={`${style} min-h-40 max-h-[60dvh] resize-none [field-sizing:content]`} maxLength={20000} value={val(key)} onChange={set} />
           : key === 'url' ? (
             <div className="flex gap-2">
-              <input id={fid} type="text" className={`${style} h-10 min-w-0 flex-1`} value={val(key)} onChange={set} />
-              <a aria-label="Open posting" className="btn-outline flex h-10 shrink-0 items-center text-[13px]" href={safeHref(job!.url)} target="_blank" rel="noopener noreferrer">Open ↗</a>
+              <input id={fid} type="url" inputMode="url" autoComplete="off" spellCheck={false} className={`${style} h-10 min-w-0 flex-1`} value={val(key)} onChange={set} />
+              <a aria-label="Open posting" className="btn-outline h-10 shrink-0 gap-1 text-sm" href={safeHref(job.url)} target="_blank" rel="noopener noreferrer">
+                <ExternalLink className="h-4 w-4" aria-hidden />Open
+              </a>
             </div>
           ) : <input id={fid} type={kind === 'date' ? 'date' : 'text'} className={`${style} h-10`} value={val(key)} onChange={set} />}
         {key === 'description' && descState}
@@ -226,51 +248,56 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
       {jobsField('description', 'Description', 'col-span-full')}
     </div>
   );
-  const saveAlert = saveError && <p role="alert" className="text-red-700 dark:text-red-400">{saveError}</p>;
-  const discardDialog = (
-    <ConfirmDialog open={!!discard} title="Discard changes?" body="You have unsaved edits to this job." confirmLabel="Discard" tone="default"
-      onCancel={() => setDiscard(null)} onConfirm={() => { const d = discard; setDiscard(null); reset(); setSaveError(''); d?.fn(); }} />
-  );
+  const saveAlert = saveError && <p role="alert" className="break-words text-red-700 dark:text-red-400">{saveError}</p>;
 
   const warning = jobWarning(job);
   const age = postedAge(job.postedAt);
   return (
     <aside aria-label="Job details" className="panel flex flex-col gap-3.5 p-5 text-sm">
-      {loading}
+      {error && (
+        <p role="alert" className="flex flex-wrap items-center gap-2 text-red-700 dark:text-red-400">
+          Couldn't refresh this job.
+          <button type="button" className={LINK_BTN} disabled={isValidating} onClick={() => void mutate()}>Retry</button>
+        </p>
+      )}
       <div className="space-y-1">
         <div className="flex items-start justify-between gap-2">
-          <h2 className="text-lg font-bold leading-snug text-strong">{job.title || '(no title)'}{job.manual && <ManualTag />}</h2>
-          <button type="button" className="btn-icon" onClick={() => guard(onClose)} aria-label="Close panel">✕</button>
+          <h2 className="break-words text-lg font-bold leading-snug text-strong">{job.title || '(no title)'}{job.manual && <ManualTag />}</h2>
+          <button type="button" className="btn-icon" onClick={() => guard(onClose)} aria-label="Close panel" title="Close panel"><X className="h-4 w-4" aria-hidden /></button>
         </div>
         <div className="text-body"><CompanyLine company={job.company} location={job.location} employerHidden={job.employerHidden} /></div>
-        <div className="text-[13px] text-muted">
+        <div className="text-sm text-muted">
           {[jobFit(job), age && `posted ${age} ago`].filter(Boolean).join(' · ')}
         </div>
       </div>
-      {warning && <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[13px] text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{warning}</div>}
+      {warning && <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{warning}</div>}
       {fixCompanyBlock}
       {jobsForm}
       {saveAlert}
       <div aria-live="polite">{dirty && (
-        <div className="flex items-center gap-3 text-[13px]">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted">Unsaved changes</span>
-          <button type="button" className="rounded-lg bg-sky-700 px-3 py-1 font-semibold text-white hover:bg-sky-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-1 disabled:opacity-60" disabled={busy} onClick={() => void save()}>Save</button>
-          <button type="button" className="text-muted hover:text-body focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600" disabled={busy} onClick={() => { reset(); setSaveError(''); }}>Cancel</button>
+          <Button variant="accent" size="sm" busy={busy === 'save'} busyLabel="Saving…" disabled={!!busy} onClick={() => void save()}>Save</Button>
+          <Button variant="outline" size="sm" disabled={!!busy} onClick={() => { reset(); setSaveError(''); }}>Cancel</Button>
         </div>
       )}</div>
-      <div className="flex items-center gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
+      <div className="flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
         {status === 'new' ? (
           <>
-            <button type="button" className="btn-success flex-1" disabled={busy} onClick={() => void review('approved')}>Approve</button>
-            <button type="button" className="btn-outline" disabled={busy} onClick={() => void review('skipped')}>Skip</button>
+            <Button variant="success" className="flex-1" busy={busy === 'approved'} busyLabel="Approving…" disabled={!!busy} onClick={() => void review('approved')}>Approve</Button>
+            <Button variant="outline" busy={busy === 'skipped'} busyLabel="Skipping…" disabled={!!busy} onClick={() => void review('skipped')}>Skip</Button>
           </>
         ) : (
           <>
             <span className={DECIDED[status].className}>{DECIDED[status].text}</span>
-            <button type="button" className="link font-semibold" disabled={busy} onClick={() => void review('new', false)}>Undo</button>
+            <button type="button" className={`${LINK_BTN} font-semibold`} disabled={!!busy} aria-busy={busy === 'new' || undefined} onClick={() => void review('new', false)}>
+              {busy === 'new' ? <><Spinner size="xs" />Undoing…</> : 'Undo'}
+            </button>
           </>
         )}
-        <button type="button" className="ml-auto px-3 py-2 font-semibold text-body" onClick={() => guard(() => onMove(1))}>Next ›</button>
+        <Button variant="outline" size="sm" className="ml-auto" onClick={() => guard(() => onMove(1))}>
+          Next<ChevronRight className="h-4 w-4" aria-hidden />
+        </Button>
       </div>
       <p className="text-xs text-muted">Keys: A approve · S skip · J/K next/previous</p>
       {discardDialog}

@@ -1,30 +1,41 @@
 import useSWR from 'swr';
 import { Link } from 'react-router-dom';
 import { listJobDays, type JobDay } from '../../api/endpoints';
-import LoadingSpinner from '../LoadingSpinner';
+import Button from '../Button';
+import { EmptyState, ErrorState, TableStateRow } from '../states';
+import { formatDate } from '../../lib/dates';
+import { teamDay } from '../../lib/jobScraperFilters';
 
 const HEADERS = ['Day', 'Scraped', 'To review', 'To tailor', 'To prepare', 'To apply', 'Applied', 'Skipped', ''];
 const n = (x: number) => x.toLocaleString('en-US');
 
 /** `/jobs`: one row per scraped day, a row opens that day's pipeline; the middle steps are this user's profiles, To review and Skipped are the whole team's. */
 export default function DaysOverview({ onOpen }: { onOpen: (day: string) => void }) {
-  const { data, error, isLoading } = useSWR(['jobs-days'], () => listJobDays(30));
-  if (error && !data) return <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't load days: {error instanceof Error ? error.message : String(error)}</p>;
-  if (isLoading && !data) return <LoadingSpinner className="p-6" text="Loading..." />;
+  const { data, error, isLoading, isValidating, mutate } = useSWR(['jobs-days'], () => listJobDays(30));
+  if (error && !data) {
+    return <ErrorState title="Couldn't load the days" error={error} onRetry={() => void mutate()} retrying={isValidating} />;
+  }
+  if (data && !data.length) {
+    return (
+      <EmptyState title="No days yet" description="Jobs appear here once a scrape runs. Jobs added by hand are on today's pipeline."
+        action={<Button variant="outline" size="sm" onClick={() => onOpen(teamDay())}>Open today</Button>} />
+    );
+  }
+  const num = 'px-3 py-2 text-right tabular-nums';
   const row = (d: JobDay) => {
     const to = `/jobs?day=${d.day}`;
     return (
-      <tr key={d.day} className="cursor-pointer hover:bg-black/5 dark:hover:bg-white/5" onClick={(e) => { if (!(e.target as HTMLElement).closest('a')) onOpen(d.day); }}>
-        <td className="px-3 py-2 whitespace-nowrap"><Link className="link font-semibold" to={to}>{d.day}</Link></td>
-        <td className="px-3 py-2">{n(d.newJobs)}</td>
-        <td className={`px-3 py-2 ${d.toReview > 0 ? 'font-semibold text-amber-700 dark:text-amber-400' : ''}`}>{n(d.toReview)}</td>
-        <td className="px-3 py-2">{n(d.mine.ready)}</td>
-        <td className="px-3 py-2">{n(d.mine.tailored)}</td>
-        <td className="px-3 py-2">{n(d.mine.ready_to_apply ?? 0)}</td>
-        <td className="px-3 py-2">{n(d.mine.applied)}</td>
-        <td className="px-3 py-2">{n(d.skipped)}</td>
-        <td className="px-3 py-2 whitespace-nowrap">
-          <span aria-hidden className={`btn-sm ${d.toReview > 0 ? 'btn' : 'btn-outline'} pointer-events-none`}>Open</span> {/* the row and the day link open it; one tab stop */}
+      <tr key={d.day} className="table-row cursor-pointer" onClick={(e) => { if (!(e.target as HTMLElement).closest('a')) onOpen(d.day); }}>
+        <td className="whitespace-nowrap px-3 py-2"><Link className="link font-semibold" to={to}><time dateTime={d.day}>{formatDate(d.day)}</time></Link></td>
+        <td className={num}>{n(d.newJobs)}</td>
+        <td className={`${num} ${d.toReview > 0 ? 'font-semibold text-amber-700 dark:text-amber-300' : ''}`}>{n(d.toReview)}</td>
+        <td className={num}>{n(d.mine.ready)}</td>
+        <td className={num}>{n(d.mine.tailored)}</td>
+        <td className={num}>{n(d.mine.ready_to_apply ?? 0)}</td>
+        <td className={num}>{n(d.mine.applied)}</td>
+        <td className={num}>{n(d.skipped)}</td>
+        <td className="whitespace-nowrap px-3 py-2 text-right">
+          <span aria-hidden className={`${d.toReview > 0 ? 'btn' : 'btn-outline'} btn-sm pointer-events-none`}>Open</span> {/* the row and the day link open it; one tab stop */}
         </td>
       </tr>
     );
@@ -33,10 +44,10 @@ export default function DaysOverview({ onOpen }: { onOpen: (day: string) => void
     <div className="table-wrap">
       <table className="min-w-full text-sm">
         <thead className="table-head">
-          <tr>{HEADERS.map((h) => <th key={h || 'open'} className="px-3 py-2 font-medium whitespace-nowrap">{h}</th>)}</tr>
+          <tr>{HEADERS.map((h, i) => <th key={h || 'open'} className={`whitespace-nowrap px-3 py-2 font-medium ${i > 0 ? 'text-right' : ''}`}>{h}</th>)}</tr>
         </thead>
         <tbody className="row-divider">
-          {!data?.length ? <tr><td colSpan={HEADERS.length} className="p-6 text-sm text-muted">No days yet. Jobs appear here once a scrape runs.</td></tr> : data.map(row)}
+          {isLoading && !data ? <TableStateRow colSpan={HEADERS.length} loading skeletonRows={5} /> : (data ?? []).map(row)}
         </tbody>
       </table>
     </div>

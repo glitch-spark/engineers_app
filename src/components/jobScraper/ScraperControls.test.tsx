@@ -135,7 +135,7 @@ describe('ScraperControls', () => {
     await tickFirst();
     fireEvent.click(runSelected());
     await confirmRun();
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.objectContaining({ message: 'A run is already queued or running.' })));
+    expect(await within(screen.getByRole('dialog')).findByText('A run is already queued or running.')).toBeTruthy(); // the dialog stays open with why
   });
 
   it('schedule line shows next run and opens the editor', async () => {
@@ -188,6 +188,48 @@ describe('ScraperControls', () => {
     api.getScraperStatus.mockResolvedValue(status({ schedule: { ...schedule, days } }));
     renderTab();
     expect(await screen.findByText(re)).toBeTruthy();
+  });
+});
+
+describe('ScraperControls waiting, errors and the schedule days', () => {
+  it('a failed status load shows an error with Retry', async () => {
+    api.getScraperStatus.mockRejectedValue(new Error('down'));
+    renderTab();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText("Couldn't load the scraper status")).toBeTruthy();
+    api.getScraperStatus.mockResolvedValue(status());
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(/Online · last check-in/)).toBeTruthy();
+  });
+
+  it('the weekday toggles show which days are on', async () => {
+    api.getScraperStatus.mockResolvedValue(status({ schedule: { ...schedule, days: [0, 2] } }));
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit schedule' }));
+    const days = await screen.findByRole('group', { name: 'Days' });
+    const mon = within(days).getByRole('button', { name: 'Mon' });
+    const tue = within(days).getByRole('button', { name: 'Tue' });
+    expect(mon.getAttribute('aria-pressed')).toBe('true');
+    expect(tue.getAttribute('aria-pressed')).toBe('false');
+    expect(mon.className).toContain('segmented-btn-active');
+    expect(tue.className).not.toContain('segmented-btn-active');
+  });
+
+  it('Run selected: the confirm stays open with a busy button until the run is queued; a double click queues one run', async () => {
+    api.getScraperStatus.mockResolvedValue(status());
+    let done!: (v: unknown) => void;
+    api.startScrapeRun.mockReturnValue(new Promise((r) => { done = r; }));
+    renderTab();
+    await tickFirst();
+    fireEvent.click(runSelected());
+    const dialog = await screen.findByRole('dialog');
+    const run = within(dialog).getByRole('button', { name: 'Run' });
+    fireEvent.click(run);
+    fireEvent.click(run);
+    expect(api.startScrapeRun).toHaveBeenCalledTimes(1);
+    expect(run.getAttribute('aria-busy')).toBe('true');
+    done({});
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });
 

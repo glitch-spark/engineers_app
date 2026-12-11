@@ -4,6 +4,7 @@ import { Check, Loader2, RotateCcw, Undo2, X } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import type { JobApplyInfoPatch, JobApplyWorkAuth } from '../../api/endpoints';
 import Select from '../Select';
+import { ErrorState, LoadingState } from '../states';
 import { COUNTRIES } from '../../lib/countries';
 import { notify } from '../../lib/notify';
 import { APPROVABLE_BUCKETS, BUCKET_LABEL, formatDate } from './format';
@@ -202,7 +203,7 @@ export default function JobInfoPanel({
           onClose();
         }
       }}
-      className="panel w-full shrink-0 overflow-y-auto p-4 outline-none lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:w-[26rem] lg:self-start"
+      className="panel w-full shrink-0 overflow-y-auto overscroll-contain p-4 outline-none lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:w-[26rem] lg:self-start"
     >
       <div className="mb-3 flex items-start justify-between gap-2">
         <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">Job info</h3>
@@ -213,11 +214,9 @@ export default function JobInfoPanel({
 
       {isLoading || !form ? (
         error ? (
-          <p className="text-sm text-red-700 dark:text-red-400">Could not load this job.</p>
+          <ErrorState compact title="Couldn't load this job" error={error} onRetry={() => void mutate()} />
         ) : (
-          <p role="status" className="flex items-center gap-2 text-sm text-muted">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading…
-          </p>
+          <LoadingState size="sm" label="Loading the job…" />
         )
       ) : (
         <form onSubmit={save} className="space-y-3">
@@ -391,7 +390,7 @@ export default function JobInfoPanel({
             </div>
             {canEdit && (
               <button type="submit" className="btn" disabled={saving || !dirty}>
-                {saving ? 'Saving...' : 'Save for everyone'}
+                {saving ? 'Saving…' : 'Save for everyone'}
               </button>
             )}
           </div>
@@ -406,8 +405,10 @@ export default function JobInfoPanel({
 function LinkField({ url, onSave }: { url: string; onSave: (url: string) => Promise<void> }) {
   const [value, setValue] = useState<string | null>(null); // non-null = editing
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false); // Enter and the button share it: one request at a time
   const save = async () => {
-    if (value === null || !value.trim()) return;
+    if (saving.current || value === null || !value.trim()) return;
+    saving.current = true;
     setBusy(true);
     try {
       await onSave(value.trim());
@@ -416,6 +417,7 @@ function LinkField({ url, onSave }: { url: string; onSave: (url: string) => Prom
     } catch (err) {
       notify.error(err, 'Could not change the link');
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };
@@ -442,11 +444,16 @@ function LinkField({ url, onSave }: { url: string; onSave: (url: string) => Prom
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
+              // An IME's Enter confirms the composed text; it must not save (Modern Web Guidance: ime-safe-enter-submit).
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               void save();
             }
           }}
         />
-        <button type="button" className="btn btn-sm" disabled={busy || !value.trim()} onClick={() => void save()}>Save link</button>
+        <button type="button" className="btn btn-sm" disabled={busy || !value.trim()} aria-busy={busy || undefined} onClick={() => void save()}>
+          {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+          {busy ? 'Saving…' : 'Save link'}
+        </button>
         <button type="button" className="btn-outline btn-sm" disabled={busy} onClick={() => setValue(null)}>Cancel</button>
       </div>
       <p className="hint">The job keeps its description and reading. A job with no description yet is read again from the new link.</p>

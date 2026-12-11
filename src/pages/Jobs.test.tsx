@@ -93,17 +93,17 @@ describe('Jobs pipeline', () => {
       .toEqual(['Day', 'Scraped', 'To review', 'To tailor', 'To prepare', 'To apply', 'Applied', 'Skipped', '']);
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.getAllByRole('link')).toHaveLength(3); // one tab stop per row: the day link (Open is only a visual hint)
-    fireEvent.click(screen.getByText('2026-12-06').closest('tr') as HTMLElement); // 2 to review
+    fireEvent.click(screen.getByText('Dec 6, 2026').closest('tr') as HTMLElement); // 2 to review
     expect(await screen.findByText('review body 2026-12-06')).toBeTruthy();
     expect(params()).toEqual({ day: '2026-12-06' });
-    expect(screen.getByRole('heading', { level: 1, name: /^2026-12-06/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: /^Dec 6, 2026/ })).toBeTruthy();
     expect(screen.getAllByRole('tab').map((t) => t.textContent?.replace(/[\d,]+$/, '').trim()))
       .toEqual(['To review', 'To tailor', 'To prepare', 'To apply', 'Applied']);
     expect(selected()).toMatch(/^To review/);
     fireEvent.click(screen.getByRole('link', { name: 'Back to all days' }));
     expect(await screen.findByRole('columnheader', { name: 'Scraped' })).toBeTruthy();
     expect(params()).toEqual({});
-    fireEvent.click(screen.getByText('2026-12-08').closest('tr') as HTMLElement); // nothing to review, 1 to tailor
+    fireEvent.click(screen.getByText('Dec 8, 2026').closest('tr') as HTMLElement); // nothing to review, 1 to tailor
     expect(await screen.findByText('table ready')).toBeTruthy();
     expect(props().day).toBe('2026-12-08');
     expect(selected()).toMatch(/^To tailor/);
@@ -126,7 +126,7 @@ describe('Jobs pipeline', () => {
   it('Review without ?day= opens the newest day with jobs to review; the header names the day, the pill is its count, a back button returns', async () => {
     renderAt('/jobs?step=review');
     await screen.findByText('review body 2026-12-07');
-    expect(screen.getByRole('heading', { level: 1, name: /^2026-12-07/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: /^Dec 7, 2026/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Previous day|Next day/ })).toBeNull();
     await waitFor(() => expect(screen.getByRole('tab', { name: /^To review 12/ })).toBeTruthy());
     fireEvent.click(screen.getByRole('link', { name: 'Back to all days' }));
@@ -137,7 +137,7 @@ describe('Jobs pipeline', () => {
   it('Review: an older day from a link works too', async () => {
     renderAt('/jobs?step=review&day=2026-10-01');
     expect(await screen.findByText('review body 2026-10-01')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: /^2026-10-01/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: /^Oct 1, 2026/ })).toBeTruthy();
   });
 
   it('Review: ⋯ next to the picker imports into the picked day; Export filtered… stays in More actions', async () => {
@@ -146,7 +146,7 @@ describe('Jobs pipeline', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add jobs' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'From another sheet…' }));
     expect(await screen.findByRole('dialog', { name: 'Import jobs from a sheet' })).toBeTruthy();
-    expect(screen.getByText('into 2026-12-07')).toBeTruthy();
+    expect(screen.getByText('into Dec 7, 2026')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     expect(await screen.findByRole('menuitem', { name: 'Export filtered…' })).toBeTruthy();
   });
@@ -343,11 +343,11 @@ describe('Jobs pipeline', () => {
     vi.useRealTimers();
   });
 
-  it('header: Scraper ⚙ for everyone (staff too), no ⋯ More', async () => {
+  it('header: Scraper for everyone (staff too), no ⋯ More', async () => {
     renderAt();
     await screen.findByRole('columnheader', { name: 'Scraped' });
     expect(screen.queryByRole('button', { name: '⋯ More' })).toBeNull();
-    fireEvent.click(await screen.findByRole('button', { name: 'Scraper ⚙' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Scraper' }));
     expect(await screen.findByText('scraper panel')).toBeTruthy();
   });
 });

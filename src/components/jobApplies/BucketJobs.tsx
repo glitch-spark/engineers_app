@@ -10,6 +10,7 @@ import { useApproveJob } from './useApproveJob';
 import { useInvalidJob } from './useInvalidJob';
 import { APPROVABLE_BUCKETS, BUCKET_LABEL, formatDate, locationLabel } from './format';
 import { safeHref } from '../../lib/safeHref';
+import { ErrorState } from '../states';
 
 const PAGE_SIZE = 25;
 
@@ -47,7 +48,7 @@ export default function BucketJobs({
   const [page, setPage] = useState(1);
   const [busy, setBusy] = useState<string | null>(null);
   const [infoRow, setInfoRow] = useState<string | null>(null);
-  const { data, isLoading } = useSWR(['job-apply-bucket', runId, bucket, page], () =>
+  const { data, error, isLoading, isValidating, mutate } = useSWR(['job-apply-bucket', runId, bucket, page], () =>
     api.listJobApplyRows(runId, { screen: bucket, page, limit: PAGE_SIZE }),
   );
   const rows = data?.rows ?? [];
@@ -91,7 +92,9 @@ export default function BucketJobs({
             </button>
           )}
         </div>
-        {isLoading ? (
+        {error && !data ? (
+          <ErrorState compact title="Couldn't load the jobs" error={error} onRetry={() => void mutate()} retrying={isValidating} />
+        ) : isLoading ? (
           <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading jobs…
           </p>

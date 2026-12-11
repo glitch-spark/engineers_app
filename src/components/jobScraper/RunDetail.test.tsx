@@ -71,6 +71,21 @@ describe('RunDetail', () => {
     expect(screen.queryByRole('button', { name: 'Cancel run' })).toBeNull();
   });
 
+  it('everyone who may run the scraper (canRun, as in the panel) gets Cancel run, not only admins', async () => {
+    auth.role = 'interview_manager';
+    api.getScrapeRun.mockResolvedValue(run({ status: 'running' }));
+    wrap(<RunDetail runId="r1" canRun onClose={() => {}} onChanged={() => {}} />);
+    expect(await screen.findByRole('button', { name: 'Cancel run' })).toBeTruthy();
+  });
+
+  it('a failed load shows an error with Retry', async () => {
+    api.getScrapeRun.mockRejectedValue(new Error('down'));
+    wrap(<RunDetail runId="r1" onClose={() => {}} onChanged={() => {}} />);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("Couldn't load this run");
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
   it('staff never get Cancel run, even while active', async () => {
     auth.role = 'staff';
     api.getScrapeRun.mockResolvedValue(run({ status: 'running' }));

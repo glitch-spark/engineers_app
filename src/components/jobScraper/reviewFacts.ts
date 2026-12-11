@@ -44,6 +44,6 @@ export const DECIDED: Record<Exclude<ReviewStatus, 'new'>, { text: string; class
   skipped: { text: 'Skipped', className: 'font-semibold text-muted' },
 };
 
-/** Compact table buttons (the `.btn*` classes sit after the utilities, hence `!`). */
-export const APPROVE_SM = 'btn-success !rounded-lg !px-3.5 !py-1.5 !text-[13px]';
-export const SKIP_SM = 'btn-outline !rounded-lg !px-3 !py-1.5 !text-[13px]';
+/** Compact table and toolbar buttons: the shared small size (docs/ui-ux-guidelines.md §4). */
+export const APPROVE_SM = 'btn-success btn-sm';
+export const SKIP_SM = 'btn-outline btn-sm';

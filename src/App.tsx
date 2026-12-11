@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Routes, Route, Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { Routes, Route, Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { getJobApplyRun, getScrapeDay, listJobRows, syncJobDay } from './api/endpoints';
+import { ApiError } from './api/client';
 import { Toaster } from 'react-hot-toast';
 import { AuthGuard } from './auth/AuthGuard';
 import { RoleGuard } from './auth/RoleGuard';
 import AppShell from './components/AppShell';
 import RedirectKeepQuery from './components/RedirectKeepQuery';
+import { ErrorState, LoadingState } from './components/states';
 import Home from './pages/Home';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -70,28 +72,42 @@ function JobScraperDayRedirect() {
 
 /**
  * Where an old day link goes: that day's Review when it has jobs to review, else the day as a filter on the caller's
- * first non-empty step (synced first, as opening the day page did; no AI), else its Review anyway.
+ * first non-empty step (synced first, as opening the day page did; no AI), else its Review anyway. A day without a
+ * scrape (only manual jobs) has no scrape record: it has nothing to review. A failed request throws (see AsyncRedirect).
  */
 export async function dayTarget(day: string): Promise<string> {
   const review = `/jobs?step=review&day=${day}`;
-  try {
-    if ((await getScrapeDay(day)).toReview > 0) return review;
-    const { runId } = await syncJobDay(day);
-    if (!runId) return review;
-    const { counts } = await listJobRows(day, 'ready', runId);
-    const steps = [['ready', 'ready'], ['tailored', 'prepare'], ['ready_to_apply', 'ready-to-apply'], ['applied', 'applied']] as const;
-    const step = steps.find(([api]) => (counts[api] ?? 0) > 0)?.[1];
-    return step ? `/jobs?step=${step}&day=${day}` : review;
-  } catch {
-    return review;
-  }
+  if (((await getScrapeDay(day))?.toReview ?? 0) > 0) return review;
+  const { runId } = await syncJobDay(day);
+  if (!runId) return review;
+  const { counts } = await listJobRows(day, 'ready', runId);
+  const steps = [['ready', 'ready'], ['tailored', 'prepare'], ['ready_to_apply', 'ready-to-apply'], ['applied', 'applied']] as const;
+  const step = steps.find(([api]) => (counts[api] ?? 0) > 0)?.[1];
+  return step ? `/jobs?step=${step}&day=${day}` : review;
 }
 
-/** Runs `target` once and redirects there (nothing renders meanwhile). */
+/**
+ * Looks up where an old link goes and redirects there. Meanwhile it says so (the lookup can take a few requests);
+ * when the lookup fails it says that, with Retry and a way to the Job pipeline (never a blank page).
+ */
 function AsyncRedirect({ target }: { target: () => Promise<string> }) {
-  const [to, setTo] = useState<string | null>(null);
-  useEffect(() => { void target().then(setTo); }, []);
-  return to ? <Navigate to={to} replace /> : null;
+  const [state, setState] = useState<{ to?: string; error?: unknown }>({});
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setState({});
+    target().then((to) => { if (live) setState({ to }); }, (error: unknown) => { if (live) setState({ error: error ?? new Error('Lookup failed') }); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `target` is the route's lookup: run it once per attempt
+  }, [attempt]);
+  if (state.to) return <Navigate to={state.to} replace />;
+  if (state.error) {
+    return (
+      <ErrorState title="Couldn't open this link" error={state.error} onRetry={() => setAttempt((n) => n + 1)}
+        action={<Link to="/jobs" className="btn-outline btn-sm">Go to Job pipeline</Link>} />
+    );
+  }
+  return <LoadingState label="Opening the job pipeline…" />;
 }
 
 /** `/jobs/days/:day` (the old day page): see `dayTarget`; `all` (its old cross-day scope) → the days list. An explicit `?step=` is kept. */
@@ -107,10 +123,14 @@ function JobsDayRedirect() {
   }} />;
 }
 
-/** Old Auto apply run: its scraper day in Jobs (see `dayTarget`); a sheet run (no day), or one that's gone, lands on /jobs. */
+/** Old Auto apply run: its scraper day in Jobs (see `dayTarget`); a sheet run (no day), or one that's gone (404), lands
+ *  on /jobs. Any other failure shows the error with Retry. */
 function JobApplyRunRedirect() {
   const { runId = '' } = useParams<{ runId: string }>();
-  return <AsyncRedirect target={() => getJobApplyRun(runId).then((r) => (r.sourceDay ? dayTarget(r.sourceDay) : '/jobs'), () => '/jobs')} />;
+  return <AsyncRedirect target={() => getJobApplyRun(runId).then(
+    (r) => (r.sourceDay ? dayTarget(r.sourceDay) : '/jobs'),
+    (e: unknown) => { if (e instanceof ApiError && e.status === 404) return '/jobs'; throw e; },
+  )} />;
 }
 
 export default function App() {

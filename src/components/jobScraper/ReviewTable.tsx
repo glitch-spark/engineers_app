@@ -1,21 +1,30 @@
 import { useState, type ReactNode } from 'react';
+import { ExternalLink } from 'lucide-react';
 import type { DayJob, ReviewStatus } from '../../api/endpoints';
-import LoadingSpinner from '../LoadingSpinner';
+import Button from '../Button';
+import Spinner from '../Spinner';
+import { ErrorState, TableStateRow } from '../states';
 import { safeHref } from '../../lib/safeHref';
 import CompanyLine, { ManualTag } from '../jobs/CompanyLine';
 import { JobTitle, OpenPostingsButton } from '../jobs/openPostings';
-import { APPROVE_SM, DECIDED, SKIP_SM, jobFit, jobWarning, postedAge } from './reviewFacts';
+import { DECIDED, jobFit, jobWarning, postedAge } from './reviewFacts';
 
 export const REVIEW_COLS = 5;
 
 export type ReviewRowProps = {
   /** Without these the rows have no checkbox (company group rows). */
   selected?: ReadonlySet<string>; onSelect?: (ids: string[], on: boolean) => void;
-  onOpen: (id: string) => void; selectedId: string | null; busy: boolean;
+  onOpen: (id: string) => void; selectedId: string | null;
+  /** The running review (`approved:<id>`, `skipped:<id>`, `new:<id>`, or a bulk key): every Approve / Skip / Undo
+   *  waits, and the pressed one spins with an "…ing" label. */
+  busy: string | null;
   onReview: (status: ReviewStatus, ids: string[]) => void;
   /** Decided this session: those rows stay listed with this status even after a refresh drops them. */
   decided?: Readonly<Record<string, ReviewStatus>>;
 };
+
+/** A link-styled button that can be disabled or busy (`.link` has no disabled look of its own). */
+const LINK_BTN = 'link inline-flex items-center gap-1 disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-progress aria-busy:opacity-100';
 
 /** Fresh items in the order shown so far; an item the refresh dropped stays while `stays(it)`; new ones go last. */
 export function keepShown<T>(shown: T[], next: T[], key: (t: T) => string, stays: (t: T) => boolean) {
@@ -33,50 +42,70 @@ export const jobNotes = (j: DayJob) => [
   j.reviewBy && (j.reviewBy.startsWith('duplicate of ') ? j.reviewBy : `by ${j.reviewBy}`),
 ].filter(Boolean).join(' · ');
 
-/** The Jobs page's review rows: Job · Fit · Posted · Decision. `empty`: the row shown when there are none. */
-export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy, onReview, decided = {}, empty }: ReviewRowProps & { jobs: DayJob[]; empty?: string }) {
+/**
+ * The Jobs page's review rows: Job · Fit · Posted · Decision. `empty`: what shows when there are none. A row opens its
+ * job in the panel through a real button stretched over the row; the title link, checkbox and decision buttons sit
+ * above it.
+ */
+export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy, onReview, decided = {}, empty }: ReviewRowProps & { jobs: DayJob[]; empty?: ReactNode }) {
   const [shown, setShown] = useState({ src: jobs, rows: jobs });
   let rows = shown.rows;
   if (shown.src !== jobs) {
     rows = keepShown(shown.rows, jobs, (j) => j.id, (j) => !!decided[j.id]);
     setShown({ src: jobs, rows });
   }
-  if (!rows.length) return empty ? <tr><td colSpan={REVIEW_COLS} className="p-6 text-sm text-muted">{empty}</td></tr> : null;
+  if (!rows.length) return empty ? <tr><td colSpan={REVIEW_COLS} className="px-4 py-6">{empty}</td></tr> : null;
+  const working = busy !== null;
   return <>{rows.map((j) => {
     const name = j.title || (j.details === 'pending' ? '(details pending)' : '(no title)');
     const label = j.title || j.url;
     const status = decided[j.id] ?? j.review ?? 'new';
     const warning = jobWarning(j);
     const note = jobNotes(j);
+    const pressed = (s: ReviewStatus) => busy === `${s}:${j.id}`;
+    const href = safeHref(j.url);
     return (
-      <tr key={j.id} tabIndex={0} className={`group cursor-pointer align-top ${j.id === selectedId ? 'bg-sky-50 dark:bg-sky-950/40' : ''} ${status === 'skipped' ? 'opacity-60' : ''}`}
-        onClick={(e) => { if (!(e.target as HTMLElement).closest('a,button,input,select,textarea,label')) onOpen(j.id); }}
-        onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(j.id); }}>
+      // A skipped row is tinted, not faded: its text keeps full contrast and "Skipped" says what happened.
+      <tr key={j.id} className={`relative align-top hover:bg-zinc-50 dark:hover:bg-zinc-800/40 ${
+        j.id === selectedId ? 'bg-sky-50 dark:bg-sky-950/40' : status === 'skipped' ? 'bg-zinc-50/70 dark:bg-zinc-900/40' : ''}`}>
         <td className="w-8 py-3 pl-4 pr-2">
-          {selected && onSelect && <input type="checkbox" className="mt-0.5 h-4 w-4" aria-label={`Select ${label}`} checked={selected.has(j.id)}
+          {selected && onSelect && <input type="checkbox" className="relative z-10 mt-0.5 h-4 w-4" aria-label={`Select ${label}`} checked={selected.has(j.id)}
             onChange={(e) => onSelect([j.id], e.target.checked)} />}
         </td>
         <td className="px-2 py-3">
           <JobTitle url={j.url} label={name} />{j.manual && <ManualTag />}
-          <div className="mt-0.5 text-[13px] text-body"><CompanyLine company={j.company} location={j.location} employerHidden={j.employerHidden} /></div>
+          <button type="button" aria-current={j.id === selectedId || undefined} onClick={() => onOpen(j.id)}
+            className="mt-0.5 block cursor-pointer break-words text-left text-sm text-body outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-sky-600 dark:focus-visible:after:ring-sky-400">
+            <CompanyLine company={j.company} location={j.location} employerHidden={j.employerHidden} />
+            <span className="sr-only">, show details</span>
+          </button>
           {note && <div className="text-xs text-muted">{note}</div>}
         </td>
-        <td className="px-2 py-3 text-[13px] text-body">
+        <td className="px-2 py-3 text-sm text-body">
           {jobFit(j)}
-          {warning && <div className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">{warning}</div>}
+          {warning && <div className="mt-0.5 text-xs text-amber-700 dark:text-amber-300">{warning}</div>}
         </td>
-        <td className="px-2 py-3 text-[13px] text-muted">{postedAge(j.postedAt) || '—'}</td>
-        <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right text-[13px]">
+        <td className="px-2 py-3 text-sm text-muted">{postedAge(j.postedAt) || '—'}</td>
+        <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right text-sm">
           {status === 'new' ? (
-            <span className="inline-flex gap-1.5">
-              <a className={SKIP_SM} href={safeHref(j.url)} target="_blank" rel="noopener noreferrer" aria-label={`Open link: ${label}`}>Open link ↗</a>
-              <button type="button" className={SKIP_SM} disabled={busy} aria-label={`Skip ${label}`} onClick={() => onReview('skipped', [j.id])}>Skip</button>
-              <button type="button" className={APPROVE_SM} disabled={busy} aria-label={`Approve ${label}`} onClick={() => onReview('approved', [j.id])}>Approve</button>
+            <span className="inline-flex items-center gap-1.5">
+              {href && (
+                <a className="btn-icon relative z-10" href={href} target="_blank" rel="noopener noreferrer" aria-label={`Open link: ${label}`} title="Open the posting in a new tab">
+                  <ExternalLink className="h-4 w-4" aria-hidden />
+                </a>
+              )}
+              <Button variant="outline" size="sm" className="relative z-10" busy={pressed('skipped')} busyLabel="Skipping…" disabled={working}
+                aria-label={`Skip ${label}`} onClick={() => onReview('skipped', [j.id])}>Skip</Button>
+              <Button variant="success" size="sm" className="relative z-10" busy={pressed('approved')} busyLabel="Approving…" disabled={working}
+                aria-label={`Approve ${label}`} onClick={() => onReview('approved', [j.id])}>Approve</Button>
             </span>
           ) : (
             <>
               <span className={DECIDED[status].className}>{DECIDED[status].text}</span>
-              <button type="button" className="link ml-2 font-semibold" disabled={busy} aria-label={`Undo ${label}`} onClick={() => onReview('new', [j.id])}>Undo</button>
+              <button type="button" className={`${LINK_BTN} relative z-10 ml-2 font-semibold`} disabled={working} aria-busy={pressed('new') || undefined}
+                aria-label={`Undo ${label}`} onClick={() => onReview('new', [j.id])}>
+                {pressed('new') ? <><Spinner size="xs" />Undoing…</> : 'Undo'}
+              </button>
             </>
           )}
         </td>
@@ -96,37 +125,49 @@ export function BulkBar({ count, onClear, urls, children }: {
       <strong>{count} selected</strong>
       {urls && <OpenPostingsButton urls={urls} />}
       {children}
-      <button type="button" className="ml-auto text-[13px] text-body hover:underline" onClick={onClear}>Clear</button>
+      <button type="button" className="link ml-auto text-sm" onClick={onClear}>Clear</button>
     </div>
   );
 }
 
-/** One table for the company groups (`groups`: `<tbody>`s from CompanyGroups) and the day's list. */
-export default function ReviewTable({ jobs, loading, error, groups, ...rows }: ReviewRowProps & {
-  jobs: DayJob[]; loading: boolean; error?: string; groups?: ReactNode;
+/**
+ * One table for the company groups (`groups`: `<tbody>`s from CompanyGroups) and the day's list. First load: skeleton
+ * rows under the header. A failed load: the error with Retry instead of the rows (never "No jobs match"). `refreshing`:
+ * the rows on screen are the previous filter's while the next ones load (dimmed, `aria-busy`).
+ */
+export default function ReviewTable({ jobs, loading, refreshing = false, error, onRetry, retrying = false, empty, groups, ...rows }: ReviewRowProps & {
+  jobs: DayJob[]; loading: boolean; refreshing?: boolean; error?: unknown; onRetry?: () => void; retrying?: boolean;
+  /** What the list says when it is empty (it knows whether filters are on). */
+  empty?: ReactNode;
+  groups?: ReactNode;
 }) {
   const { selected, onSelect } = rows;
   const allOn = !!selected && jobs.length > 0 && jobs.every((j) => selected.has(j.id));
-  if (loading && jobs.length === 0) return <LoadingSpinner className="p-6" text="Loading..." />;
+  const someOn = !!selected && !allOn && jobs.some((j) => selected.has(j.id));
+  if (error) {
+    return <div className="panel"><ErrorState compact title="Couldn't load jobs" error={error} onRetry={onRetry} retrying={retrying} /></div>;
+  }
   return (
-    <div className="panel overflow-x-auto">
-      {error && <p role="alert" className="p-6 text-sm text-red-700 dark:text-red-400">Couldn't load jobs: {error}</p>}
-      <table className="w-full min-w-[680px] text-sm">
-        <thead>
-          <tr className="border-b border-zinc-200 text-left text-xs font-semibold text-muted dark:border-zinc-700">
+    <div className="table-wrap refresh-region" aria-busy={refreshing || undefined}>
+      <table className="w-full min-w-[600px] text-sm">
+        <thead className="table-head">
+          <tr>
             <th className="w-8 py-2.5 pl-4 pr-2">
               {selected && onSelect && <input type="checkbox" className="h-4 w-4" aria-label="Select all on this page" checked={allOn} disabled={!jobs.length}
+                ref={(el) => { if (el) el.indeterminate = someOn; }}
                 onChange={(e) => onSelect(jobs.map((j) => j.id), e.target.checked)} />}
             </th>
-            <th className="px-2 py-2.5">Job</th>
-            <th className="px-2 py-2.5">Fit</th>
-            <th className="w-[70px] px-2 py-2.5">Posted</th>
-            <th className="w-[190px] py-2.5 pl-2 pr-4 text-right">Decision</th>
+            <th className="px-2 py-2.5 font-medium">Job</th>
+            <th className="px-2 py-2.5 font-medium">Fit</th>
+            <th className="w-[70px] px-2 py-2.5 font-medium">Posted</th>
+            <th className="py-2.5 pl-2 pr-4 text-right font-medium">Decision</th>
           </tr>
         </thead>
         {groups}
-        <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-          <ReviewRows jobs={jobs} empty="No jobs match these filters." {...rows} />
+        <tbody className="row-divider">
+          {loading && jobs.length === 0
+            ? <TableStateRow colSpan={REVIEW_COLS} loading skeletonRows={5} />
+            : <ReviewRows jobs={jobs} empty={empty} {...rows} />}
         </tbody>
       </table>
     </div>

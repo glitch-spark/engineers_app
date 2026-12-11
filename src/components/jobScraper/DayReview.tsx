@@ -3,22 +3,28 @@ import { useAuth } from '../../auth/useAuth';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import { useUrlFilters } from '../../lib/useUrlFilters';
-import { DAY_CLEAR_KEYS, DAY_URL_DEFAULTS, dayJobsParams, dayReviewFilters, teamDay, type DayKey } from '../../lib/jobScraperFilters';
+import { DAY_CLEAR_KEYS, DAY_URL_DEFAULTS, dayCanClear, dayJobsParams, dayReviewFilters, teamDay, type DayKey, type DayUrlValues } from '../../lib/jobScraperFilters';
 import { useRememberedFilters } from '../../lib/useRememberedFilters';
 import { notify } from '../../lib/notify';
+import Button from '../Button';
+import Modal from '../Modal';
 import Pagination from '../Pagination';
+import { ErrorState, LoadingState } from '../states';
 import CompanyGroups from './CompanyGroups';
 import DayFilters from './DayFilters';
 import ConfirmDialog from '../ConfirmDialog';
 import ExportModal from './ExportModal';
 import JobPanel, { stepJob } from './JobPanel';
 import ReviewTable, { BulkBar, ReviewRows, type ReviewRowProps } from './ReviewTable';
-import { APPROVE_SM, SKIP_SM } from './reviewFacts';
 import type { DiscardGuard } from './useDiscardGuard';
 
 const n = (x: number) => x.toLocaleString('en-US');
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const DONE_LABEL: Record<api.ReviewStatus, string> = { new: 'back to review', approved: 'approved', skipped: 'skipped' };
+/** What an empty list says per Show pick (no filters on). */
+const EMPTY: Record<string, string> = {
+  new: 'Nothing left to review on this day', approved: 'No approved jobs on this day', skipped: 'No skipped jobs on this day', all: 'No jobs on this day',
+};
+const LINK_BTN = 'link text-sm disabled:cursor-not-allowed disabled:opacity-50';
 
 /** One person reviews the day's new jobs for the team: filters, one Job · Fit · Posted · Decision table, bulk approve/skip, job panel, export. */
 /** To review's filters a person keeps between visits (Show and Group by company too; not the page). */
@@ -50,23 +56,27 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   const { data: info } = useSWR(['job-scraper-day', day] as const, () => api.getScrapeDay(day));
   const dataKey = `${day}|${paramsKey}`;
   // keepPreviousData shows the last list while the next loads; `loaded` says whether `data` is for the current day + filters.
-  const { data, error, isLoading } = useSWR(['job-scraper-day-jobs', day, paramsKey] as const,
+  const { data, error, isLoading, isValidating, mutate: reload } = useSWR(['job-scraper-day-jobs', day, paramsKey] as const,
     () => api.listDayJobs(day, params).then((r) => ({ ...r, key: dataKey })), { keepPreviousData: true });
   const loaded = data?.key === dataKey;
+  // This filter's list failed: its error replaces the rows (never the previous filter's rows, nor "No jobs match").
+  const failed = !!error && !loaded;
 
   // Selection belongs to one day + filter set + page; any change drops it (also when changed back).
   const [sel, setSel] = useState<{ key: string; ids: Set<string> }>({ key: dataKey, ids: new Set() });
   if (sel.key !== dataKey) setSel({ key: dataKey, ids: new Set() });
   const selected = sel.key === dataKey ? sel.ids : new Set<string>();
-  const [busy, setBusy] = useState(false);
+  // One review at a time (a double click sends one request): `busy` names it, so the pressed button spins.
+  const [busy, setBusy] = useState<string | null>(null);
+  const busyRef = useRef<string | null>(null);
   const me = useAuth().user;
   const isAdmin = me?.role === 'admin';
   // The person's last filters come back after a reload, another tab or day, or the sidebar (per browser and person).
   useRememberedFilters(`jobs-review-filters:${me?.id ?? ''}`, REMEMBERED, values, DAY_URL_DEFAULTS, rawPatch);
-  const { data: settings, mutate: refreshSettings } = useSWR('job-scraper-settings', api.getScraperSettings);
+  const { data: settings, error: settingsError, mutate: refreshSettings, isValidating: settingsLoading } = useSWR('job-scraper-settings', api.getScraperSettings);
   const dayScope = useMemo(() => ({ day, filters: dayReviewFilters(baseParams) }), [day, baseParams]);
   const [confirmAll, setConfirmAll] = useState<api.ReviewStatus | null>(null);
-  const jobs = data?.jobs ?? [];
+  const jobs = failed ? [] : data?.jobs ?? [];
   const total = loaded ? data.pagination.total : 0;
 
   function select(ids: string[], on: boolean) {
@@ -105,8 +115,10 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   const mark = (ids: string[], status: api.ReviewStatus) =>
     setDecided((d) => ({ key: dataKey, map: { ...(d.key === dataKey ? d.map : {}), ...Object.fromEntries(ids.map((id) => [id, status])) } }));
 
-  async function review(status: api.ReviewStatus, ids: string[] | 'matching') {
-    setBusy(true);
+  async function review(status: api.ReviewStatus, ids: string[] | 'matching', key: string) {
+    if (busyRef.current) return;
+    busyRef.current = key;
+    setBusy(key);
     try {
       const r = await api.reviewDayJobs(day, ids === 'matching' ? { status, filters: dayReviewFilters(params) } : { status, ids });
       notify.success(`${n(r.updated)} ${r.updated === 1 ? 'job' : 'jobs'} ${DONE_LABEL[status]}`);
@@ -117,7 +129,8 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
     } catch (e) {
       notify.error(e);
     } finally {
-      setBusy(false);
+      busyRef.current = null;
+      setBusy(null);
       setConfirmAll(null);
     }
   }
@@ -126,7 +139,8 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
     ['new', 'To review', info?.toReview], ['approved', 'Approved', info?.approved], ['skipped', 'Skipped', info?.skipped], ['all', 'All', info?.newJobs],
   ];
   const tab = TABS.some(([k]) => k === values.review) ? values.review : 'new';
-  const show = { value: tab, onChange: (review: string) => patch({ review }), options: TABS.map(([value, label, count]) => ({ value, label, count: count ?? 0 })) };
+  // A count not loaded yet shows as "…", not as 0.
+  const show = { value: tab, onChange: (review: string) => patch({ review }), options: TABS.map(([value, label, count]) => ({ value, label, count })) };
   const panel = openId && (
     <JobPanel key={openId} id={openId} when={day === teamDay() ? 'today' : `on ${day}`} onClose={() => setOpenId(null)} onMove={(d) => setOpenId(stepJob(ids, openId, d))}
       onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))} onChanged={changed} onReviewed={(id, status) => mark([id], status)}
@@ -138,51 +152,80 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
       Group by company
     </label>
   );
-  const matching = tab !== 'all' && (
+  // Nothing to act on (an empty list, or one that failed to load): no "Approve all 0 matching".
+  const matching = tab !== 'all' && !failed && !(loaded && total === 0) && (
     <>
-      <button type="button" className="link text-sm disabled:opacity-50" disabled={busy || !total} onClick={() => setConfirmAll('skipped')}>Skip all {loaded ? n(total) : '…'} matching</button>
-      <button type="button" className="link text-sm disabled:opacity-50" disabled={busy || !total} onClick={() => setConfirmAll('approved')}>Approve all {loaded ? n(total) : '…'} matching</button>
+      <button type="button" className={LINK_BTN} disabled={busy !== null || !total} onClick={() => setConfirmAll('skipped')}>Skip all {loaded ? n(total) : '…'} matching</button>
+      <button type="button" className={LINK_BTN} disabled={busy !== null || !total} onClick={() => setConfirmAll('approved')}>Approve all {loaded ? n(total) : '…'} matching</button>
     </>
   );
-  const pagination = <Pagination info={data?.pagination} onPage={(page) => patch({ page: String(page) })} pageSize={Number(params.limit)}
+  const pagination = <Pagination info={data?.pagination} loading={!loaded} onPage={(page) => patch({ page: String(page) })} pageSize={Number(params.limit)}
     onPageSize={(limit) => patch({ limit: String(limit) })} label="Day jobs pagination" />;
-  const rowProps: ReviewRowProps = { onOpen: openRow, selectedId: openId, busy, onReview: (status, ids) => void review(status, ids), decided: decidedMap };
+  const rowProps: ReviewRowProps = { onOpen: openRow, selectedId: openId, busy, onReview: (status, ids) => void review(status, ids, `${status}:${ids[0]}`), decided: decidedMap };
+  const clearFilters = () => patch(Object.fromEntries(DAY_CLEAR_KEYS.map((k) => [k, undefined])) as Partial<DayUrlValues>);
+  const empty = dayCanClear(values) ? (
+    <div className="flex flex-wrap items-center gap-3 text-sm">
+      <span className="font-medium text-strong">No jobs match these filters</span>
+      <button type="button" className="link" onClick={clearFilters}>Clear filters</button>
+    </div>
+  ) : <p className="text-sm text-muted">{EMPTY[tab]}</p>;
 
   return (
     <div className="space-y-4">
       <DayFilters key={filtersKey} leading={leading} show={show} trailing={<>{actions}{groupToggle}</>} values={values} patch={patch} sources={data?.sourceCounts} />
       {selected.size > 0 && (
         <BulkBar count={selected.size} onClear={() => setSel({ key: dataKey, ids: new Set() })} urls={[...selected].map((id) => urlOf.get(id))}>
-          <button type="button" className={APPROVE_SM} disabled={busy} onClick={() => review('approved', [...selected])}>Approve {selected.size}</button>
-          <button type="button" className={SKIP_SM} disabled={busy} onClick={() => review('skipped', [...selected])}>Skip {selected.size}</button>
+          <Button variant="success" size="sm" busy={busy === 'bulk-approved'} busyLabel="Approving…" disabled={busy !== null}
+            onClick={() => void review('approved', [...selected], 'bulk-approved')}>Approve {selected.size}</Button>
+          <Button variant="outline" size="sm" busy={busy === 'bulk-skipped'} busyLabel="Skipping…" disabled={busy !== null}
+            onClick={() => void review('skipped', [...selected], 'bulk-skipped')}>Skip {selected.size}</Button>
         </BulkBar>
       )}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
-        <ReviewTable jobs={jobs} loading={isLoading} error={error ? errText(error) : undefined} selected={selected} onSelect={select} {...rowProps}
-          groups={grouped && <CompanyGroups key={dataKey} day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(baseParams)} onChanged={changed}
-            onDecided={mark} onIds={setGroupIds} onJobs={setGroupJobs} rows={(gj) => <ReviewRows jobs={gj} {...rowProps} />} />} />
+        <div className="min-w-0 space-y-2">
+          <ReviewTable jobs={jobs} loading={isLoading} refreshing={!!data && !loaded && !error} error={failed ? error : undefined}
+            onRetry={() => void reload()} retrying={isValidating} empty={empty} selected={selected} onSelect={select} {...rowProps}
+            groups={grouped && !failed && <CompanyGroups key={dataKey} day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(baseParams)} onChanged={changed}
+              onDecided={mark} onIds={setGroupIds} onJobs={setGroupJobs} rows={(gj) => <ReviewRows jobs={gj} {...rowProps} />} />} />
+          {loaded && error && (
+            <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-700 dark:text-red-400">
+              Couldn't refresh the list. The rows above may be out of date.
+              <button type="button" className={LINK_BTN} disabled={isValidating} onClick={() => void reload()}>Retry</button>
+            </p>
+          )}
+        </div>
         <div className="lg:sticky lg:top-20">
           {panel || <aside aria-label="Job details" className="panel p-5 text-sm text-body">Click a job to read it here.</aside>}
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="flex flex-wrap gap-4">{matching}</span>
-        {pagination}
-      </div>
-      {exporting && settings && (
+      {!failed && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="flex flex-wrap gap-4">{matching}</span>
+          {pagination}
+        </div>
+      )}
+      {exporting && (settings ? (
         <ExportModal dayScope={dayScope} sheet={settings.sheet} isAdmin={isAdmin} onSheetSaved={() => refreshSettings()}
           onClose={() => { onExportClose?.(); void refreshSettings(); }}
           onExported={() => { void refreshSettings(); void mutate((k) => Array.isArray(k) && k[0] === 'job-scraper-day-jobs' && k[1] === day); }} />
-      )}
+      ) : (
+        // The menu item opens at once: the dialog waits for the sheet settings (and says so if they fail).
+        <Modal open title="Export to master sheet" size="sm" onClose={() => onExportClose?.()}
+          footer={<Button variant="outline" onClick={() => onExportClose?.()}>Cancel</Button>}>
+          {settingsError
+            ? <ErrorState compact title="Couldn't load the sheet settings" error={settingsError} onRetry={() => void refreshSettings()} retrying={settingsLoading} />
+            : <LoadingState size="sm" label="Loading the sheet settings…" />}
+        </Modal>
+      ))}
       <ConfirmDialog
         open={confirmAll !== null}
         title={confirmAll === 'approved' ? 'Approve every matching job?' : 'Skip every matching job?'}
         body={<p>This marks all {n(total)} jobs matching the current tab and filters on {day}, not just this page. You can undo per job.</p>}
         confirmLabel={`${confirmAll === 'approved' ? 'Approve' : 'Skip'} ${n(total)} jobs`}
         tone="default"
-        busy={busy}
+        busy={busy === 'matching'}
         disabledReason={loaded ? undefined : 'Loading the matching jobs…'}
-        onConfirm={() => confirmAll && loaded && review(confirmAll, 'matching')}
+        onConfirm={() => confirmAll && loaded && review(confirmAll, 'matching', 'matching')}
         onCancel={() => setConfirmAll(null)}
       />
     </div>

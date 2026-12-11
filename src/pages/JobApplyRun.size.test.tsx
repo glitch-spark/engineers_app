@@ -86,6 +86,19 @@ describe('JobApplyRun company size', () => {
     expect(api.tailorAllJobApplies.mock.calls.at(-1)?.[1]?.rowIds).toBeUndefined();
   });
 
+  it('a run that fails to load says so with Retry, not "Loading run…" for good; failed rows are not "No jobs match this view."', async () => {
+    api.getJobApplyRun.mockRejectedValue(new Error('down'));
+    renderPage();
+    expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load this run");
+    expect(screen.queryByText(/Loading run/)).toBeNull();
+    cleanup();
+    api.getJobApplyRun.mockResolvedValue(RUN);
+    api.listJobApplyRows.mockRejectedValue(new Error('down'));
+    renderPage();
+    expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load the jobs");
+    expect(screen.queryByText('No jobs match this view.')).toBeNull();
+  });
+
   it('tailor with ticked rows sends rowIds and the size filter', async () => {
     renderPage();
     await screen.findByText('51-200 employees');

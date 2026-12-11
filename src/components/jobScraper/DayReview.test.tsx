@@ -51,6 +51,8 @@ const renderAt = (url = '/jobs/days/2026-12-02') => render(
 );
 const lastParams = () => api.listDayJobs.mock.calls.at(-1)![1] as Record<string, string>;
 const row = (title: string) => screen.getByRole('link', { name: title }).closest('tr') as HTMLElement;
+/** A row opens its job through a real button stretched over the row (no click handler on the <tr>). */
+const openRow = (inRow: HTMLElement) => fireEvent.click(within(inRow.closest('tr')!).getByRole('button', { name: /show details/ }));
 
 beforeEach(() => {
   localStorage.clear(); // To review remembers filters per browser
@@ -354,13 +356,13 @@ describe('DayReview panel', () => {
     renderAt();
     await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     expect(screen.getByText('Click a job to read it here.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('link', { name: 'Senior Backend Engineer' }).closest('tr')!);
+    openRow(screen.getByRole('link', { name: 'Senior Backend Engineer' }));
     const panel = await screen.findByRole('complementary', { name: 'Job details' });
     expect(await within(panel).findByRole('heading', { name: 'Senior Backend Engineer', level: 2 })).toBeTruthy();
     expect((within(panel).getByLabelText('Description') as HTMLTextAreaElement).value).toBe('About the role');
     expect(within(panel).getByLabelText('Company')).toBeTruthy();
     expect(within(panel).getByRole('link', { name: 'Open posting' }).getAttribute('href')).toBe('https://x/j1');
-    fireEvent.click(within(panel).getByRole('button', { name: 'Next ›' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Next' }));
     expect(await screen.findByRole('heading', { name: 'Platform Engineer', level: 2 })).toBeTruthy();
   });
 });
@@ -368,7 +370,7 @@ describe('DayReview panel', () => {
 describe('DayReview open links', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('the title is a link that does not open the panel; the row (click or Enter) does', async () => {
+  it('the title is a link that does not open the panel; the row\'s real button (click or Enter) does', async () => {
     renderAt();
     const link = await screen.findByRole('link', { name: 'Senior Backend Engineer' });
     expect(link.getAttribute('href')).toBe('https://x/j1');
@@ -377,14 +379,16 @@ describe('DayReview open links', () => {
     expect(within(link.closest('tr')!).getByRole('link', { name: /^Open link/ }).getAttribute('href')).toBe('https://x/j1');
     fireEvent.click(link);
     expect(screen.getByText('Click a job to read it here.')).toBeTruthy();
-    fireEvent.keyDown(link.closest('tr')!, { key: 'Enter' });
+    expect(link.closest('tr')!.getAttribute('tabindex')).toBeNull(); // the row itself is not a fake button
+    openRow(link); // a native button: Enter and Space press it
     expect(await screen.findByRole('heading', { name: 'Senior Backend Engineer', level: 2 })).toBeTruthy();
   });
 
   it('a job without a url is plain text', async () => {
     api.listDayJobs.mockResolvedValue({ ...PAGE, jobs: [job('n1', 'No Link Role', { url: '' })] });
     renderAt();
-    expect(await screen.findByText('No Link Role')).toBeTruthy();
+    // The mock answers the open company group too, so the title can show twice (group row and list row).
+    expect((await screen.findAllByText('No Link Role')).length).toBeGreaterThan(0);
     expect(screen.queryByRole('link', { name: 'No Link Role' })).toBeNull();
   });
 
@@ -428,15 +432,15 @@ describe('DayReview open links after a refresh', () => {
 describe('DayReview unsaved edits', () => {
   it('clicking another row asks "Discard changes?" before the panel switches', async () => {
     renderAt();
-    fireEvent.click((await screen.findByRole('link', { name: 'Senior Backend Engineer' })).closest('tr')!);
+    openRow(await screen.findByRole('link', { name: 'Senior Backend Engineer' }));
     const panel = await screen.findByRole('complementary', { name: 'Job details' });
     fireEvent.change(await within(panel).findByLabelText('Company'), { target: { value: 'Edited Co' } });
-    fireEvent.click(screen.getByRole('link', { name: 'Platform Engineer' }).closest('tr')!);
+    openRow(screen.getByRole('link', { name: 'Platform Engineer' }));
     expect(screen.getByText('Discard changes?')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Platform Engineer', level: 2 })).toBeNull();
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     expect((within(panel).getByLabelText('Company') as HTMLInputElement).value).toBe('Edited Co');
-    fireEvent.click(screen.getByRole('link', { name: 'Platform Engineer' }).closest('tr')!);
+    openRow(screen.getByRole('link', { name: 'Platform Engineer' }));
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(await screen.findByRole('heading', { name: 'Platform Engineer', level: 2 })).toBeTruthy();
   });
@@ -447,7 +451,7 @@ describe('DayReview unsaved edits and search', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       renderAt();
-      fireEvent.click((await screen.findByRole('link', { name: 'Senior Backend Engineer' })).closest('tr')!);
+      openRow(await screen.findByRole('link', { name: 'Senior Backend Engineer' }));
       const panel = await screen.findByRole('complementary', { name: 'Job details' });
       fireEvent.change(await within(panel).findByLabelText('Company'), { target: { value: 'Edited Co' } });
       const unload = new Event('beforeunload', { cancelable: true });
@@ -456,9 +460,77 @@ describe('DayReview unsaved edits and search', () => {
       fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'rust' } });
       await vi.advanceTimersByTimeAsync(400);
       fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
-      expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
+      await waitFor(() => expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('')); // the dialog answers asynchronously
       expect((within(panel).getByLabelText('Company') as HTMLInputElement).value).toBe('Edited Co');
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe('DayReview waiting, errors and double clicks', () => {
+  it('a failed load shows ErrorState with Retry, not "No jobs match these filters." or "Approve all … matching"', async () => {
+    api.listDayJobs.mockRejectedValue(new Error('down'));
+    api.getDayGroups.mockResolvedValue({ groups: [] });
+    renderAt();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText("Couldn't load jobs")).toBeTruthy();
+    expect(screen.queryByText(/No jobs match/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /matching/ })).toBeNull();
+    api.listDayJobs.mockImplementation(async () => PAGE);
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('link', { name: 'Senior Backend Engineer' })).toBeTruthy();
+  });
+
+  it('sends one request on a double click (row Approve), and the pressed button says Approving…', async () => {
+    let done!: (v: unknown) => void;
+    api.reviewDayJobs.mockReturnValueOnce(new Promise((r) => { done = r; }));
+    renderAt();
+    const btn = await screen.findByRole('button', { name: 'Approve Senior Backend Engineer' });
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    expect(api.reviewDayJobs).toHaveBeenCalledTimes(1);
+    expect(btn.getAttribute('aria-busy')).toBe('true');
+    expect(btn.textContent).toBe('Approving…');
+    done({ updated: 1 });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve Senior Backend Engineer' })).toBeNull()); // decided: Undo instead
+    expect(api.reviewDayJobs).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the rows on screen, marked busy, while the next filter\'s list loads', async () => {
+    renderAt();
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
+    let done!: (v: unknown) => void;
+    api.listDayJobs.mockImplementation((_d: string, p: Record<string, string>) => (p.companyKey ? Promise.resolve({ ...PAGE, jobs: [GROUP_JOB] }) : new Promise((r) => { done = r; })));
+    fireEvent.click(within(menu('Posted: Any')).getByRole('radio', { name: '7 d' }));
+    await waitFor(() => expect(api.listDayJobs.mock.calls.some(([, p]) => !p.companyKey && p.posted === '7d')).toBe(true));
+    expect(screen.getByRole('link', { name: 'Senior Backend Engineer' }).closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('true');
+    done(PAGE);
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Senior Backend Engineer' }).closest('[aria-busy="true"]')).toBeNull());
+  });
+
+  it('an empty list without filters says nothing is left to review (no "match these filters", no "Approve all 0")', async () => {
+    api.listDayJobs.mockImplementation(async (_d: string, p: Record<string, string>) => (
+      { ...PAGE, jobs: p.companyKey ? [GROUP_JOB] : [], pagination: { ...PAGE.pagination, total: 0 } }));
+    api.getDayGroups.mockResolvedValue({ groups: [] });
+    renderAt();
+    expect(await screen.findByText('Nothing left to review on this day')).toBeTruthy();
+    expect(screen.queryByText(/match these filters/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /matching/ })).toBeNull();
+    cleanup();
+    renderAt('/jobs/days/2026-12-02?location=us');
+    expect(await screen.findByText('No jobs match these filters')).toBeTruthy();
+  });
+
+  it('Export filtered… opens at once, with a loading state while the scraper settings load', async () => {
+    api.getScraperSettings.mockReturnValue(new Promise(() => {}));
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <MemoryRouter initialEntries={['/jobs/days/2026-12-02']}>
+          <Routes><Route path="/jobs/days/:day" element={<Review day="2026-12-02" exporting onExportClose={vi.fn()} />} /></Routes>
+        </MemoryRouter>
+      </SWRConfig>,
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Export to master sheet' });
+    expect(within(dialog).getByRole('status').textContent).toMatch(/Loading/);
   });
 });
 

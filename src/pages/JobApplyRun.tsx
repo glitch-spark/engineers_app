@@ -37,6 +37,7 @@ import {
   locationLabel,
 } from '../components/jobApplies/format';
 import { notify } from '../lib/notify';
+import { ErrorState } from '../components/states';
 import { formatUsd } from '../lib/modelCost';
 import { useModelChoice, type ModelChoice } from '../lib/useModelChoice';
 import { safeHref } from '../lib/safeHref';
@@ -185,7 +186,7 @@ export default function JobApplyRun() {
   const rowRefs = useRef(new Map<string, HTMLTableSectionElement>());
 
   const tailoringPending = (r?: api.JobApplyRun) => !!r?.tailoring && r.tailoring.queued + r.tailoring.inProgress > 0;
-  const { data: run, mutate: mutateRun } = useSWR(
+  const { data: run, error: runError, isValidating: runLoading, mutate: mutateRun } = useSWR(
     ['job-apply-run', runId, since],
     () => api.getJobApplyRun(runId, since),
     { refreshInterval: (latest) => (latest && (isActive(latest.status) || tailoringPending(latest)) ? 3000 : 0) },
@@ -211,7 +212,7 @@ export default function JobApplyRun() {
   }, [run, active, runId, refreshRun]);
   const polling = active || tailoringPending(run);
 
-  const { data: rowsData, isLoading: rowsLoading, mutate: mutateRows } = useSWR(
+  const { data: rowsData, error: rowsError, isLoading: rowsLoading, isValidating: rowsValidating, mutate: mutateRows } = useSWR(
     run ? ['job-apply-rows', runId, view, appliedFilter, accountId, maxEmployees, page, pageSize, run.threshold] : null,
     () => api.listJobApplyRows(runId, { view, applied: appliedFilter, accountId, maxEmployees, page, limit: pageSize }),
     { refreshInterval: polling ? 3000 : 0, keepPreviousData: true },
@@ -551,7 +552,7 @@ export default function JobApplyRun() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (stepView !== null) return; // an earlier step is shown: the shortcuts act on step 3's table
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTyping(e.target)) return;
+      if (e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTyping(e.target)) return;
       if (e.key === '?') {
         e.preventDefault();
         setShowHelp((v) => !v);
@@ -728,9 +729,13 @@ export default function JobApplyRun() {
     return (
       <div>
         <PageHeader title="Auto apply" backTo="/job-applies" />
-        <p role="status" className="flex items-center gap-2 text-sm text-muted">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading run…
-        </p>
+        {runError ? (
+          <ErrorState title="Couldn't load this run" error={runError} onRetry={() => void mutateRun()} retrying={runLoading} />
+        ) : (
+          <p role="status" className="flex items-center gap-2 text-sm text-muted">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading run…
+          </p>
+        )}
       </div>
     );
   }
@@ -1054,7 +1059,9 @@ export default function JobApplyRun() {
           </div>
 
           <div className="table-wrap">
-            {rowsLoading && rows.length === 0 ? (
+            {rowsError && !rowsData ? (
+              <ErrorState compact title="Couldn't load the jobs" error={rowsError} onRetry={() => void mutateRows()} retrying={rowsValidating} />
+            ) : rowsLoading && rows.length === 0 ? (
               <p role="status" className="flex items-center gap-2 p-6 text-sm text-muted">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading jobs…
               </p>

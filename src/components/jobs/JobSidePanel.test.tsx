@@ -191,7 +191,7 @@ describe('JobSidePanel', () => {
     expect(screen.getByText('May need a security clearance')).toBeTruthy();
     await screen.findByText(/Write cover letter/);
     const heads = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent?.replace(/\s+/g, ' ').trim());
-    expect([heads[0], heads[heads.length - 1]]).toEqual(['Profiles', 'Job description ▸ Show']);
+    expect([heads[0], heads[heads.length - 1]]).toEqual(['Profiles', 'Job description Show']); // the chevron is an icon
     expect(screen.queryByLabelText('Description')).toBeNull();
   });
 
@@ -213,7 +213,7 @@ describe('JobSidePanel', () => {
     expect(within(card).getByText('Tailored').className).toContain('rounded-full');
     expect(within(card).getByText(/Not applied yet/).textContent).toBe('Match 70 · Not applied yet'); // Match in the status line
     expect(within(card).getByText('Ana_Acme.pdf')).toBeTruthy();
-    expect(within(card).getByRole('heading', { name: 'Cover letter' }).className).toContain('text-[13px] font-semibold');
+    expect(within(card).getByRole('heading', { name: 'Cover letter' }).className).toContain('text-sm font-semibold'); // 13 px
     expect(within(card).queryByText(/Answers \(/)).toBeNull();
     // the two most-used actions share the blue accent button; green stays for the status step "Ready to apply ✓"
     expect(within(card).getByRole('button', { name: 'Write cover letter' }).className).toContain('btn-accent');
@@ -284,6 +284,46 @@ describe('JobSidePanel', () => {
     renderPanel(row([{ ...tailoredAna, appliedAt: new Date().toISOString() }]), 'applied');
     await screen.findByRole('region', { name: 'Ana profile' });
     expect(screen.queryByRole('button', { name: /Ready to apply/ })).toBeNull();
+  });
+
+  it('after Save the panel shows the saved description, and Edit details starts from it', async () => {
+    api.updateJobApplyRowInfo.mockResolvedValue({ _id: 'a', jdText: 'New text' });
+    renderPanel(row([tailoredAna]));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
+    fireEvent.change(await screen.findByDisplayValue('Build things.'), { target: { value: 'New text' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByLabelText('Description')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: /Job description/ }));
+    expect(await screen.findByText('New text')).toBeTruthy();
+    expect(screen.queryByText('Build things.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit details' }));
+    expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('New text');
+  });
+
+  it('a failed load shows an error with Retry, not "Loading…" for good; the panel has a name while it loads', async () => {
+    api.getJobRow.mockRejectedValue(new Error('down'));
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <JobSidePanel rowId="a" step="tailored" minMatch={80} {...handlers()} />
+      </SWRConfig>,
+    );
+    expect(screen.getByRole('dialog', { name: 'Loading job…' })).toBeTruthy();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText("Couldn't load this job")).toBeTruthy();
+    api.getJobRow.mockResolvedValue(row([tailoredAna]));
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('region', { name: 'Ana profile' })).toBeTruthy();
+  });
+
+  it('a failed description load says so with Retry instead of "Loading…"', async () => {
+    api.getJobApplyRow.mockRejectedValue(new Error('down'));
+    renderPanel(row([tailoredAna]));
+    fireEvent.click(await screen.findByRole('button', { name: /Job description/ }));
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText("Couldn't load the description")).toBeTruthy();
+    api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'Build things.' });
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Build things.')).toBeTruthy();
   });
 
   it('Cancel leaves the description edit without saving', async () => {

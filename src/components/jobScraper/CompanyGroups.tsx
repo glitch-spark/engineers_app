@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import useSWR from 'swr';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import { notify } from '../../lib/notify';
 import ConfirmDialog from '../ConfirmDialog';
+import { TableStateRow } from '../states';
 import { REVIEW_COLS, keepShown } from './ReviewTable';
 
 const GROUP_LIMIT = 100;
@@ -13,7 +15,7 @@ type Rows = (jobs: api.DayJob[]) => ReactNode;
 function GroupJobs({ day, filters, count, onIds, onJobs, rows }: {
   day: string; count: number; filters: Record<string, string>; onIds?: (ids: string[]) => void; onJobs?: (jobs: api.DayJob[]) => void; rows: Rows;
 }) {
-  const { data, error, isLoading } = useSWR(['job-scraper-day-jobs', day, 'group', JSON.stringify(filters)] as const,
+  const { data, error, isLoading, mutate } = useSWR(['job-scraper-day-jobs', day, 'group', JSON.stringify(filters)] as const,
     () => api.listDayJobs(day, { ...filters, limit: String(GROUP_LIMIT) }));
   const idKey = (data?.jobs ?? []).map((j) => j.id).join(',');
   // The parent steps J/K through these ids; collapsing the group takes them back.
@@ -27,8 +29,8 @@ function GroupJobs({ day, filters, count, onIds, onJobs, rows }: {
     return () => onJobs?.([]);
   }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   const line = (text: ReactNode) => <tr><td colSpan={REVIEW_COLS} className="px-4 py-2 text-xs text-muted">{text}</td></tr>;
-  if (error) return line(<span role="alert" className="text-red-700 dark:text-red-400">Couldn't load jobs: {error instanceof Error ? error.message : String(error)}</span>);
-  if (isLoading) return line('Loading...');
+  if (error && !data) return <TableStateRow colSpan={REVIEW_COLS} error={error} errorTitle="Couldn't load this company's jobs" onRetry={() => void mutate()} />;
+  if (isLoading) return <TableStateRow colSpan={REVIEW_COLS} loading skeletonRows={2} />;
   return <>{rows(data?.jobs ?? [])}{count > GROUP_LIMIT && line(`Showing ${GROUP_LIMIT} of ${count}`)}</>;
 }
 
@@ -61,6 +63,7 @@ export default function CompanyGroups({ day, filters, canSkipAll = true, onChang
   if (!groups.length) return null;
 
   async function skipAll(g: api.DayGroup) {
+    if (busy) return;
     setBusy(true);
     try {
       const r = await api.reviewDayJobs(day, { status: 'skipped', filters: { ...filters, companyKey: g.companyKey } });
@@ -92,24 +95,28 @@ export default function CompanyGroups({ day, filters, canSkipAll = true, onChang
 
   return (
     <>
-      {groups.map((g) => (
-        <tbody key={g.companyKey} className="divide-y divide-zinc-100 border-b border-zinc-100 dark:divide-zinc-800 dark:border-zinc-800">
-          <tr className="bg-zinc-50 dark:bg-zinc-900/60">
-            <td colSpan={REVIEW_COLS - 1} className="px-4 py-2">
-              <button type="button" className="text-[13px] font-semibold text-body" aria-expanded={openKey === g.companyKey} onClick={() => toggle(g)}>
-                <span aria-hidden>{openKey === g.companyKey ? '▾' : '▸'}</span> {`${g.company} · ${plural(g.count, 'job')}`}
-              </button>
-            </td>
-            <td className="px-4 py-2 text-right">
-              {canSkipAll && g.toReview > 0 && (
-                <button type="button" className="text-[13px] font-semibold text-muted underline hover:text-body" disabled={busy}
-                  aria-label={`Skip all ${g.company}`} onClick={() => setSkipping(g)}>Skip all {g.toReview}</button>
-              )}
-            </td>
-          </tr>
-          {openKey === g.companyKey && jobs(g)}
-        </tbody>
-      ))}
+      {groups.map((g) => {
+        const isOpen = openKey === g.companyKey;
+        return (
+          <tbody key={g.companyKey} className="divide-y divide-zinc-100 border-b border-zinc-100 dark:divide-zinc-800 dark:border-zinc-800">
+            <tr className="bg-zinc-50 dark:bg-zinc-900/60">
+              <td colSpan={REVIEW_COLS - 1} className="px-4 py-2">
+                <button type="button" className="inline-flex items-center gap-1 text-sm font-semibold text-body" aria-expanded={isOpen} onClick={() => toggle(g)}>
+                  {isOpen ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
+                  {`${g.company} · ${plural(g.count, 'job')}`}
+                </button>
+              </td>
+              <td className="px-4 py-2 text-right">
+                {canSkipAll && g.toReview > 0 && (
+                  <button type="button" className="text-sm font-semibold text-muted underline hover:text-body disabled:cursor-not-allowed disabled:opacity-50" disabled={busy}
+                    aria-label={`Skip all ${g.company}`} onClick={() => setSkipping(g)}>Skip all {g.toReview}</button>
+                )}
+              </td>
+            </tr>
+            {isOpen && jobs(g)}
+          </tbody>
+        );
+      })}
       {confirm}
     </>
   );

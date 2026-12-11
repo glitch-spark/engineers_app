@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import JobPanel from './JobPanel';
 
@@ -119,6 +119,32 @@ describe('JobPanel', () => {
   });
 });
 
+describe('JobPanel waiting and errors', () => {
+  it('a failed load shows an error with Retry, not raw red text', async () => {
+    api.getScrapedJob.mockRejectedValue(new Error('down'));
+    renderPanel();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText("Couldn't load this job")).toBeTruthy();
+    api.getScrapedJob.mockResolvedValue(DETAIL);
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Backend Engineer')).toBeTruthy();
+  });
+
+  it('Approve says Approving… while it runs, and a double click sends one request', async () => {
+    let done!: (v: unknown) => void;
+    api.reviewDayJobs.mockReturnValueOnce(new Promise((r) => { done = r; }));
+    renderPanel();
+    const btn = await screen.findByRole('button', { name: 'Approve' });
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    expect(api.reviewDayJobs).toHaveBeenCalledTimes(1);
+    expect(btn.getAttribute('aria-busy')).toBe('true');
+    expect(btn.textContent).toBe('Approving…');
+    done({ updated: 1 });
+    await waitFor(() => expect(onAdvance).toHaveBeenCalledTimes(1));
+  });
+});
+
 describe('JobPanel layout and description', () => {
   const renderJobs = () => render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
@@ -135,7 +161,7 @@ describe('JobPanel layout and description', () => {
     expect(screen.getByText('US citizens only')).toBeTruthy();
     expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('Build things');
     expect(screen.getByText('Keys: A approve · S skip · J/K next/previous')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Next ›' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(onMove).toHaveBeenCalledWith(1);
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalledWith('2026-12-02', { status: 'approved', ids: ['j1'] }));
@@ -198,11 +224,11 @@ describe('JobPanel layout and description', () => {
     renderJobs();
     await screen.findByLabelText('Company');
     typeIn('Company', 'Acme Inc');
-    fireEvent.click(screen.getByRole('button', { name: 'Next ›' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(onMove).not.toHaveBeenCalled();
     expect(screen.getByText('Discard changes?')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
-    expect(onMove).toHaveBeenCalledWith(1);
+    await waitFor(() => expect(onMove).toHaveBeenCalledWith(1)); // the dialog answers asynchronously
   });
 
   it('edited fields keep their Undo outside the form', async () => {

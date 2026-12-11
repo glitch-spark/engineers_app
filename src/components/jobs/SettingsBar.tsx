@@ -17,8 +17,8 @@ export default function SettingsBar({
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
       {n === 0 ? (
         <>
-          <span className="font-medium text-red-600 dark:text-red-400">Choose at least one profile</span>
-          <button type="button" className="text-sm font-medium text-sky-700 hover:underline dark:text-sky-400" onClick={onChange}>Pick profiles</button>
+          <span className="font-medium text-red-700 dark:text-red-400">Choose at least one profile</span>
+          <button type="button" className="link text-sm font-medium" onClick={onChange}>Pick profiles</button>
         </>
       ) : (
         <span>Working as {n} of {profileCount} profiles</span>
