@@ -28,7 +28,7 @@ export default function Pagination({
   onPageSize,
   sizes = PAGE_SIZES,
   label,
-  loading = false,
+  loading,
 }: {
   info: PaginationInfo | undefined;
   onPage: (page: number) => void;
@@ -39,7 +39,8 @@ export default function Pagination({
   sizes?: number[];
   /** Distinguishes the top and bottom bars for screen readers. */
   label: string;
-  /** The list is fetching another page (e.g. SWR `isValidating` with `keepPreviousData`). */
+  /** The list is fetching another page (e.g. SWR `isValidating` with `keepPreviousData`). Pass it: when it is
+   *  `false` with no `info` (the next page failed), the pager shows the last page and works again. */
   loading?: boolean;
 }) {
   // The last page info seen, shown while a new key has no data yet (storing it during render is React's
@@ -49,7 +50,8 @@ export default function Pagination({
   const shown = info ?? kept;
   if (!shown || shown.total === 0) return null;
 
-  const busy = loading || !info;
+  // Without a `loading` prop, a missing `info` means the next page is still on its way.
+  const busy = loading ?? !info;
   const go = (page: number) => {
     if (!busy) onPage(page);
   };

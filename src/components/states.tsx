@@ -38,6 +38,7 @@ export function ErrorState({
   error,
   onRetry,
   retrying = false,
+  action,
   compact = false,
   className = '',
 }: {
@@ -46,6 +47,8 @@ export function ErrorState({
   error?: unknown;
   onRetry?: () => void;
   retrying?: boolean;
+  /** A second way out next to Retry (e.g. Sign out). */
+  action?: ReactNode;
   compact?: boolean;
   className?: string;
 }) {
@@ -60,10 +63,15 @@ export function ErrorState({
       <p className="max-w-md text-zinc-600 dark:text-zinc-400">
         {friendlyMessage(error, 'Check your connection and try again.')}
       </p>
-      {onRetry && (
-        <Button variant="outline" size="sm" className="mt-3" busy={retrying} busyLabel="Retrying…" onClick={onRetry}>
-          Retry
-        </Button>
+      {(onRetry || action) && (
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          {onRetry && (
+            <Button variant="outline" size="sm" busy={retrying} busyLabel="Retrying…" onClick={onRetry}>
+              Retry
+            </Button>
+          )}
+          {action}
+        </div>
       )}
     </div>
   );

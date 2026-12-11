@@ -3,10 +3,10 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './useAuth';
 import LoadingSpinner from '../components/LoadingSpinner';
 import Button from '../components/Button';
-import { friendlyMessage } from '../lib/notify';
+import { ErrorState } from '../components/states';
 
 export function AuthGuard({ children }: { children: ReactNode }) {
-  const { user, ready, authError, retryAuth } = useAuth();
+  const { user, ready, authError, retryAuth, logout } = useAuth();
   const location = useLocation();
 
   if (!ready) {
@@ -22,13 +22,17 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   if (authError) {
     return (
       <div className="shell-content flex min-h-dvh items-center justify-center p-4">
-        <div role="alert" className="alert-error w-full max-w-md space-y-3">
-          <p className="font-semibold">Can&apos;t reach the server</p>
-          <p className="break-words">{friendlyMessage(authError, 'Check your connection and try again.')}</p>
-          <Button variant="outline" size="sm" onClick={retryAuth}>
-            Retry
-          </Button>
-        </div>
+        <ErrorState
+          title="Can't reach the server"
+          error={authError}
+          onRetry={retryAuth}
+          action={
+            <Button variant="outline" size="sm" onClick={logout}>
+              Sign out
+            </Button>
+          }
+          className="w-full max-w-md break-words"
+        />
       </div>
     );
   }

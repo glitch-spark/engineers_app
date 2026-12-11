@@ -69,6 +69,14 @@ describe('AuthContext start-up check', () => {
     expect(localStorage.getItem(TOKEN_KEY)).toBe('tok');
   });
 
+  it('someone stuck on a server that keeps failing can still sign out', async () => {
+    api.me.mockRejectedValue(new ApiError(502, null, 'Bad Gateway'));
+    renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByText('login page')).toBeTruthy();
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
+  });
+
   it('a 401 clears the token', async () => {
     api.me.mockRejectedValue(new ApiError(401, null, 'HTTP 401'));
     renderApp();

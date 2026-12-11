@@ -35,6 +35,17 @@ describe('Pagination', () => {
     expect(screen.getByRole('button', { name: 'Page 2' }).getAttribute('aria-current')).toBe('page');
   });
 
+  it('is usable again after the next page failed to load (loading false, no info)', () => {
+    const onPage = vi.fn();
+    const { rerender } = render(<Pagination info={page(1)} loading={false} onPage={onPage} label="Pages" />);
+    rerender(<Pagination info={undefined} loading onPage={onPage} label="Pages" />);
+    rerender(<Pagination info={undefined} loading={false} onPage={onPage} label="Pages" />);
+    const nav = screen.getByRole('navigation', { name: 'Pages' });
+    expect(nav.hasAttribute('aria-busy')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(onPage).toHaveBeenCalledWith(2);
+  });
+
   it('is busy while loading with data on screen (keepPreviousData)', () => {
     const onPage = vi.fn();
     render(<Pagination info={page(3)} loading onPage={onPage} label="Pages" />);

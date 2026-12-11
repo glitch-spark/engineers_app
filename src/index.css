@@ -320,8 +320,10 @@
     opacity: 1;
   }
 
+  /* A closing layer no longer takes clicks (under reduced motion it fades in place instead of moving away). */
   .modal-overlay.is-closing {
     opacity: 0;
+    pointer-events: none;
     transition-duration: var(--modal-close-dur);
   }
 
@@ -338,6 +340,7 @@
 
   .t-modal.is-closing {
     opacity: 0;
+    pointer-events: none;
     transition-duration: var(--modal-close-dur);
   }
 
@@ -370,7 +373,12 @@
 
   .drawer-overlay.is-closing {
     opacity: 0;
+    pointer-events: none;
     transition-duration: var(--drawer-close-dur);
+  }
+
+  .drawer.is-closing {
+    pointer-events: none;
   }
 
   .drawer {
