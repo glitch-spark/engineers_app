@@ -7,12 +7,13 @@ import type { CompareEntry, CompareRow, ResumeCompare } from '../../api/endpoint
 import { safeHref } from '../../lib/safeHref';
 import { stageLabel } from '../../lib/stageBadge';
 import { bandClass } from '../jobApplies/format';
+import { EmptyState, ErrorState, LoadingState, RefreshSpinner } from '../states';
 import { StatsFilterBar, useStatsFilters } from './statsFilters';
 
 function shortDay(iso: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
-  return isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
 /** One profile's resume in a cell: score, tailored / fixed, and its download. */
@@ -38,10 +39,10 @@ function Entry({ e, several }: { e: CompareEntry; several: boolean }) {
           <Download className="h-3.5 w-3.5" aria-hidden />
         </a>
       )}
-      {e.profileName && <span className="max-w-[9rem] truncate text-[11px] text-faint">{e.profileName}</span>}
+      {e.profileName && <span className="max-w-[9rem] truncate text-micro text-faint">{e.profileName}</span>}
       {/* Several profiles in one cell: say which one got the interview. */}
       {several && e.interviewed && (
-        <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">interview</span>
+        <span className="text-micro font-medium text-emerald-700 dark:text-emerald-400">interview</span>
       )}
     </div>
   );
@@ -79,7 +80,7 @@ export default function ResumeCompareTab() {
   const f = useStatsFilters('resume');
   const params = f.params;
   const q = f.values.q.trim();
-  const { data, error, isLoading } = useSWR(
+  const { data, error, isLoading, isValidating, mutate } = useSWR(
     params ? ['resume-compare', params.region, params.period, params.date, params.to, q] : null,
     () => api.getResumeCompare({ ...params!, q: q || undefined }),
     { keepPreviousData: true },
@@ -89,7 +90,7 @@ export default function ResumeCompareTab() {
   return (
     <div className="space-y-4">
       <StatsFilterBar f={f}>
-        {isLoading && shown && <span className="spinner spinner-sm mb-2.5" role="status" aria-label="Loading" />}
+        {isLoading && shown && <RefreshSpinner label="Loading the comparison…" className="mb-2.5" />}
       </StatsFilterBar>
       <p className="text-xs text-muted">
         Jobs that got an interview in this period. Each column is a person’s resume for the same job and its score;
@@ -100,13 +101,13 @@ export default function ResumeCompareTab() {
       {!params ? (
         <p className="panel p-6 text-sm text-muted">Pick a valid date range to see statistics.</p>
       ) : error ? (
-        <p className="panel p-6 text-sm text-red-700 dark:text-red-400">Couldn’t load the comparison. Try again.</p>
+        <ErrorState title="Couldn’t load the comparison" error={error} onRetry={() => void mutate()} retrying={isValidating} />
       ) : !shown ? (
-        <p className="panel flex items-center gap-2 p-6 text-sm text-muted" role="status">
-          <span className="spinner spinner-sm" aria-hidden /> Loading…
-        </p>
+        <LoadingState className="panel" label="Loading the comparison…" />
       ) : (
-        <CompareTable data={shown} />
+        <div className="refresh-region" aria-busy={(isLoading && !!shown) || undefined}>
+          <CompareTable data={shown} />
+        </div>
       )}
     </div>
   );
@@ -139,7 +140,7 @@ function CompareTable({ data }: { data: ResumeCompare }) {
   const box = useRef<HTMLDivElement>(null);
   const height = useFitToWindow(box, [data]);
   if (data.rows.length === 0) {
-    return <p className="panel p-6 text-center text-sm text-muted">No interviews with a job link in this period.</p>;
+    return <EmptyState title="No interviews with a job link in this period." description="Pick a longer range, or another region." />;
   }
   return (
     // Its own scroll box (down and right) so the user row and the job column stay pinned while scrolling.
@@ -157,7 +158,8 @@ function CompareTable({ data }: { data: ResumeCompare }) {
                 scope="col"
                 className={`sticky top-0 z-20 whitespace-nowrap bg-zinc-50 px-3 py-2.5 text-left shadow-[inset_0_-1px_0_rgb(228_228_231)] dark:bg-zinc-900 dark:shadow-[inset_0_-1px_0_rgb(39_39_42)] ${u.isMe ? 'text-sky-700 dark:text-sky-400' : ''}`}
               >
-                {u.isMe ? `${u.name} (you)` : u.name}
+                {/* A long name is cut (full name on hover) instead of making its column 450 px wide. */}
+                <span className="block max-w-[12rem] truncate" title={u.name}>{u.isMe ? `${u.name} (you)` : u.name}</span>
               </th>
             ))}
           </tr>
@@ -177,7 +179,7 @@ function CompareTable({ data }: { data: ResumeCompare }) {
                     className={`px-3 py-2.5 ${won ? 'bg-emerald-50 ring-1 ring-inset ring-emerald-300 dark:bg-emerald-950/30 dark:ring-emerald-800' : ''}`}
                   >
                     {entries.length === 0 ? (
-                      <span className="text-faint" aria-label="No resume for this job">—</span>
+                      <span className="text-faint"><span aria-hidden>—</span><span className="sr-only">No resume for this job</span></span>
                     ) : (
                       <div className="space-y-1">
                         {won && <span className="badge badge-success">Interview</span>}

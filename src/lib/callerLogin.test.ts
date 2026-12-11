@@ -13,7 +13,7 @@ describe('callerLogin', () => {
     const base = 'Still on the password a manager set. Ask them to change it in Settings.';
     expect(loginChip({ state: 'temporary', lastLoginAt: null }).title).toBe(base);
     const withDate = loginChip({ state: 'temporary', lastLoginAt: '2026-12-01T10:00:00Z' }).title;
-    expect(withDate).toBe(`${base} Last sign-in ${new Date('2026-12-01T10:00:00Z').toLocaleDateString()}.`);
+    expect(withDate).toBe(`${base} Last sign-in Dec 1, 2026.`);
   });
   it('titles the closed chip', () => {
     expect(loginChip({ state: 'closed', lastLoginAt: null }).title).toBe('Sign-in is closed.');

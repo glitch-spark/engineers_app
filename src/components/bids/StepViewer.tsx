@@ -1,7 +1,6 @@
 import { ExternalLink, TriangleAlert } from 'lucide-react';
 import type { BidScreenshot } from '../../api/endpoints';
-import { messageOf } from '../../lib/notify';
-import LoadingSpinner from '../LoadingSpinner';
+import { EmptyState, ErrorState, LoadingState } from '../states';
 import Kbd from './Kbd';
 import { fmtTime } from './util';
 import { safeHref } from '../../lib/safeHref';
@@ -21,7 +20,7 @@ function NotUploaded({ large = false }: { large?: boolean }) {
   return (
     <div
       className={`flex w-full items-center justify-center rounded-lg border border-dashed border-amber-300 bg-amber-50 text-center text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300 ${
-        large ? 'min-h-[16rem] p-6 text-sm font-medium' : 'aspect-video p-1 text-[10px] leading-tight'
+        large ? 'min-h-[16rem] p-6 text-sm font-medium' : 'aspect-video p-1 text-micro leading-tight'
       }`}
     >
       Screenshot didn&apos;t upload
@@ -37,6 +36,7 @@ export default function StepViewer({
   index,
   onSelect,
   onRetry,
+  retrying = false,
 }: {
   bidId: string;
   shots: BidScreenshot[] | undefined;
@@ -44,20 +44,17 @@ export default function StepViewer({
   index: number;
   onSelect: (index: number) => void;
   onRetry: () => void;
+  retrying?: boolean;
 }) {
+  // Loading and failed keep the height of the screenshot box, so the step strip doesn't jump when it arrives.
   if (!shots) {
     return error ? (
-      <div role="alert" className="flex min-h-[16rem] flex-col items-center justify-center gap-3 text-sm">
-        <p className="text-red-600">{messageOf(error, "Couldn't load screenshots.")}</p>
-        <button type="button" className="btn-outline btn-sm" onClick={onRetry}>Try again</button>
-      </div>
+      <ErrorState compact className="min-h-[16rem]" title="Couldn't load screenshots" error={error} onRetry={onRetry} retrying={retrying} />
     ) : (
-      <div role="status" className="flex min-h-[16rem] items-center justify-center gap-3 text-sm text-muted">
-        <LoadingSpinner size="sm" /> Loading screenshots...
-      </div>
+      <LoadingState className="min-h-[16rem]" label="Loading screenshots…" />
     );
   }
-  if (shots.length === 0) return <p className="py-10 text-center text-sm text-muted">No screenshots.</p>;
+  if (shots.length === 0) return <EmptyState compact title="No screenshots" />;
 
   const shot = shots[Math.min(index, shots.length - 1)];
   const hasSubmit = shots.some((s) => s.isSubmit);
@@ -80,21 +77,22 @@ export default function StepViewer({
             href={safeHref(shot.url)}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-sky-700 underline-offset-2 hover:underline dark:text-sky-400"
+            className="link-inline"
           >
             Full size <ExternalLink size={12} aria-hidden /> <Kbd>F</Kbd>
           </a>
         )}
       </div>
-      {/* Keyed so a new step or bid starts scrolled to the top. */}
+      {/* Keyed so a new step or bid starts scrolled to the top. Its least height is kept while the image loads, so the
+          step strip below doesn't jump on every step. */}
       <div
         key={`${bidId}:${index}`}
         tabIndex={0}
         aria-label={`${stepLabel(shot)}, scrollable`}
-        className="max-h-[70vh] overflow-auto rounded-lg border border-zinc-200 bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 dark:border-zinc-700 dark:bg-zinc-900 dark:focus-visible:ring-sky-400 lg:max-h-[calc(100vh-15rem)]"
+        className="min-h-[16rem] max-h-[70dvh] overflow-auto overscroll-contain rounded-lg border border-zinc-200 bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 dark:border-zinc-700 dark:bg-zinc-900 dark:focus-visible:ring-sky-400 lg:max-h-[calc(100dvh-15rem)]"
       >
         {shot.url ? (
-          <img src={shot.url} alt={`${stepLabel(shot)} screenshot`} className="block h-auto w-full" />
+          <img src={shot.url} alt={`${stepLabel(shot)} screenshot`} decoding="async" className="block h-auto w-full" />
         ) : (
           <NotUploaded large />
         )}

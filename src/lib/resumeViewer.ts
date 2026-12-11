@@ -56,10 +56,13 @@ function escapeHtml(s: string): string {
 export function openResumeInNewTab(filename: string, markdown: string): void {
   const html = marked.parse(markdown || '', { async: false }) as string;
   const safe = DOMPurify.sanitize(html);
+  // The blob page has the app's origin: its CSP forbids scripts, plugins, <base> and form posts, so even markup that
+  // slipped past the sanitizer can't run there (styles and images still load).
   const doc = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>${escapeHtml(filename)}</title>
   <style>${STYLES}</style>
 </head>

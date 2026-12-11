@@ -1,11 +1,17 @@
 import useSWR from 'swr';
 import { useState, useEffect, useMemo, useRef, useId, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertTriangle, Plus } from 'lucide-react';
 import { useAuth } from '../auth/useAuth';
 import * as api from '../api/endpoints';
 import { notify } from '../lib/notify';
+import { formatDate } from '../lib/dates';
+import { useAsyncAction } from '../lib/useAsyncAction';
 import ActionMenu from '../components/ActionMenu';
-import ConfirmDialog from '../components/ConfirmDialog';
+import Button from '../components/Button';
+import Spinner from '../components/Spinner';
+import { EmptyState, TableStateRow } from '../components/states';
+import { useConfirmDialog } from '../components/useConfirmDialog';
 import NameWithAvatar from '../components/NameWithAvatar';
 import PageHeader from '../components/PageHeader';
 import { countryFlag, countryName } from '../lib/countries';
@@ -30,6 +36,18 @@ import ProfileAlerts from '../components/profiles/ProfileAlerts';
 
 type SortKey = 'lastApply' | 'bids' | 'interviews' | 'rate' | 'pass' | 'score';
 
+const SORT_COLUMNS = [
+  ['lastApply', 'Applies'],
+  ['bids', 'Bids'],
+  ['interviews', 'Interviews'],
+  ['rate', 'Interview rate'],
+  ['pass', 'Rounds passed'],
+  ['score', 'Resume score'],
+] as const;
+
+/** Every column of the table, for the loading / error / empty rows. */
+const COLUMNS = 12;
+
 const sortValue = (m: api.ProfileMetricsRow | undefined, key: SortKey): number | null => {
   if (!m || m.spanWeeks === 0) return null;
   switch (key) {
@@ -42,10 +60,8 @@ const sortValue = (m: api.ProfileMetricsRow | undefined, key: SortKey): number |
   }
 };
 
-/** "Nov 6, 2026" for an ISO day, read as UTC so it never shifts with the viewer's time zone. */
-const fmtDay = (iso: string | null | undefined) => (iso
-  ? new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
-  : '—');
+/** "Nov 6, 2026" for an ISO day (or a timestamp's day): a calendar day, the same in every time zone. */
+const fmtDay = (iso: string | null | undefined) => formatDate(iso ? iso.slice(0, 10) : null);
 
 /** "today", "yesterday" or "N days ago" for an ISO day, against the viewer's today. */
 function daysAgo(iso: string): string {
@@ -62,6 +78,11 @@ const scoreCell = (m: api.ProfileMetricsRow) => {
   ].filter(Boolean);
   return parts.length ? parts.join(' · ') : '—';
 };
+
+/** After a control is disabled mid-save the browser drops its focus to the page; put it back once it works again. */
+function refocus(el: HTMLElement | null) {
+  if (el?.isConnected && (!document.activeElement || document.activeElement === document.body)) el.focus();
+}
 
 type Acc = {
   _id: string;
@@ -87,10 +108,7 @@ export default function AccountsPage() {
   const filterId = useId();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
-  const [pendingDelete, setPendingDelete] = useState<Acc | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [pendingArchive, setPendingArchive] = useState<{ id: string; name: string } | null>(null);
-  const [archiving, setArchiving] = useState(false);
+  const [confirm, confirmDialog] = useConfirmDialog();
 
   // Filters live in the URL (defaults left out), so a reload or a shared link keeps them.
   // Admins open on the first team member (A–Z); All users and any other pick are written to the URL and win.
@@ -129,16 +147,27 @@ export default function AccountsPage() {
   }, []);
 
   const listParams = profileListParams(filters, isAdmin);
-  const { data, mutate, isLoading: listLoading } = useSWR(
-    legacyDone && !userPending ? (['accounts', JSON.stringify(listParams)] as const) : null,
-    () => api.listAccounts(listParams)
+  const listKey = JSON.stringify(listParams);
+  // A page or filter change keeps the rows on screen (dimmed, busy) until the next ones arrive. Each answer carries
+  // the request it answers, so the page can tell the current rows from the previous page's.
+  const { data, error: listError, isLoading: listLoading, isValidating: listValidating, mutate } = useSWR(
+    legacyDone && !userPending ? (['accounts', listKey] as const) : null,
+    async () => ({ ...(await api.listAccounts(listParams)), forKey: listKey }),
+    { keepPreviousData: true },
   );
-  const isLoading = listLoading || !legacyDone || userPending;
+  const firstLoad = !data && !listError;
+  const listCurrent = data?.forKey === listKey;
+  // The previous rows stay while the next page / filter loads.
+  const refreshing = !!data && listLoading;
+  // A failed page or filter change replaces the rows; a failed background refresh keeps the current ones.
+  const showListError = !!listError && !listCurrent;
 
   // Metrics load on their own key so the list never waits on them. Archived profiles have none: no request then.
   // A partial or invalid Custom range asks for nothing (the bar says why).
   const metricsParams = profileMetricsParams(filters, today, isAdmin);
-  const { data: metricsData, error: metricsError, isLoading: metricsLoading, mutate: mutateMetrics } = useSWR(
+  const {
+    data: metricsData, error: metricsError, isLoading: metricsLoading, isValidating: metricsValidating, mutate: mutateMetrics,
+  } = useSWR(
     profileStatus === 'archived' || !metricsParams || !legacyDone || userPending
       ? null
       : (['account-metrics', rangeDates?.from ?? 'all', rangeDates?.to ?? '', isAdmin ? userId : ''] as const),
@@ -176,49 +205,54 @@ export default function AccountsPage() {
   const clearFilters = () =>
     patchUrl(Object.fromEntries(PROFILE_CLEAR_KEYS.map((k) => [k, undefined])) as Partial<Record<ProfileKey, string>>);
 
-  const remove = async () => {
-    const acc = pendingDelete;
-    if (!acc) return;
-    setDeleting(true);
-    try {
-      await api.deleteAccount(acc._id);
-      notify.success(`Profile "${acc.name}" deleted`);
-      setPendingDelete(null);
-      mutate();
-    } catch (err) {
-      notify.error(err, 'Failed to delete profile');
-    } finally {
-      setDeleting(false);
-    }
+  // Archive asks first, from the row menu and from the grey banner alike (the profile may not be on this page).
+  const archive = async (id: string, name: string) => {
+    const done = await confirm({
+      title: 'Archive profile?',
+      body: <p>Archive "{name}"? It leaves the active list and Generate; you can unarchive it any time.</p>,
+      confirmLabel: 'Archive profile',
+      tone: 'default',
+      action: () => api.updateAccount(id, { archived: true }),
+    });
+    if (!done) return;
+    notify.success(`"${name}" archived`);
+    void mutate();
+    void mutateMetrics();
   };
 
-  // The grey banner's Archive (the profile may not be on this page of the table).
-  const archiveSuggested = async () => {
-    const p = pendingArchive;
-    if (!p) return;
-    setArchiving(true);
-    try {
-      await api.updateAccount(p.id, { archived: true });
-      notify.success(`"${p.name}" archived`);
-      setPendingArchive(null);
-      mutate();
-      mutateMetrics();
-    } catch (err) {
-      notify.error(err, 'Failed to archive profile');
-    } finally {
-      setArchiving(false);
-    }
+  const remove = async (acc: Acc) => {
+    const done = await confirm({
+      title: 'Delete profile?',
+      body: (
+        <>
+          <p>"{acc.name}" will be permanently deleted. This can't be undone.</p>
+          {!acc.archived && <p className="mt-2 text-muted">To hide it but keep its history, archive it instead.</p>}
+        </>
+      ),
+      confirmLabel: 'Delete profile',
+      tone: 'danger',
+      action: () => api.deleteAccount(acc._id),
+    });
+    if (!done) return;
+    notify.success(`Profile "${acc.name}" deleted`);
+    void mutate();
   };
 
-  const setArchived = async (acc: Acc, archived: boolean) => {
-    try {
-      await api.updateAccount(acc._id, { archived });
-      notify.success(archived ? `"${acc.name}" archived` : `"${acc.name}" restored`);
-      mutate();
-    } catch (err) {
-      notify.error(err, archived ? 'Failed to archive profile' : 'Failed to unarchive profile');
-    }
-  };
+  // Unarchive needs no question (nothing is lost); the menu item shows it is running and can't be picked twice.
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const restore = useAsyncAction(
+    async (acc: Acc) => {
+      setRestoringId(acc._id);
+      try {
+        await api.updateAccount(acc._id, { archived: false });
+        notify.success(`"${acc.name}" restored`);
+        await mutate();
+      } finally {
+        setRestoringId(null);
+      }
+    },
+    { error: "Couldn't unarchive the profile" },
+  );
 
   // The creator or an admin can archive or delete a profile (the API returns 404 for anyone else).
   const rowActions = (a: Acc) => {
@@ -228,9 +262,9 @@ export default function AccountsPage() {
     return [
       edit,
       a.archived
-        ? { label: 'Unarchive', onSelect: () => setArchived(a, false) }
-        : { label: 'Archive', onSelect: () => setArchived(a, true) },
-      { label: 'Delete', danger: true, onSelect: () => setPendingDelete(a) },
+        ? { label: 'Unarchive', busy: restoringId === a._id, onSelect: () => void restore.run(a) }
+        : { label: 'Archive', onSelect: () => void archive(a._id, a.name) },
+      { label: 'Delete', danger: true, onSelect: () => void remove(a) },
     ];
   };
 
@@ -250,13 +284,13 @@ export default function AccountsPage() {
     }
     if (metricsLoading) {
       return Array.from({ length: METRIC_COLS }, (_, i) => (
-        <td key={i} className="px-4 py-2.5"><div className="skeleton h-4 w-12" aria-hidden /></td>
+        <td key={i} className="px-4 py-2.5"><div className="skeleton h-4 w-12 animate-pulse" aria-hidden /></td>
       ));
     }
     const m = metricsById.get(a._id);
     if (!m) return dashes('Not loaded yet');
     if (m.spanWeeks === 0) return dashes('Not enough history yet');
-    const split = (text: string) => <div className="text-[11px] text-muted">{text}</div>;
+    const split = (text: string) => <div className="text-micro text-muted">{text}</div>;
     // Totals over the selected range; the weekly average is in the tooltip.
     const perWeek = (n: number | null) => `${fmtPerWeek(n)} per week on average`;
     return (
@@ -278,7 +312,7 @@ export default function AccountsPage() {
         >
           <div>{fmtCount(m.bids)}</div>
           {bidsBreakdown(m) && (
-            <div className="max-w-[16rem] whitespace-normal text-[11px] text-muted">{bidsBreakdown(m)}</div>
+            <div className="max-w-[16rem] whitespace-normal text-micro text-muted">{bidsBreakdown(m)}</div>
           )}
         </td>
         <td
@@ -289,13 +323,13 @@ export default function AccountsPage() {
           <div>
             {fmtCount(m.interviews)}
             {noInterviewIds.has(a._id) && (
-              <span className="ml-1 rounded bg-red-100 px-1 text-[10px] text-red-700 dark:bg-red-900/50 dark:text-red-200">
+              <span className="badge-danger ml-1 px-1.5 py-0 text-micro">
                 No interviews for {idleText(noInterviewIds.get(a._id)!) ?? '14 days'}
               </span>
             )}
           </div>
           {interviewsBreakdown(m) && (
-            <div className="max-w-[16rem] whitespace-normal text-[11px] text-muted">{interviewsBreakdown(m)}</div>
+            <div className="max-w-[16rem] whitespace-normal text-micro text-muted">{interviewsBreakdown(m)}</div>
           )}
         </td>
         {rateTd(m)}
@@ -314,7 +348,7 @@ export default function AccountsPage() {
     if (!a) return null;
     if (!arrowSince) return <Arrow dir={a.dir} title={a.title} />;
     return (
-      <div className="text-[11px] text-muted whitespace-nowrap">
+      <div className="text-micro text-muted whitespace-nowrap">
         <Arrow dir={a.dir} title={a.title} /> {a.value} since {shortDay(arrowSince)}
       </div>
     );
@@ -328,14 +362,14 @@ export default function AccountsPage() {
       return (
         <td className="px-4 py-2.5 whitespace-nowrap text-muted" title={detail ? 'No interview round has a result yet in this range' : undefined}>
           <div>—</div>
-          {detail && <div className="text-[11px]">{detail}</div>}
+          {detail && <div className="text-micro">{detail}</div>}
         </td>
       );
     }
     return (
       <td className="px-4 py-2.5 whitespace-nowrap" title={`${fmtCount(r.passed)} of ${fmtCount(r.decided)} interview rounds with a result were passed`}>
         <div>{Math.round(r.passRate * 100)}%{arrow('pass', m)}</div>
-        <div className="text-[11px] text-muted">{detail}</div>
+        <div className="text-micro text-muted">{detail}</div>
       </td>
     );
   };
@@ -346,13 +380,16 @@ export default function AccountsPage() {
       <td className="px-4 py-2.5 whitespace-nowrap" title={s.warnings.length ? s.warnings.join('\n') : undefined}>
         <span className={s.text === '—' ? 'text-muted' : ''}>{s.text}</span>
         {s.warnings.length > 0 && (
-          <span className="ml-1 text-amber-600 dark:text-amber-400" role="img" aria-label={`Setup warnings: ${s.warnings.join('; ')}`}>⚠</span>
+          <span className="ml-1 inline-flex align-[-2px] text-amber-700 dark:text-amber-300" role="img" aria-label={`Setup warnings: ${s.warnings.join('; ')}`}>
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+          </span>
         )}
       </td>
     );
   };
 
-  // Every interview ÷ every bid in the range (self and bidder together).
+  // Every interview ÷ every bid in the range (self and bidder together). Fewer than 30 bids is too few to rank: the
+  // rate is muted and the line under it says so (not only the tooltip).
   const rateTd = (m: api.ProfileMetricsRow): ReactNode => {
     if (m.interviewsPerBid == null) {
       return <td className="px-4 py-2.5 text-muted" title="No bids in this range">—</td>;
@@ -364,7 +401,7 @@ export default function AccountsPage() {
           + (m.lowVolume ? ' · fewer than 30 bids, too few to rank' : '')}
       >
         <div>{fmtRate(m.interviewsPerBid)}{arrow('rate', m)}</div>
-        <div className="text-[11px] text-muted">{rateDetail(m.interviews, m.bids)}</div>
+        <div className="text-micro text-muted">{rateDetail(m.interviews, m.bids)}{m.lowVolume ? ' · few bids' : ''}</div>
       </td>
     );
   };
@@ -382,38 +419,48 @@ export default function AccountsPage() {
     >
       <div>{scoreCell(m)}{arrow('tailor', m)}</div>
       {tailoredText(m.tailoredResumes) && (
-        <div className="text-[11px] text-muted">{tailoredText(m.tailoredResumes)}</div>
+        <div className="text-micro text-muted">{tailoredText(m.tailoredResumes)}</div>
       )}
     </td>
   );
 
-  const toggleShowInGenerate = async (acc: Acc) => {
+  // Generate saves on change: the new value shows at once, the box is disabled with a spinner while it saves (one
+  // request per row at a time), and the old value comes back if the save fails.
+  const [generatePending, setGeneratePending] = useState<Record<string, boolean>>({});
+  const generateSaving = useRef(new Set<string>());
+  const toggleShowInGenerate = async (acc: Acc, box: HTMLInputElement) => {
+    if (generateSaving.current.has(acc._id)) return;
+    generateSaving.current.add(acc._id);
     const next = acc.showInGenerate === false;
+    setGeneratePending((p) => ({ ...p, [acc._id]: next }));
     try {
       await api.updateAccount(acc._id, { showInGenerate: next });
+      await mutate();
       notify.success(next ? `"${acc.name}" will appear in Generate` : `"${acc.name}" hidden from Generate`);
-      mutate();
     } catch (err) {
-      notify.error(err, 'Failed to update profile');
+      notify.error(err, "Couldn't update the profile");
+    } finally {
+      generateSaving.current.delete(acc._id);
+      setGeneratePending(({ [acc._id]: _done, ...rest }) => rest);
+      requestAnimationFrame(() => refocus(box));
     }
   };
 
   const selfSince = metricsData?.selfBidsSince;
   const selfSinceNote = `Self bids are counted from ${
-    selfSince ? new Date(`${selfSince}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
-      : 'the day they started being typed per profile'
+    selfSince ? formatDate(selfSince.slice(0, 10)) : 'the day they started being typed per profile'
   }`;
 
   // First click sorts descending, the next ascending; rows without a value always go last.
   const toggleSort = (key: SortKey) =>
     setSort((s) => (s?.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: 'desc' }));
 
-  const rawAccounts = (data?.accounts as Acc[]) || [];
+  const rawAccounts = useMemo(() => (data?.accounts as Acc[] | undefined) ?? [], [data]);
   const accounts = useMemo(() => {
     if (!sort) return rawAccounts;
     const val = (a: Acc) => (a.archived ? null : sortValue(metricsById.get(a._id), sort.key));
     const sign = sort.dir === 'desc' ? -1 : 1;
-    return [...rawAccounts].sort((a, b) => {
+    return rawAccounts.toSorted((a, b) => {
       const x = val(a);
       const y = val(b);
       if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1;
@@ -421,11 +468,15 @@ export default function AccountsPage() {
     });
   }, [rawAccounts, sort, metricsById]);
   const pagination = data?.pagination;
+  const sortLabel = sort ? SORT_COLUMNS.find(([k]) => k === sort.key)?.[1] ?? '' : '';
+  // The server pages the list and sorting happens here: with more than one page it orders this page only.
+  const sortsOnePage = !!sort && (pagination?.totalPages ?? 1) > 1;
 
   // The band: one owner's profiles (every non-admin; an admin with a user picked) vs all profiles. An older server
-  // sends no `mine`: no band.
+  // sends no `mine`: no band. Left out when the list itself is empty (the empty state says it all).
   let band: ReactNode = null;
-  if ((!isAdmin || userId) && profileStatus !== 'archived' && !rangeError && metricsData && 'mine' in metricsData) {
+  const listEmpty = !!data && !showListError && rawAccounts.length === 0;
+  if ((!isAdmin || userId) && profileStatus !== 'archived' && !rangeError && !listEmpty && metricsData && 'mine' in metricsData) {
     const whose = isAdmin && userId !== user?.id ? 'These' : 'Your';
     if (!metricsData.comparedFrom) {
       band = <p role="status" className="text-xs text-muted">Nothing to compare with other users in this range.</p>;
@@ -451,13 +502,45 @@ export default function AccountsPage() {
     }
   }
 
+  // What an empty list means here: filters that match nothing, one owner without profiles, or no profiles at all.
+  const listFiltered = !!filters.q || profileStatus !== 'active' || !!filters.region;
+  const ownerName = isAdmin && userId ? users.find((u) => u._id === userId)?.name || 'This user' : null;
+  const emptyState = (() => {
+    if (filters.q) {
+      return <EmptyState compact title={`No profiles match "${filters.q}"`} description="Check the spelling, or clear the filters." action={<Button variant="outline" size="sm" onClick={clearFilters}>Clear filters</Button>} />;
+    }
+    if (profileStatus === 'archived') {
+      return <EmptyState compact title={ownerName ? `${ownerName} has no archived profiles` : 'No archived profiles'} description="Archived profiles show up here, with their history kept." />;
+    }
+    if (listFiltered) {
+      return <EmptyState compact title="No profiles match these filters" action={<Button variant="outline" size="sm" onClick={clearFilters}>Clear filters</Button>} />;
+    }
+    if (ownerName) {
+      return (
+        <EmptyState
+          compact
+          title={`${ownerName} has no profiles yet`}
+          action={<Button variant="outline" size="sm" onClick={() => patchUrl({ user: PROFILE_ALL_USERS })}>Show all users</Button>}
+        />
+      );
+    }
+    return (
+      <EmptyState
+        compact
+        title="No profiles yet"
+        description="A profile holds the resumes and prompts used to tailor applications for one kind of role."
+        action={<Link to="/accounts/new" className="btn btn-sm"><Plus className="h-3.5 w-3.5" aria-hidden />New profile</Link>}
+      />
+    );
+  })();
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Profiles"
         action={<>
-          <Link to="/accounts/shared-prompts" className="btn btn-outline">Shared prompts</Link>
-          <button type="button" className="btn" onClick={() => navigate('/accounts/new')}>Add</button>
+          <Link to="/accounts/shared-prompts" className="btn-outline">Shared prompts</Link>
+          <Link to="/accounts/new" className="btn"><Plus className="h-4 w-4" aria-hidden />New profile</Link>
         </>}
       />
 
@@ -468,7 +551,7 @@ export default function AccountsPage() {
             const acc = rawAccounts.find((x) => x._id === id);
             return acc ? setupText(acc).warnings : [];
           }}
-          onArchive={(id, name) => setPendingArchive({ id, name })}
+          onArchive={(id, name) => void archive(id, name)}
         />
       )}
 
@@ -513,11 +596,15 @@ export default function AccountsPage() {
           allowFuture={false}
           today={today}
         />
+        {/* The next page or filter is on its way (the rows below are dimmed meanwhile). */}
+        <span className="flex h-[38px] w-4 items-center" aria-hidden="true">
+          {refreshing && <Spinner size="sm" className="text-sky-600 dark:text-sky-400" />}
+        </span>
       </FilterBar>
 
-      {filters.q && (
+      {filters.q && !showListError && (
         <div role="status" className="text-sm text-muted">
-          {pagination ? (
+          {pagination && listCurrent ? (
             <>
               Found {pagination.total} result{pagination.total !== 1 ? 's' : ''} for "{filters.q}"
               {pagination.total > 0 && (
@@ -528,42 +615,71 @@ export default function AccountsPage() {
               )}
             </>
           ) : (
-            `Searching for "${filters.q}"...`
+            `Searching for "${filters.q}"…`
           )}
         </div>
       )}
 
-      {metricsError && <p role="status" className="text-xs text-muted">Couldn't load metrics</p>}
+      {metricsError && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-700 dark:text-red-400">
+          Couldn't load the metrics columns.
+          <Button variant="outline" size="sm" onClick={() => void mutateMetrics()} busy={metricsValidating} busyLabel="Retrying…">
+            Retry
+          </Button>
+        </div>
+      )}
 
       {band}
 
-      <div className="table-wrap">
+      {(sortsOnePage || listError && listCurrent) && (
+        <div className="space-y-1">
+          {sortsOnePage && (
+            <p className="hint">Sorted by {sortLabel.toLowerCase()} within this page only. Show more per page to compare more profiles.</p>
+          )}
+          {listError && listCurrent && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-700 dark:text-red-400">
+              Couldn't refresh the list; these rows may be out of date.
+              <Button variant="outline" size="sm" onClick={() => void mutate()} busy={listValidating} busyLabel="Retrying…">
+                Retry
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+      <p role="status" className="sr-only">{sort ? `Sorted by ${sortLabel}, ${sort.dir === 'desc' ? 'descending' : 'ascending'}` : ''}</p>
+
+      <div
+        className="table-wrap refresh-region"
+        role="region"
+        aria-label="Profiles"
+        // Keyboard users can scroll the wide table (Modern Web Guidance `responsive-table`).
+        tabIndex={0}
+        aria-busy={refreshing || undefined}
+      >
         <table className="min-w-full text-sm">
           <thead className="table-head">
             <tr>
-              <th className="px-4 py-2.5">Name</th>
+              <th className="min-w-[10rem] px-4 py-2.5">Name</th>
               <th className="px-4 py-2.5">Region</th>
-              {([
-                ['lastApply', 'Applies'],
-                ['bids', 'Bids'],
-                ['interviews', 'Interviews'],
-                ['rate', 'Interview rate'],
-                ['pass', 'Rounds passed'],
-                ['score', 'Resume score'],
-              ] as const).map(([key, label]) => (
+              {SORT_COLUMNS.map(([key, label]) => (
                 <th
                   key={key}
                   className="px-4 py-2.5 whitespace-nowrap"
                   aria-sort={sort?.key === key ? (sort.dir === 'desc' ? 'descending' : 'ascending') : undefined}
                   title={allTime && key === 'bids' ? selfSinceNote : undefined}
                 >
-                  <button type="button" className="uppercase tracking-wide hover:underline" onClick={() => toggleSort(key)}>
+                  <button
+                    type="button"
+                    className="rounded uppercase tracking-wide hover:underline"
+                    aria-description="Sortable"
+                    onClick={() => toggleSort(key)}
+                  >
                     {label}
                     {sort?.key === key && <span aria-hidden> {sort.dir === 'desc' ? '↓' : '↑'}</span>}
                   </button>
                 </th>
               ))}
-              <th className="px-4 py-2.5" title="Fixed resumes and tailoring units; ⚠ when a unit can't be used well">Setup</th>
+              <th className="px-4 py-2.5" title="Fixed resumes and tailoring units; a warning sign when a unit can't be used well">Setup</th>
               <th className="px-4 py-2.5">Owner</th>
               <th className="px-4 py-2.5 w-24 text-center" title="Include in Resume Generator profile picker">
                 Generate
@@ -572,110 +688,87 @@ export default function AccountsPage() {
             </tr>
           </thead>
           <tbody>
-            {isLoading ? (
-              <tr>
-                <td colSpan={12} className="px-4 py-8 text-center text-muted">
-                  <div role="status" className="flex items-center justify-center">
-                    <div className="spinner spinner-md mr-3" aria-hidden></div>
-                    Loading profiles...
-                  </div>
-                </td>
-              </tr>
+            {showListError ? (
+              <TableStateRow colSpan={COLUMNS} error={listError} errorTitle="Couldn't load profiles" onRetry={() => void mutate()} retrying={listValidating} />
+            ) : firstLoad ? (
+              <TableStateRow colSpan={COLUMNS} loading skeletonRows={5} />
             ) : accounts.length === 0 ? (
               <tr>
-                <td colSpan={12} className="px-3 py-6 text-center text-muted">
-                  {filters.q
-                    ? `No profiles found matching "${filters.q}"`
-                    : profileStatus === 'archived' ? 'No archived profiles.' : 'No profiles found.'}
-                </td>
+                <td colSpan={COLUMNS}>{emptyState}</td>
               </tr>
-            ) : accounts.map((a) => (
-              <tr
-                key={a._id}
-                className={`table-row cursor-pointer transition-colors ${a.archived ? 'text-muted' : ''} ${
-                  noInterviewIds.has(a._id) ? 'bg-red-50 dark:bg-red-950/30' : ''}`}
-                onClick={() => navigate(`/accounts/${a._id}`)}
-              >
-                <td className="px-4 py-2.5">
-                  <Link
-                    to={`/accounts/${a._id}`}
-                    className="rounded hover:underline"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {a.name}
-                  </Link>
-                  {a.archived && profileStatus !== 'archived' && (
-                    <span className="badge badge-neutral ml-2">Archived</span>
-                  )}
-                </td>
-                <td className="px-4 py-2.5">
-                  {a.country || a.region ? (
-                    <span className="inline-flex items-center gap-1.5">
-                      {a.country && <span role="img" aria-label={countryName(a.country)} title={countryName(a.country)}>{countryFlag(a.country)}</span>}
-                      <span className="text-muted">{a.region || '—'}</span>
-                    </span>
-                  ) : (
-                    <span className="text-muted">—</span>
-                  )}
-                </td>
-                {metricCells(a)}
-                {setupTd(a)}
-                <td className="px-4 py-2.5"><NameWithAvatar name={a.ownerName} imageUrl={a.ownerImage} /></td>
-                <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
-                  <div className="flex justify-center">
-                    <input
-                      type="checkbox"
-                      checked={a.showInGenerate !== false}
-                      onChange={() => toggleShowInGenerate(a)}
-                      title="Show this profile in Resume Generator"
-                      aria-label={`Show ${a.name} in Resume Generator`}
-                      className="h-4 w-4"
-                    />
-                  </div>
-                </td>
-                <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
-                  <ActionMenu label={`Actions for ${a.name}`} items={rowActions(a)} />
-                </td>
-              </tr>
-            ))}
+            ) : accounts.map((a) => {
+              const generatePick = generatePending[a._id];
+              const generateSavingNow = generatePick !== undefined;
+              return (
+                // The name is the row's real link; the rest of the row opens the profile too for mouse users.
+                <tr
+                  key={a._id}
+                  className={`table-row cursor-pointer transition-colors ${a.archived ? 'text-muted' : ''} ${
+                    noInterviewIds.has(a._id) ? 'bg-red-50 dark:bg-red-950/30' : ''}`}
+                  onClick={() => navigate(`/accounts/${a._id}`)}
+                >
+                  <td className="px-4 py-2.5">
+                    <Link
+                      to={`/accounts/${a._id}`}
+                      className="rounded break-words hover:underline"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {a.name}
+                    </Link>
+                    {a.archived && profileStatus !== 'archived' && (
+                      <span className="badge-neutral ml-2">Archived</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    {a.country || a.region ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        {a.country && <span role="img" aria-label={countryName(a.country)} title={countryName(a.country)}>{countryFlag(a.country)}</span>}
+                        <span className="text-muted">{a.region || '—'}</span>
+                      </span>
+                    ) : (
+                      <span className="text-muted">—</span>
+                    )}
+                  </td>
+                  {metricCells(a)}
+                  {setupTd(a)}
+                  <td className="px-4 py-2.5"><NameWithAvatar name={a.ownerName} imageUrl={a.ownerImage} /></td>
+                  <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={generatePick ?? a.showInGenerate !== false}
+                        disabled={generateSavingNow}
+                        aria-busy={generateSavingNow || undefined}
+                        onChange={(e) => void toggleShowInGenerate(a, e.currentTarget)}
+                        title="Show this profile in Resume Generator"
+                        aria-label={`Show ${a.name} in Resume Generator`}
+                        className="h-4 w-4 disabled:cursor-progress"
+                      />
+                      {generateSavingNow && <Spinner size="xs" className="text-sky-600 dark:text-sky-400" />}
+                    </div>
+                  </td>
+                  <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
+                    <ActionMenu label={`Actions for ${a.name}`} items={rowActions(a)} />
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
 
-      <Pagination
-        info={pagination}
-        onPage={(page) => patchUrl({ page: String(page) })}
-        pageSize={filters.size}
-        onPageSize={(size) => patchUrl({ size: String(size) })}
-        label="Profiles pagination"
-      />
+      {!showListError && (
+        <Pagination
+          info={pagination}
+          onPage={(page) => patchUrl({ page: String(page) })}
+          pageSize={filters.size}
+          onPageSize={(size) => patchUrl({ size: String(size) })}
+          label="Profiles pagination"
+          loading={listLoading}
+        />
+      )}
 
-      <ConfirmDialog
-        open={!!pendingArchive}
-        title="Archive profile?"
-        body={<p>Archive "{pendingArchive?.name}"? It leaves the active list and Generate; you can unarchive it any time.</p>}
-        confirmLabel="Archive"
-        tone="default"
-        busy={archiving}
-        onConfirm={archiveSuggested}
-        onCancel={() => setPendingArchive(null)}
-      />
-
-      <ConfirmDialog
-        open={!!pendingDelete}
-        title="Delete profile?"
-        body={
-          <>
-            <p>"{pendingDelete?.name}" will be permanently deleted. This can't be undone.</p>
-            {!pendingDelete?.archived && <p className="mt-2 text-muted">To hide it but keep its history, archive it instead.</p>}
-          </>
-        }
-        confirmLabel="Delete"
-        tone="danger"
-        busy={deleting}
-        onConfirm={remove}
-        onCancel={() => setPendingDelete(null)}
-      />
+      {confirmDialog}
     </div>
   );
 }

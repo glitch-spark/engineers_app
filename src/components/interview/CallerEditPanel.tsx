@@ -1,32 +1,36 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import useSWR from 'swr';
-import { Check, Loader2 } from 'lucide-react';
+import { Check } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import type { Caller, CallerColor } from '../../api/endpoints';
 import SidePanel from '../SidePanel';
+import Button from '../Button';
 import { notify } from '../../lib/notify';
 import { CALLER_COLORS, CALLER_DOT } from '../../lib/callerColors';
 
 const MIN_PASSWORD = 6;
 
+/** Colour swatches as a native radio group: one Tab stop, arrow keys move the pick. */
 function ColorPicker({ value, onChange }: { value: CallerColor; onChange: (c: CallerColor) => void }) {
+  const name = useId();
   return (
-    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Colour">
-      {CALLER_COLORS.map((c) => (
-        <button
-          key={c}
-          type="button"
-          role="radio"
-          aria-checked={value === c}
-          aria-label={c}
-          title={c}
-          onClick={() => onChange(c)}
-          className={`flex h-6 w-6 items-center justify-center rounded-full ${CALLER_DOT[c]} ${value === c ? 'ring-2 ring-offset-1 ring-zinc-700 dark:ring-zinc-200 dark:ring-offset-zinc-900' : 'opacity-70 hover:opacity-100'}`}
-        >
-          {value === c && <Check size={12} className="text-white" aria-hidden />}
-        </button>
-      ))}
-    </div>
+    <fieldset>
+      <legend className="form-label mb-1 block">Colour</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {CALLER_COLORS.map((c) => (
+          <label
+            key={c}
+            title={c}
+            className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full ${CALLER_DOT[c]} has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-sky-600 dark:has-[:focus-visible]:outline-sky-400 ${
+              value === c ? 'ring-2 ring-zinc-700 ring-offset-1 dark:ring-zinc-200 dark:ring-offset-zinc-900' : 'opacity-70 hover:opacity-100'
+            }`}
+          >
+            <input type="radio" name={name} value={c} checked={value === c} onChange={() => onChange(c)} className="sr-only" aria-label={c} />
+            {value === c && <Check size={12} className="text-white" aria-hidden />}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
@@ -51,10 +55,13 @@ export default function CallerEditPanel({
   const [busy, setBusy] = useState(false);
   const [withLogin, setWithLogin] = useState(false);
   const [password, setPassword] = useState(api.DEFAULT_CALLER_PASSWORD);
+  // The "too short" error shows once the user has left the password field, not while they type it.
+  const [passwordLeft, setPasswordLeft] = useState(false);
   const passwordId = useId();
   const hintId = `${passwordId}-hint`;
   const errorId = `${passwordId}-error`;
   const pw = password.trim();
+  const tooShort = pw.length < MIN_PASSWORD;
   const slackRef = useRef<HTMLInputElement>(null);
   const teamRef = useRef<HTMLSelectElement>(null);
   // After the dialog's own focus-on-open (its effect runs first, as a child).
@@ -67,7 +74,7 @@ export default function CallerEditPanel({
     ? (!isUser && trimmed !== caller.name) || color !== caller.color
       || (isExternalEdit && (slack !== (caller.slackUserId ?? '') || teamId !== (caller.teamId ?? '')))
     : !!trimmed;
-  const valid = isUser || (!!trimmed && (!!caller || !withLogin || pw.length >= MIN_PASSWORD));
+  const valid = isUser || (!!trimmed && (!!caller || !withLogin || !tooShort));
 
   const save = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -99,36 +106,37 @@ export default function CallerEditPanel({
   return (
     <SidePanel
       open
-      title={caller ? `Edit ${caller.name}` : 'Add external caller'}
+      title={caller ? `Edit ${caller.name}` : 'New external caller'}
       onClose={onClose}
+      busy={busy}
       dirty={dirty && !busy}
       footer={(
         <>
-          <button type="button" className="btn-outline text-sm" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="submit" form="caller-edit-form" className="btn text-sm" disabled={busy || !valid || !dirty}>
-            {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />} {caller ? 'Save' : 'Add caller'}
-          </button>
+          <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button type="submit" size="sm" form="caller-edit-form" disabled={!valid || !dirty} busy={busy}
+            busyLabel={caller ? 'Saving…' : 'Adding…'}>
+            {caller ? 'Save' : 'Add caller'}
+          </Button>
         </>
       )}
     >
       <form id="caller-edit-form" onSubmit={save} className="space-y-4">
         <div>
-          <label htmlFor="caller-edit-name" className="mb-1 block text-xs text-muted">Name</label>
+          <label htmlFor="caller-edit-name" className="form-label mb-1 block">Name</label>
           <input
             id="caller-edit-name"
             className="input w-full text-sm"
             value={name}
             maxLength={60}
             disabled={isUser}
+            autoComplete="off"
             autoFocus={!isUser && !focus}
+            aria-describedby={isUser ? 'caller-edit-name-hint' : undefined}
             onChange={(e) => setName(e.target.value)}
           />
-          {isUser && <p className="mt-1 text-xs text-muted">The name comes from their account.</p>}
+          {isUser && <p id="caller-edit-name-hint" className="hint mt-1">The name comes from their account.</p>}
         </div>
-        <div>
-          <span className="mb-1 block text-xs text-muted">Colour</span>
-          <ColorPicker value={color} onChange={setColor} />
-        </div>
+        <ColorPicker value={color} onChange={setColor} />
         {!caller && (
           <div className="space-y-2">
             <label className="flex items-center gap-2 text-sm text-strong">
@@ -137,18 +145,23 @@ export default function CallerEditPanel({
             </label>
             {withLogin && (
               <div>
-                <label htmlFor={passwordId} className="mb-1 block text-xs text-muted">Password</label>
+                <label htmlFor={passwordId} className="form-label mb-1 block">Password</label>
                 <input
                   id={passwordId}
                   type="text"
                   className="input w-full text-sm"
                   value={password}
                   autoComplete="off"
-                  aria-describedby={pw.length < MIN_PASSWORD ? `${hintId} ${errorId}` : hintId}
+                  spellCheck={false}
+                  aria-invalid={(passwordLeft && tooShort) || undefined}
+                  aria-describedby={passwordLeft && tooShort ? `${hintId} ${errorId}` : hintId}
+                  onBlur={() => setPasswordLeft(true)}
                   onChange={(e) => setPassword(e.target.value)}
                 />
-                <p id={hintId} className="mt-1 text-xs text-muted">They sign in with their name and this password, and can change it in Settings.</p>
-                {pw.length < MIN_PASSWORD && <p id={errorId} className="mt-1 text-xs text-red-700 dark:text-red-400">6 characters or more.</p>}
+                <p id={hintId} className="hint mt-1">
+                  They sign in with their name and this password, and can change it in Settings.<span> 6 characters or more.</span>
+                </p>
+                {passwordLeft && tooShort && <p id={errorId} className="mt-1 text-xs text-red-700 dark:text-red-400">Too short: 6 characters or more.</p>}
               </div>
             )}
           </div>
@@ -156,29 +169,36 @@ export default function CallerEditPanel({
         {isExternalEdit && (
           <>
             <div>
-              <label htmlFor="caller-edit-slack" className="mb-1 block text-xs text-muted">Slack member ID</label>
+              <label htmlFor="caller-edit-slack" className="form-label mb-1 block">Slack member ID</label>
               <input
                 id="caller-edit-slack"
                 ref={slackRef}
-                className="input w-full text-sm"
+                className="input w-full font-mono text-sm"
                 value={slackUserId}
                 placeholder="U0123ABCD"
+                autoComplete="off"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                aria-describedby="caller-edit-slack-hint"
                 onChange={(e) => setSlackUserId(e.target.value)}
               />
-              <p className="mt-1 text-xs text-muted">Tags them in their team's post. Profile, then More, then Copy member ID.</p>
+              <p id="caller-edit-slack-hint" className="hint mt-1">Tags them in their team's post. Profile, then More, then Copy member ID.</p>
             </div>
             <div>
-              <label htmlFor="caller-edit-team" className="mb-1 block text-xs text-muted">Team</label>
-              <select id="caller-edit-team" ref={teamRef} className="input w-full text-sm" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
-                <option value="">No team</option>
-                {(teams ?? []).filter((t) => !t.archived || t._id === teamId).map((t) => (
-                  <option key={t._id} value={t._id}>{t.name}</option>
-                ))}
-              </select>
+              <label htmlFor="caller-edit-team" className="form-label mb-1 block">Team</label>
+              <div className="select-wrapper">
+                <select id="caller-edit-team" ref={teamRef} className="select focus-ring w-full pr-8 text-sm" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+                  <option value="">No team</option>
+                  {(teams ?? []).filter((t) => !t.archived || t._id === teamId).map((t) => (
+                    <option key={t._id} value={t._id}>{t.name}</option>
+                  ))}
+                </select>
+              </div>
             </div>
           </>
         )}
-        {!isUser && <p className="text-xs text-muted">Renaming updates the rounds already assigned.</p>}
+        {!isUser && <p className="hint">Renaming updates the rounds already assigned.</p>}
       </form>
     </SidePanel>
   );

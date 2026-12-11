@@ -10,7 +10,7 @@ export type AppliedFile = { accountId: string; resumeId?: string; tailoredJobId?
 export function orderedProfiles(row: JobApplyRow): string[] {
   const score = new Map(row.suggestions.map((s) => [s.accountId, s.total]));
   const rank = (acc: string) => score.get(acc) ?? (row.tailorOnly.includes(acc) ? -1 : -2);
-  return [...row.openProfiles].sort((a, b) => rank(b) - rank(a));
+  return row.openProfiles.toSorted((a, b) => rank(b) - rank(a));
 }
 
 /** The first tailored resume that's ready, in profile order (used by `d` / `a`). */

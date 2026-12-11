@@ -1,5 +1,7 @@
 import { createContext, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { mutate } from 'swr';
 import {
+  ApiError,
   clearToken,
   getStoredUser,
   getToken,
@@ -13,6 +15,11 @@ export interface AuthState {
   user: User | null;
   token: string | null;
   ready: boolean;
+  /** Why the start-up `/auth/me` check failed when the session itself may still be fine (server down, network
+   *  error); the token is kept. `null` once a check succeeds. */
+  authError: unknown;
+  /** Run the start-up check again (the Retry on AuthGuard's error page). */
+  retryAuth: () => void;
   login: (username: string, password: string) => Promise<void>;
   logout: () => void;
   // Re-fetch /auth/me and update the in-memory user. Call after a profile
@@ -23,10 +30,15 @@ export interface AuthState {
 
 export const AuthContext = createContext<AuthState | null>(null);
 
+/** Only the server saying "this session is not valid" ends it; a 5xx or a network failure says nothing about it. */
+const sessionRejected = (err: unknown) => err instanceof ApiError && (err.status === 401 || err.status === 403);
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => getStoredUser<User>());
   const [token, setTokenState] = useState<string | null>(() => getToken());
   const [ready, setReady] = useState(false);
+  const [authError, setAuthError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -41,11 +53,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         setUser(fresh);
         setStoredUser(fresh);
-      } catch {
+        setAuthError(null);
+      } catch (err) {
         if (cancelled) return;
-        clearToken();
-        setUser(null);
-        setTokenState(null);
+        if (sessionRejected(err)) {
+          clearToken();
+          setUser(null);
+          setTokenState(null);
+          setAuthError(null);
+        } else {
+          setAuthError(err);
+        }
       } finally {
         if (!cancelled) setReady(true);
       }
@@ -53,6 +71,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
+  }, [attempt]);
+
+  const retryAuth = useCallback(() => {
+    setReady(false);
+    setAttempt((n) => n + 1);
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
@@ -61,12 +84,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStoredUser(res.user);
     setTokenState(res.access_token);
     setUser(res.user);
+    setAuthError(null);
   }, []);
 
   const logout = useCallback(() => {
     clearToken();
     setUser(null);
     setTokenState(null);
+    setAuthError(null);
+    // Drop every cached response, so whoever signs in next in this tab never sees this user's lists.
+    void mutate(() => true, undefined, { revalidate: false });
   }, []);
 
   const refreshUser = useCallback(async () => {
@@ -82,7 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, token, ready, login, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, token, ready, authError, retryAuth, login, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

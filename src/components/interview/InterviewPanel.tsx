@@ -1,20 +1,21 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import { Plus } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import { useAuth } from '../../auth/useAuth';
 import { notify } from '../../lib/notify';
-import { useDialog } from '../../lib/useDialog';
 import { profileText } from '../../lib/interviewPanelInfo';
 import NameWithAvatar from '../NameWithAvatar';
 import ActionMenu from '../ActionMenu';
+import Button from '../Button';
+import SidePanel from '../SidePanel';
+import { useConfirmDialog } from '../useConfirmDialog';
 import InterviewSummary from './InterviewSummary';
 import type { InterviewFormMode } from '../../lib/interviewForm';
 import {
   interviewStatusBadgeClass, interviewStatusLabel, stageBadgeClass, stageLabel, statusNotePrompt,
 } from '../../lib/stageBadge';
 import { useStatusNotePrompt } from './StatusNoteDialog';
-import ConfirmDialog from '../ConfirmDialog';
-import InterviewForm, { type RoundPrefill } from './InterviewForm';
+import InterviewForm, { CLEAN_FORM, InterviewFormFooter, type InterviewFormState, type RoundPrefill } from './InterviewForm';
 import RescheduleDialog from './RescheduleDialog';
 import { canUpdateRound } from '../../lib/canConfirm';
 import type { Interview } from './types';
@@ -22,8 +23,8 @@ import { useInterviewTimezone } from '../../lib/useInterviewTimezone';
 
 export type PanelMode = 'view' | InterviewFormMode;
 
-const MODE_LABEL: Record<PanelMode, string> = {
-  view: 'Interview',
+/** What a form is doing, shown under the interview's name (a new interview has no name yet). */
+const MODE_LABEL: Record<InterviewFormMode, string> = {
   new: 'New interview',
   editDetails: 'Edit details',
   addRound: 'Add next round',
@@ -39,7 +40,13 @@ function ownerLabel(iv: Interview): string {
   return iv.ownerName || iv.ownerEmail || (typeof iv.createdBy === 'object' ? iv.createdBy.name || '' : '');
 }
 
-/** One side panel for viewing an interview and every create/edit action. */
+/** The id of the Rounds heading in the summary (focused after a round is deleted, so focus stays in the panel). */
+export const roundsHeadingId = (interviewId: string) => `interview-rounds-${interviewId}`;
+
+/**
+ * One side panel for viewing an interview and every create/edit action, on the shared `SidePanel`: closing a form with
+ * typed changes (Escape, the overlay, the X) asks first, nothing closes it while a save runs, and it slides in and out.
+ */
 export default function InterviewPanel({
   open,
   interview,
@@ -47,6 +54,7 @@ export default function InterviewPanel({
   initialRoundId,
   focusRoundId,
   prefill,
+  flushTop = false,
   onClose,
   onChanged,
 }: {
@@ -57,22 +65,22 @@ export default function InterviewPanel({
   /** Opens the summary scrolled to this round, which is highlighted (a caller round from the Caller interviews tab). */
   focusRoundId?: string;
   prefill?: RoundPrefill;
+  /** The page has no top bar (the interview page): the panel covers the full height, header included. */
+  flushTop?: boolean;
   onClose: () => void;
   /** Called with the saved interview, or null after it was deleted. */
   onChanged?: (iv: Interview | null) => void;
 }) {
   const { user } = useAuth();
   const { tz } = useInterviewTimezone();
-  const titleId = useId();
-  const panelRef = useRef<HTMLElement>(null);
+  const formId = useId();
   const [iv, setIv] = useState<Interview | null>(interview ?? null);
   const [mode, setMode] = useState<PanelMode>(interview ? initialMode : 'new');
   const [roundId, setRoundId] = useState<string | undefined>(initialRoundId);
-  const [confirm, setConfirm] = useState<{ kind: 'round'; id: string } | { kind: 'interview' } | null>(null);
   const [rescheduleId, setRescheduleId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const { prompt: askStatusNote, dialog: statusNoteDialog, asking } = useStatusNotePrompt();
-  useDialog(open && !confirm && !asking && !rescheduleId, panelRef, onClose);
+  const [form, setForm] = useState<InterviewFormState>(CLEAN_FORM);
+  const [confirm, confirmDialog] = useConfirmDialog();
+  const { prompt: askStatusNote, dialog: statusNoteDialog } = useStatusNotePrompt();
 
   // Reset the mode only when the panel opens or switches interview — a refreshed
   // copy of the same interview (after a save) must not reopen the form.
@@ -80,7 +88,6 @@ export default function InterviewPanel({
     if (!open) return;
     setMode(interview ? initialMode : 'new');
     setRoundId(initialRoundId);
-    setConfirm(null);
     setRescheduleId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, interview?._id, initialMode, initialRoundId]);
@@ -88,14 +95,14 @@ export default function InterviewPanel({
     if (open && interview) setIv(interview);
   }, [open, interview]);
 
-  if (!open) return null;
-
   const canEdit = !iv || (!iv.summaryOnly && (user?.role === 'admin' || creatorId(iv) === user?.id));
   // Status and time: also interview managers, on any interview (the server allows only those fields for them).
   const canSetStatus = !!iv && canUpdateRound(user, iv);
   // Read-only for everyone else, whatever mode the caller asked for.
   const shownMode: PanelMode = canEdit ? mode : 'view';
-  const rounds = [...(iv?.stageHistory ?? [])].reverse();
+  const formMode: InterviewFormMode = mode === 'view' ? 'new' : mode;
+  const inForm = shownMode !== 'view' || !iv;
+  const roundCount = iv?.stageHistory?.length ?? 0;
   const account = iv && typeof iv.accountId === 'object' ? iv.accountId : null;
 
   const applySaved = (saved: Interview | null) => {
@@ -105,48 +112,61 @@ export default function InterviewPanel({
     onChanged?.(next);
   };
 
-  const setRoundStatus = async (id: string, status: string) => {
-    if (!iv) return;
-    const body: api.InterviewStageInput = { status };
+  /** The round's status select. Resolves false when the user backed out of the reason / feedback question (the select
+   *  goes back), throws when the save failed. */
+  const setRoundStatus = async (id: string, status: string): Promise<boolean> => {
+    if (!iv) return false;
+    const save = async (extra: api.InterviewStageInput) => {
+      const saved = await api.updateInterviewStage(iv._id, id, { status, ...extra });
+      applySaved(saved as unknown as Interview);
+      notify.success('Status updated');
+    };
     if (statusNotePrompt(status)) {
       const entry = iv.stageHistory?.find((e) => e.id === id);
       const same = entry?.status === status;
-      const answer = await askStatusNote(status, stageLabel(entry?.stage), same ? entry?.statusNote : '', same ? entry?.statusReason : '');
-      if (!answer) return; // backed out: the round keeps its status
-      body.statusNote = answer.note;
-      if (answer.reason) body.statusReason = answer.reason;
+      // The dialog saves, and stays open with the typed reason if that fails.
+      const answer = await askStatusNote(status, stageLabel(entry?.stage), same ? entry?.statusNote : '', same ? entry?.statusReason : '',
+        (a) => save({ statusNote: a.note, ...(a.reason ? { statusReason: a.reason } : {}) }));
+      return !!answer;
     }
     try {
-      const saved = await api.updateInterviewStage(iv._id, id, body);
-      applySaved(saved as unknown as Interview);
-      notify.success('Status updated');
+      await save({});
+      return true;
     } catch (err) {
       notify.error(err, 'Failed to update status');
+      throw err;
     }
   };
 
-
-  const runDelete = async () => {
-    if (!iv || !confirm) return;
-    setBusy(true);
-    try {
-      if (confirm.kind === 'round') {
-        const saved = await api.deleteInterviewStage(iv._id, confirm.id);
+  const deleteRound = async (id: string) => {
+    if (!iv) return;
+    const deleted = await confirm({
+      title: 'Delete round?',
+      body: 'Deletes this round and its notes.',
+      confirmLabel: 'Delete round',
+      action: async () => {
+        const saved = await api.deleteInterviewStage(iv._id, id);
         applySaved(saved as unknown as Interview);
-        notify.success('Round deleted');
-        setConfirm(null);
-      } else {
-        await api.deleteInterview(iv._id);
-        notify.success('Interview deleted');
-        setConfirm(null);
-        onChanged?.(null);
-        onClose();
-      }
-    } catch (err) {
-      notify.error(err, 'Failed to delete');
-    } finally {
-      setBusy(false);
-    }
+      },
+    });
+    if (!deleted) return;
+    notify.success('Round deleted');
+    // Its ⋯ button is gone: keep focus in the panel, on the list of rounds.
+    requestAnimationFrame(() => document.getElementById(roundsHeadingId(iv._id))?.focus());
+  };
+
+  const deleteInterview = async () => {
+    if (!iv) return;
+    const deleted = await confirm({
+      title: 'Delete interview?',
+      body: `Deletes this interview and its ${roundCount} round${roundCount === 1 ? '' : 's'}.`,
+      confirmLabel: 'Delete interview',
+      action: () => api.deleteInterview(iv._id),
+    });
+    if (!deleted) return;
+    notify.success('Interview deleted');
+    onChanged?.(null);
+    onClose();
   };
 
   const openForm = (next: PanelMode, id?: string) => {
@@ -154,87 +174,84 @@ export default function InterviewPanel({
     setMode(next);
   };
 
+  const title = inForm && formMode === 'new' ? 'New interview' : iv?.companyName || 'Interview';
+  const details = iv ? [iv.appliedPosition, profileText(account)].filter(Boolean).join(' · ') || 'Profile' : '';
+  const subtitle = inForm ? (
+    formMode === 'new' ? undefined : <p className="truncate">{MODE_LABEL[formMode]}{details ? ` · ${details}` : ''}</p>
+  ) : iv ? (
+    <>
+      <p className="truncate">{details}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {iv.stage && <span className={`badge ${stageBadgeClass(iv.stage)}`}>{stageLabel(iv.stage)}</span>}
+        {iv.status && <span className={`badge ${interviewStatusBadgeClass(iv.status)}`}>{interviewStatusLabel(iv.status)}</span>}
+        {ownerLabel(iv) && (
+          <span className="ml-1 inline-flex items-center gap-1 text-xs text-muted">
+            Owner <NameWithAvatar name={ownerLabel(iv)} size="sm" />
+          </span>
+        )}
+      </div>
+    </>
+  ) : undefined;
+
+  const footer = inForm ? (
+    <InterviewFormFooter
+      formId={formId}
+      mode={formMode}
+      saving={form.saving}
+      missing={form.missing}
+      onCancel={() => (iv ? setMode('view') : onClose())}
+    />
+  ) : iv && canEdit ? (
+    <>
+      <Button size="sm" icon={<Plus size={14} aria-hidden />} onClick={() => openForm('addRound')}>Add next round</Button>
+      <Button variant="outline" size="sm" onClick={() => openForm('editDetails')}>Edit details</Button>
+      <span className="ml-auto">
+        <ActionMenu
+          label="More actions"
+          items={[
+            { label: 'Open full screen', onSelect: () => window.open(`/interview/${iv._id}`, '_blank', 'noopener') },
+            { label: 'Delete interview', danger: true, onSelect: () => void deleteInterview() },
+          ]}
+        />
+      </span>
+    </>
+  ) : iv ? (
+    <p className="mr-auto text-xs text-muted">View only{ownerLabel(iv) ? ` · owned by ${ownerLabel(iv)}` : ''}</p>
+  ) : undefined;
+
   return (
     <>
-      <aside
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        className="fixed bottom-0 right-0 top-16 z-50 flex w-full max-w-[560px] flex-col border-l border-zinc-200 bg-white shadow-strong dark:border-zinc-800 dark:bg-zinc-950 sm:w-[min(560px,45vw)] sm:min-w-[380px]"
+      <SidePanel
+        open={open}
+        title={title}
+        subtitle={subtitle}
+        onClose={onClose}
+        dirty={inForm && form.dirty}
+        busy={inForm && form.saving}
+        flushTop={flushTop}
+        footer={footer}
       >
-        <header className="flex shrink-0 items-start justify-between gap-2 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
-          <div className="min-w-0">
-            <div className="text-xs text-muted">{MODE_LABEL[shownMode]}</div>
-            <h2 id={titleId} className="truncate font-semibold text-strong">
-              {shownMode === 'new' ? 'New interview' : iv?.companyName || 'Interview'}
-            </h2>
-            {iv && shownMode !== 'new' && (
-              <p className="truncate text-xs text-muted">
-                {[iv.appliedPosition, profileText(account)].filter(Boolean).join(' · ') || 'Profile'}
-              </p>
-            )}
-            {iv && shownMode === 'view' && (
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                {iv.stage && <span className={`badge ${stageBadgeClass(iv.stage)}`}>{stageLabel(iv.stage)}</span>}
-                {iv.status && <span className={`badge ${interviewStatusBadgeClass(iv.status)}`}>{interviewStatusLabel(iv.status)}</span>}
-                {ownerLabel(iv) && (
-                  <span className="ml-1 inline-flex items-center gap-1 text-xs text-muted">
-                    Owner <NameWithAvatar name={ownerLabel(iv)} size="sm" />
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-          <div className="flex shrink-0 items-center gap-0.5">
-            <button type="button" onClick={onClose} className="btn-icon" title="Close" aria-label="Close panel">
-              <X size={16} aria-hidden />
-            </button>
-          </div>
-        </header>
-
-        {shownMode === 'view' && iv ? (
-          <>
-            <InterviewSummary
-              iv={iv}
-              tz={tz}
-              canEdit={canEdit}
-              canSetStatus={canSetStatus}
-              onStatus={setRoundStatus}
-              onEditRound={(id) => openForm('editRound', id)}
-              onDeleteRound={(id) => setConfirm({ kind: 'round', id })}
-              onEditDetails={() => openForm('editDetails')}
-              onReschedule={setRescheduleId}
-              focusRoundId={focusRoundId}
-              onCallerSaved={applySaved}
-            />
-            {canEdit ? (
-              <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-zinc-200 bg-zinc-50/80 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900/80">
-                <button type="button" className="btn text-sm" onClick={() => openForm('addRound')}>
-                  <Plus size={14} aria-hidden /> Add next round
-                </button>
-                <button type="button" className="btn-outline text-sm" onClick={() => openForm('editDetails')}>Edit details</button>
-                <span className="ml-auto">
-                  <ActionMenu
-                    label="More actions"
-                    items={[
-                      { label: 'Open full screen', onSelect: () => window.open(`/interview/${iv._id}`, '_blank', 'noopener') },
-                      { label: 'Delete interview', danger: true, onSelect: () => setConfirm({ kind: 'interview' }) },
-                    ]}
-                  />
-                </span>
-              </footer>
-            ) : (
-              <footer className="shrink-0 border-t border-zinc-200 px-4 py-2.5 text-xs text-muted dark:border-zinc-800">
-                View only{ownerLabel(iv) ? ` · owned by ${ownerLabel(iv)}` : ''}
-              </footer>
-            )}
-          </>
+        {!inForm && iv ? (
+          <InterviewSummary
+            iv={iv}
+            tz={tz}
+            canEdit={canEdit}
+            canSetStatus={canSetStatus}
+            onStatus={setRoundStatus}
+            onEditRound={(id) => openForm('editRound', id)}
+            onDeleteRound={(id) => void deleteRound(id)}
+            onEditDetails={() => openForm('editDetails')}
+            onReschedule={setRescheduleId}
+            focusRoundId={focusRoundId}
+            onCallerSaved={applySaved}
+          />
         ) : (
           <InterviewForm
             key={`${mode}:${roundId ?? ''}`}
-            mode={mode === 'view' ? 'new' : mode}
+            formId={formId}
+            hideFooter
+            onStateChange={setForm}
+            mode={formMode}
             interview={iv}
             roundId={roundId}
             prefill={prefill}
@@ -246,9 +263,10 @@ export default function InterviewPanel({
             onResearched={(res) => iv && applySaved({ ...iv, ...res })}
           />
         )}
-      </aside>
+      </SidePanel>
 
       {statusNoteDialog}
+      {confirmDialog}
 
       {iv && rescheduleId && (
         <RescheduleDialog
@@ -263,18 +281,6 @@ export default function InterviewPanel({
           }}
         />
       )}
-
-      <ConfirmDialog
-        open={!!confirm}
-        title={confirm?.kind === 'interview' ? 'Delete interview?' : 'Delete round?'}
-        body={confirm?.kind === 'interview'
-          ? `Deletes this interview and its ${rounds.length} round${rounds.length === 1 ? '' : 's'}.`
-          : "Deletes this round and its notes."}
-        disabledReason={confirm?.kind === 'round' && rounds.length <= 1 ? 'An interview needs at least one round.' : undefined}
-        busy={busy}
-        onConfirm={runDelete}
-        onCancel={() => setConfirm(null)}
-      />
     </>
   );
 }

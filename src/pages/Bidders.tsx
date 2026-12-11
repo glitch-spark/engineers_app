@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Plus } from 'lucide-react';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../api/endpoints';
 import { BASE_URL } from '../api/client';
@@ -28,7 +28,10 @@ import {
 import { useReportClock } from '../lib/useReportClock';
 import { useFirstTeamMember } from '../lib/useFirstTeamMember';
 import { BiddersFilterBar, useBidderFilters } from '../components/bidders/biddersFilters';
-import ConfirmDialog from '../components/ConfirmDialog';
+import Button from '../components/Button';
+import { EmptyState, ErrorState, InlineError, SlotSkeleton } from '../components/states';
+import { SkeletonTable } from '../components/LoadingSpinner';
+import { useConfirmDialog } from '../components/useConfirmDialog';
 import { ARCHIVE_CONFIRM, statusWords } from '../lib/bidsWords';
 import { notify } from '../lib/notify';
 import WeekNav from '../components/bidders/WeekNav';
@@ -52,7 +55,17 @@ const TABS = [
 function statusText(b: api.Bidder | undefined, status: string | undefined) {
   const known = status === 'active' || status === 'archived' ? status : 'invited';
   const { text, expired } = statusWords(known, b, Date.now());
-  return expired ? <span className="text-red-600">{text}</span> : text;
+  return expired ? <span className="text-red-700 dark:text-red-400">{text}</span> : text;
+}
+
+/** The list's first load: a table-shaped skeleton (sized like the rows it stands for), announced once. */
+function ListSkeleton({ label }: { label: string }) {
+  return (
+    <div className="table-wrap p-4" aria-busy="true">
+      <span role="status" className="sr-only">{label}</span>
+      <SkeletonTable rows={4} />
+    </div>
+  );
 }
 
 export default function BiddersPage() {
@@ -80,9 +93,8 @@ export default function BiddersPage() {
   const allOwners = scope.all;
   // Show archived is the Bidders tab's (a tab change drops it).
   const showArchived = section === 'bidders' && (filters?.archived ?? false);
-  const [pendingArchive, setPendingArchive] = useState<{ id: string; name: string } | null>(null);
   const [selfScope, setSelfScope] = useState<SelfScope | null>(null);
-  const [archiving, setArchiving] = useState(false);
+  const [confirm, confirmDialog] = useConfirmDialog();
   const navigate = useNavigate();
   const [formOpen, setFormOpen] = useState(false);
   const [inviteShown, setInviteShown] = useState<{ name: string; invite: api.BidderInvite } | null>(null);
@@ -121,9 +133,11 @@ export default function BiddersPage() {
   const includeArchived = showArchived || !!bidderId;
   // The owner filter narrows the team table only, so a bidder link opens whatever the filter.
   const boardOwner = bidderId ? '' : ownerId;
-  // The pay-week board feeds the single-bidder view only; the list is one /bids/performance request.
+  // The pay-week board feeds the single-bidder view only; the list is one /bids/performance request. Every period or
+  // week change keeps the shown data on screen (dimmed) until the next arrives: `isLoading` with data = the kept one.
   const board = useSWR(bidderId ? (['bids-week', week, includeArchived, boardOwner] as const) : null, () =>
     api.bidsWeek({ week: week ?? undefined, includeArchived: includeArchived || undefined, ownerId: boardOwner || undefined }),
+    { keepPreviousData: true },
   );
   // The list: one /bids/performance request for the bar's period (its label is the bar's too).
   const perf = useSWR(
@@ -131,6 +145,7 @@ export default function BiddersPage() {
       ? (['bid-performance', request.period, request.date ?? '', request.to ?? '', request.weeks ?? 1, showArchived, ownerId] as const)
       : null,
     () => api.getBidPerformance({ ...request!, includeArchived: showArchived, ownerId: ownerId || undefined }),
+    { keepPreviousData: true },
   );
   // The Pay tab: one /bids/pay request for the bar's period. Its key starts with `bid-pay`, which a review refreshes
   // (isReviewedDataKey).
@@ -139,6 +154,7 @@ export default function BiddersPage() {
       ? (['bid-pay', request.period, request.date ?? '', request.to ?? '', request.weeks ?? 1, ownerId] as const)
       : null,
     () => api.getBidPay({ ...request!, ownerId: ownerId || undefined }),
+    { keepPreviousData: true },
   );
   const users = useSWR(isAdmin ? (['users-lookup'] as const) : null, () => api.lookupUsers());
   const ownerOptions = useMemo(() => ownerOptionsFor(users.data?.users ?? [], user?.id), [users.data, user?.id]);
@@ -163,8 +179,9 @@ export default function BiddersPage() {
   };
 
   // The banners: one owner's bidders (staff: their own; an admin: the picked owner), whatever the week or period.
+  const alertsOn = ready && !bidderId && (!isAdmin || !!ownerId);
   const alerts = useSWR(
-    ready && !bidderId && (!isAdmin || ownerId) ? (['bid-alerts', ownerId] as const) : null,
+    alertsOn ? (['bid-alerts', ownerId] as const) : null,
     () => api.getBidAlerts({ ownerId: ownerId || undefined }),
     { revalidateOnFocus: false },
   );
@@ -175,25 +192,25 @@ export default function BiddersPage() {
     () => api.getBidBacklog({ ownerId: ownerId || undefined }),
     { revalidateOnFocus: false },
   );
-  const archiveSuggested = async () => {
-    const p = pendingArchive;
-    if (!p) return;
-    setArchiving(true);
-    try {
-      await api.archiveBidder(p.id);
-      notify.success(`${p.name} archived`);
-      setPendingArchive(null);
-      refresh();
-      void alerts.mutate();
-      void mutateKeys((key) => Array.isArray(key) && (key[0] === 'bid-performance' || key[0] === 'bid-insights'));
-    } catch (err) {
-      notify.error(err, 'Failed to archive bidder');
-    } finally {
-      setArchiving(false);
-    }
+  // Archive from a Needs attention chip: the dialog stays open and busy until the archive answers (one request).
+  const archiveSuggested = async (id: string, name: string) => {
+    const archived = await confirm({
+      title: ARCHIVE_CONFIRM.title,
+      body: <p>{ARCHIVE_CONFIRM.body(name)}</p>,
+      confirmLabel: ARCHIVE_CONFIRM.confirmLabel,
+      tone: ARCHIVE_CONFIRM.tone,
+      action: () => api.archiveBidder(id),
+    });
+    if (!archived) return;
+    notify.success(`${name} archived`);
+    refresh();
+    void alerts.mutate();
+    void mutateKeys((key) => Array.isArray(key) && (key[0] === 'bid-performance' || key[0] === 'bid-insights'));
   };
 
   const data = board.data;
+  // The board on screen is the previous week's while the asked one loads.
+  const boardStale = board.isLoading && !!data;
   const now = Date.now();
   const isCurrent = !!data && new Date(data.week.start).getTime() <= now && now < new Date(data.week.end).getTime();
   const weekKey = data ? dateInZone(data.week.end, data.week.timezone) : null;
@@ -263,23 +280,19 @@ export default function BiddersPage() {
   // An admin looking at someone else's team (not their own, not All owners).
   const otherOwner = isAdmin && !allOwners && !!ownerId && ownerId !== user?.id;
 
-  const loading = (
-    <div className="space-y-3" aria-busy="true">
-      <div className="panel space-y-2 p-4">
-        {Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton h-8 w-full" />)}
-      </div>
-    </div>
-  );
+  const loading = <ListSkeleton label="Loading bids…" />;
+  // A kept period's data while the next one loads: dimmed and busy, never replaced by a skeleton.
+  const perfStale = perf.isLoading && !!perf.data;
+  const payStale = pay.isLoading && !!pay.data;
 
   const myBids = !request ? (
     <div className="panel p-4 text-sm text-muted">Pick a valid date range to see your bids.</div>
   ) : perf.error ? (
-    <div className="panel p-4 text-sm text-red-600 dark:text-red-400" role="alert">
-      Couldn&apos;t load your bids.{' '}
-      <button type="button" className="underline" onClick={() => void perf.mutate()}>Retry</button>
-    </div>
+    <ErrorState title="Couldn't load your bids" error={perf.error} onRetry={() => void perf.mutate()} retrying={perf.isValidating} />
   ) : !perf.data ? loading : (
-    <MyBidsTab data={perf.data} allOwners={allOwners} onOpen={openMine} />
+    <div className="refresh-region" aria-busy={perfStale || undefined}>
+      <MyBidsTab data={perf.data} allOwners={allOwners} onOpen={openMine} />
+    </div>
   );
 
   // The report days the bar steps from: the pay weeks the server showed for the period.
@@ -290,25 +303,32 @@ export default function BiddersPage() {
   const payTab = !request ? (
     <div className="panel p-4 text-sm text-muted">Pick a valid date range to see pay.</div>
   ) : pay.error ? (
-    <div className="panel p-4 text-sm text-red-600 dark:text-red-400" role="alert">
-      Couldn&apos;t load pay.{' '}
-      <button type="button" className="underline" onClick={() => void pay.mutate()}>Retry</button>
-    </div>
+    <ErrorState title="Couldn't load pay" error={pay.error} onRetry={() => void pay.mutate()} retrying={pay.isValidating} />
   ) : !pay.data ? loading : (
-    <PayTab data={pay.data} allOwners={allOwners} onReview={(weekEnd, id) => openReview({ kind: 'week', at: weekEnd }, id)} />
+    <div className="refresh-region" aria-busy={payStale || undefined}>
+      <PayTab data={pay.data} allOwners={allOwners} onReview={(weekEnd, id) => openReview({ kind: 'week', at: weekEnd }, id)} />
+    </div>
   );
 
+  // Late blocks keep their place while they load (a one-line slot), so the bar and the table never jump under the
+  // pointer when they arrive; a failed read says so with Retry instead of vanishing.
   const list = (
     <div className="space-y-5">
-      {/* To review: the one place the backlog shows (all pending, any age), above the bar and the banners. */}
+      {/* To review: the one place the backlog shows (all pending, any age), above the bar and the banners. A to-do,
+          not an error: its failure is a status too. */}
       {section === 'bidders' && ready && (backlog.data ? (
         <ToReviewBlock backlog={backlog.data} allOwners={allOwners} onReview={openReview} />
       ) : backlog.error ? (
-        <p className="text-sm text-muted" role="status">
-          Couldn&apos;t load To review.{' '}
-          <button type="button" className="underline" onClick={() => void backlog.mutate()}>Retry</button>
-        </p>
-      ) : null)}
+        <InlineError
+          role="status"
+          title="Couldn't load To review"
+          error={backlog.error}
+          onRetry={() => void backlog.mutate()}
+          retrying={backlog.isValidating}
+        />
+      ) : (
+        <SlotSkeleton label="Loading To review…" className="h-14" />
+      ))}
 
       {filterState && filters ? (
         <BiddersFilterBar
@@ -320,24 +340,31 @@ export default function BiddersPage() {
           serverLabel={request ? (section === 'pay' ? pay.data : perf.data)?.label : undefined}
           failed={!!(section === 'pay' ? pay.error : perf.error)}
           shown={(request && barShown) || undefined}
+          loading={!!request && (section === 'pay' ? payStale : perfStale)}
         />
       ) : null}
 
-      {section === 'bidders' && ready && alerts.data && (
+      {section === 'bidders' && alertsOn && (alerts.data ? (
         <NeedsAttention
           alerts={alerts.data}
           onOpenBidder={(id) => setParam({ bidder: id, week: null, day: null, view: null, tab: null })}
           onOpenProfile={(id) => navigate(`/accounts/${id}`)}
-          onArchive={(id, name) => setPendingArchive({ id, name })}
+          onArchive={(id, name) => void archiveSuggested(id, name)}
           canArchive={canManageBidders({ isAdmin, ownerId, userId: user?.id })}
         />
-      )}
+      ) : alerts.error ? (
+        <InlineError
+          title="Couldn't load Needs attention"
+          error={alerts.error}
+          onRetry={() => void alerts.mutate()}
+          retrying={alerts.isValidating}
+        />
+      ) : (
+        <SlotSkeleton label="Loading Needs attention…" />
+      ))}
 
       {reportClock.error && !filterState ? (
-        <div className="panel p-4 text-sm text-red-600 dark:text-red-400" role="alert">
-          Couldn&apos;t load the pay week.{' '}
-          <button type="button" className="underline" onClick={reportClock.retry}>Retry</button>
-        </div>
+        <ErrorState title="Couldn't load the pay week" error={reportClock.error} onRetry={reportClock.retry} />
       ) : !filterState || !filters || !ready ? loading : section === 'mine' ? myBids : section === 'pay' ? payTab : (
         <BiddersOverview
           lens={lensFromUrl((k) => params.get(k))}
@@ -352,7 +379,9 @@ export default function BiddersPage() {
           renderStatus={(row) => statusText(byId[row.id], row.bidderStatus ?? row.status)}
           request={request}
           data={request ? perf.data : undefined}
+          refreshing={perfStale}
           error={request ? perf.error : undefined}
+          retrying={perf.isValidating}
           onRetry={() => void perf.mutate()}
           search={filters.q}
           onClearSearch={() => filterState.patch({ q: '' })}
@@ -363,16 +392,16 @@ export default function BiddersPage() {
             ) : null
           }
           empty={otherOwner ? (
-            <div className="empty-state">
-              <p className="font-medium text-strong">{showArchived ? 'This owner has no bidders.' : 'This owner has no active bidders.'}</p>
-              <button type="button" className="btn mt-4" onClick={() => filterState.patch({ owner: 'all' })}>Show all owners</button>
-            </div>
+            <EmptyState
+              title={showArchived ? 'This owner has no bidders.' : 'This owner has no active bidders.'}
+              action={<Button variant="outline" onClick={() => filterState.patch({ owner: 'all' })}>Show all owners</Button>}
+            />
           ) : (
-            <div className="empty-state">
-              <p className="font-medium text-strong">No bidders yet</p>
-              <p className="mt-1 text-sm text-muted">Add a bidder, then send them the invite code and the Bid Track download.</p>
-              <button type="button" className="btn mt-4" onClick={() => setFormOpen(true)}>Add bidder</button>
-            </div>
+            <EmptyState
+              title="No bidders yet"
+              description="Add a bidder, then send them the invite code and the Bid Track download."
+              action={<Button icon={<Plus size={16} aria-hidden />} onClick={() => setFormOpen(true)}>New bidder</Button>}
+            />
           )}
         />
       )}
@@ -393,30 +422,30 @@ export default function BiddersPage() {
         <ArrowLeft size={14} aria-hidden /> Bidders
       </button>
       {shownWeek && data && (
-        <WeekNav shown={shownWeek} label={data.week.label} isCurrent={isCurrent} onChange={changeWeek} />
+        <WeekNav shown={shownWeek} label={data.week.label} isCurrent={isCurrent} onChange={changeWeek} loading={boardStale} />
       )}
     </div>
   );
   // The performance line's period: the list's month or range, else Last month; it needs the server's clock. Without it
   // (loading or failed) the page still shows, minus that line.
   const perfRequest = filterState && filters && clock ? bidderPerfRequest(filters, clock).request : null;
+  // A week step keeps the view (and its week navigator, so a focused arrow keeps focus) on screen until the next week
+  // is in; only a first load shows the skeleton.
   const bidderPage = board.error ? (
     <div className="space-y-5">
       {bareHeader}
-      <div className="panel p-4 text-sm text-red-600 dark:text-red-400" role="alert">
-        Couldn&apos;t load the week.{' '}
-        <button type="button" className="underline" onClick={() => board.mutate()}>Retry</button>
-      </div>
+      <ErrorState title="Couldn't load the week" error={board.error} onRetry={() => void board.mutate()} retrying={board.isValidating} />
     </div>
-  ) : !data ? (
+  ) : !data || (boardStale && !row) ? (
     <div className="space-y-5">
       {bareHeader}
       <div className="space-y-3" aria-busy="true">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton h-24" />)}
+        <span role="status" className="sr-only">Loading the week…</span>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-hidden="true">
+          {Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton h-24 animate-pulse" />)}
         </div>
-        <div className="panel space-y-2 p-4">
-          {Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton h-8 w-full" />)}
+        <div className="panel space-y-2 p-4" aria-hidden="true">
+          {Array.from({ length: 7 }, (_, i) => <div key={i} className="skeleton h-8 w-full animate-pulse" />)}
         </div>
       </div>
     </div>
@@ -431,7 +460,7 @@ export default function BiddersPage() {
       tab={params.get('tab')}
       isCurrent={isCurrent}
       perfRequest={perfRequest}
-      week={{ shown: shownWeek, label: data.week.label, isCurrent, onChange: changeWeek }}
+      week={{ shown: shownWeek, label: data.week.label, isCurrent, onChange: changeWeek, loading: boardStale }}
       onBack={backToList}
       onParam={(patch) => setParam({ week: weekKey, ...patch })}
       onReview={reviewBid}
@@ -440,7 +469,7 @@ export default function BiddersPage() {
   ) : (
     <div className="space-y-5">
       {bareHeader}
-      <div className="panel p-4 text-sm text-muted">Bidder not found.</div>
+      <EmptyState title="Bidder not found." description="It may have been removed, or it isn't one you can see." />
     </div>
   );
 
@@ -463,7 +492,7 @@ export default function BiddersPage() {
         title={bidderId ? row?.name ?? 'Bids' : 'Bids'}
         action={bidderId ? undefined : (
           <div className="flex items-center gap-2">
-            <button type="button" className="btn" onClick={() => setFormOpen(true)}>Add bidder</button>
+            <Button icon={<Plus size={16} aria-hidden />} onClick={() => setFormOpen(true)}>New bidder</Button>
             {/* The Bid Track package the server ships (always the latest). */}
             <ActionMenu
               label="More actions"
@@ -481,16 +510,7 @@ export default function BiddersPage() {
 
       <SelfBidsPanel scope={selfScope} onClose={() => setSelfScope(null)} />
 
-      <ConfirmDialog
-        open={!!pendingArchive}
-        title={ARCHIVE_CONFIRM.title}
-        body={<p>{ARCHIVE_CONFIRM.body(pendingArchive?.name ?? '')}</p>}
-        confirmLabel={ARCHIVE_CONFIRM.confirmLabel}
-        tone={ARCHIVE_CONFIRM.tone}
-        busy={archiving}
-        onConfirm={archiveSuggested}
-        onCancel={() => setPendingArchive(null)}
-      />
+      {confirmDialog}
 
       <BidderFormModal
         open={formOpen}

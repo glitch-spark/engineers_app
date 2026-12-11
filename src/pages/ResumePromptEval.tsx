@@ -1,14 +1,16 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { GitCompareArrows, Plus, X } from 'lucide-react';
 import * as api from '../api/endpoints';
 import type { PromptEvalRun } from '../api/endpoints';
 import { useAuth } from '../auth/useAuth';
-import ConfirmDialog from '../components/ConfirmDialog';
+import Button from '../components/Button';
 import PageHeader from '../components/PageHeader';
 import Select from '../components/Select';
 import Tabs from '../components/Tabs';
+import { EmptyState } from '../components/states';
+import { useConfirmDialog } from '../components/useConfirmDialog';
 import FilterBar, { FilterField } from '../components/filters/FilterBar';
 import CompareView from '../components/promptEval/CompareView';
 import JdLibrary from '../components/promptEval/JdLibrary';
@@ -28,6 +30,8 @@ const TABS = [
   { key: 'runs', label: 'Runs' },
   { key: 'jds', label: 'Job descriptions' },
 ];
+
+type RunsPage = { runs: PromptEvalRun[]; key: string };
 
 /** Sidebar → Prompt Eval: all runs (compare any two to four), one run's detail, and the sample-JD library. */
 export default function ResumePromptEvalPage() {
@@ -54,6 +58,8 @@ export default function ResumePromptEvalPage() {
   const userPending = isAdmin && !urlValues.user && team.isLoading;
   const runFilters = useMemo(() => parseRunsValues(urlValues, defaultUser), [urlValues, defaultUser]);
   const accountFilter = runFilters.account;
+  const clearFilters = () =>
+    patchUrl(Object.fromEntries(RUNS_CLEAR_KEYS.map((k) => [k, undefined])) as Partial<Record<RunsKey, string>>);
 
   // "Compare with…" from a run page preselects that run.
   const [selected, setSelected] = useState<Set<string>>(() => new Set(params.get('with') ? [params.get('with')!] : []));
@@ -64,24 +70,65 @@ export default function ResumePromptEvalPage() {
 
   const listActive = !runId && !isCompare && tab === 'runs';
   const listParams = runsListParams(runFilters, isAdmin);
-  const { data, isLoading: runsLoading, mutate } = useSWR(
-    listActive && !userPending ? ['prompt-eval-runs', accountFilter || 'all', listParams.limit] : null,
-    () => api.listPromptEvalRuns(listParams),
-    { refreshInterval: (latest) => (latest?.runs.some((r) => isRunActive(r.status)) ? 3000 : 0) },
+  const runsKey = listActive && !userPending ? (['prompt-eval-runs', accountFilter || 'all', listParams.limit] as const) : null;
+  const keyId = JSON.stringify(runsKey);
+  // Another filter keeps the rows on screen until its own arrive; the list polls while a run is still going.
+  const { data, error: runsError, mutate } = useSWR<RunsPage>(
+    runsKey,
+    async () => ({ ...(await api.listPromptEvalRuns(listParams)), key: keyId }),
+    { keepPreviousData: true, refreshInterval: (latest) => (latest?.runs.some((r) => isRunActive(r.status)) ? 3000 : 0) },
   );
+  const current = data?.key === keyId;
 
-  const { data: lookup, isLoading: lookupLoading } = useSWR(listActive ? 'resume-accounts-lookup' : null, () => api.lookupAccounts());
+  const { data: lookup, error: lookupError, mutate: reloadLookup } = useSWR(
+    listActive ? 'resume-accounts-lookup' : null,
+    () => api.lookupAccounts(),
+  );
   const profiles = useMemo(
     () => runsProfiles(lookup?.accounts ?? [], runFilters, isAdmin, user?.id),
     [lookup, runFilters, isAdmin, user?.id],
   );
   const profileIds = useMemo(() => new Set(profiles.map((p) => p._id)), [profiles]);
-  const runs = useMemo(() => runsForUser(data?.runs ?? [], runFilters, isAdmin, profileIds), [data, runFilters, isAdmin, profileIds]);
-  // An admin's user filter needs the profiles to narrow the runs: wait for them too.
-  const isLoading = runsLoading || userPending || (isAdmin && runFilters.user !== RUNS_ALL_USERS && lookupLoading);
+  // An admin's user filter needs the profiles to narrow the runs: wait for them too (and a failed lookup is an error,
+  // not "no runs").
+  const needsLookup = isAdmin && runFilters.user !== RUNS_ALL_USERS && !accountFilter;
+  const listError = runsError && !current ? runsError : needsLookup && lookupError && !lookup ? lookupError : undefined;
+  const runs = useMemo(
+    () => (data && !listError ? runsForUser(data.runs, runFilters, isAdmin, profileIds) : []),
+    [data, listError, runFilters, isAdmin, profileIds],
+  );
+  const loading = !listError && (userPending || !data || (needsLookup && !lookup) || (!current && runs.length === 0));
+  const retryList = () => {
+    void mutate();
+    if (lookupError) void reloadLookup();
+  };
 
-  const [pendingDelete, setPendingDelete] = useState<PromptEvalRun | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const userName = (id: string) => {
+    const u = teamMembers.find((m) => m._id === id);
+    return u?.name || u?.email || 'this user';
+  };
+  const empty = accountFilter ? (
+    <EmptyState
+      compact
+      title="No runs for this profile yet"
+      description="Start an eval for it, or look at every profile."
+      action={<Button variant="outline" size="sm" onClick={() => patchUrl({ account: undefined })}>Show all profiles</Button>}
+    />
+  ) : isAdmin && runFilters.user !== RUNS_ALL_USERS ? (
+    <EmptyState
+      compact
+      title={`No runs for ${userName(runFilters.user)} yet`}
+      description="The list shows one teammate's profiles at a time."
+      action={<Button variant="outline" size="sm" onClick={() => patchUrl({ user: RUNS_ALL_USERS, account: undefined })}>Show all users</Button>}
+    />
+  ) : (
+    <EmptyState
+      compact
+      title="No evals yet"
+      description="Start one to score a prompt against the sample job descriptions."
+      action={<Button size="sm" icon={<Plus className="h-4 w-4" aria-hidden />} onClick={() => openNew(undefined)}>New eval</Button>}
+    />
+  );
 
   function setParam(key: string, value: string) {
     const next = new URLSearchParams(params);
@@ -107,24 +154,37 @@ export default function ResumePromptEvalPage() {
     setShowNew(true);
   }
 
-  async function confirmDelete() {
-    if (!pendingDelete) return;
-    setDeleting(true);
-    try {
-      await api.deletePromptEvalRun(pendingDelete._id);
-      notify.success('Run deleted');
-      setSelected((prev) => {
-        const next = new Set(prev);
-        next.delete(pendingDelete._id);
-        return next;
-      });
-      setPendingDelete(null);
-      await mutate();
-    } catch (err) {
-      notify.error(err, 'Could not delete the run');
-    } finally {
-      setDeleting(false);
-    }
+  const [confirm, confirmDialog] = useConfirmDialog();
+  const tableRef = useRef<HTMLDivElement>(null);
+  /** After a delete: the row whose Delete takes the focus once the deleted row has left the list. */
+  const focusAfterDelete = useRef<{ removed: string; next?: string } | null>(null);
+  useEffect(() => {
+    const pending = focusAfterDelete.current;
+    if (!pending || runs.some((r) => r._id === pending.removed)) return;
+    focusAfterDelete.current = null;
+    const next = pending.next ? tableRef.current?.querySelector<HTMLElement>(`[data-run-id="${pending.next}"] [data-row-delete]`) : null;
+    next?.focus();
+    if (!next || document.activeElement !== next) tableRef.current?.focus();
+  }, [runs]);
+
+  async function deleteRun(run: PromptEvalRun) {
+    const ok = await confirm({
+      title: 'Delete this run?',
+      body: 'The scores and generated resumes of this run are removed. Other runs are untouched.',
+      confirmLabel: 'Delete run',
+      action: () => api.deletePromptEvalRun(run._id),
+    });
+    if (!ok) return;
+    const ids = runs.map((r) => r._id);
+    const at = ids.indexOf(run._id);
+    focusAfterDelete.current = { removed: run._id, next: ids[at + 1] ?? ids[at - 1] };
+    notify.success('Run deleted');
+    setSelected((prev) => {
+      const next = new Set(prev);
+      next.delete(run._id);
+      return next;
+    });
+    await mutate();
   }
 
   let content: React.ReactNode;
@@ -157,10 +217,7 @@ export default function ResumePromptEvalPage() {
       <Tabs tabs={TABS} value={tab} onChange={(k) => setParam('tab', k === 'runs' ? '' : k)} ariaLabel="Prompt tests sections">
         {tab === 'runs' ? (
           <div className="space-y-4">
-            <FilterBar
-              canClear={runsCanClear(runFilters, isAdmin, defaultUser)}
-              onClear={() => patchUrl(Object.fromEntries(RUNS_CLEAR_KEYS.map((k) => [k, undefined])) as Partial<Record<RunsKey, string>>)}
-            >
+            <FilterBar canClear={runsCanClear(runFilters, isAdmin, defaultUser)} onClear={clearFilters}>
               {isAdmin && (
                 <FilterField label="User" htmlFor={`${filterId}-user`} width="w-52">
                   <Select
@@ -188,21 +245,33 @@ export default function ResumePromptEvalPage() {
             </FilterBar>
             {selected.size > 0 && (
               <div className="flex flex-wrap items-center justify-end gap-2">
-                <span className="text-xs text-muted tabular-nums">{selected.size} selected</span>
-                <button type="button" className="btn-outline btn-sm" onClick={() => setSelected(new Set())}>
-                  <X className="h-4 w-4" aria-hidden /> Clear selection
-                </button>
-                <button
-                  type="button"
-                  className="btn-accent btn-sm"
+                <span className="text-xs tabular-nums text-muted">{selected.size} selected</span>
+                <Button variant="outline" size="sm" icon={<X className="h-4 w-4" aria-hidden />} onClick={() => setSelected(new Set())}>
+                  Clear selection
+                </Button>
+                <Button
+                  variant="accent"
+                  size="sm"
+                  icon={<GitCompareArrows className="h-4 w-4" aria-hidden />}
                   disabled={selected.size < 2}
                   onClick={() => navigate(`/resume/eval/compare?ids=${[...selected].join(',')}`)}
                 >
-                  <GitCompareArrows className="h-4 w-4" aria-hidden /> Compare {selected.size} runs
-                </button>
+                  {selected.size < 2 ? 'Pick one more run' : `Compare ${selected.size} runs`}
+                </Button>
               </div>
             )}
-            <RunsTable runs={runs} loading={isLoading} selected={selected} onToggle={toggleSelected} onDelete={setPendingDelete} />
+            <RunsTable
+              ref={tableRef}
+              runs={runs}
+              loading={loading}
+              error={listError}
+              onRetry={retryList}
+              empty={empty}
+              busy={!!data && !current}
+              selected={selected}
+              onToggle={toggleSelected}
+              onDelete={(run) => void deleteRun(run)}
+            />
           </div>
         ) : (
           <JdLibrary />
@@ -217,9 +286,9 @@ export default function ResumePromptEvalPage() {
         title="Prompt tests"
         backTo={runId || isCompare ? '/resume/eval' : undefined}
         action={
-          <button type="button" className="btn btn-sm" onClick={() => openNew(undefined)}>
-            <Plus className="h-4 w-4" aria-hidden /> New eval
-          </button>
+          <Button icon={<Plus className="h-4 w-4" aria-hidden />} onClick={() => openNew(undefined)}>
+            New eval
+          </Button>
         }
       />
       {content}
@@ -233,14 +302,7 @@ export default function ResumePromptEvalPage() {
           navigate(`/resume/eval/${id}`);
         }}
       />
-      <ConfirmDialog
-        open={pendingDelete != null}
-        title="Delete this run?"
-        body="The scores and generated resumes of this run are removed. Other runs are untouched."
-        busy={deleting}
-        onConfirm={confirmDelete}
-        onCancel={() => setPendingDelete(null)}
-      />
+      {confirmDialog}
     </div>
   );
 }

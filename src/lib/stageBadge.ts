@@ -134,21 +134,50 @@ export function interviewStatusLabel(status?: string | null): string {
   return INTERVIEW_STATUSES.find((x) => x.value === s)?.label ?? '—';
 }
 
+/**
+ * A round status as a badge, one look everywhere: the shared `badge-*` classes (sky scheduled, zinc completed, emerald
+ * passed, red rejected, zinc struck through canceled). Always next to the status text, never colour alone.
+ */
 export function interviewStatusBadgeClass(status?: string | null): string {
   switch (normalizeInterviewStatus(status)) {
     case 'scheduled':
-      return 'bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800';
+      return 'badge-info';
     case 'passed':
-      return 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800';
+      return 'badge-success';
     case 'rejected':
-      return 'bg-red-100 text-red-800 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800';
+      return 'badge-danger';
     case 'canceled':
-      return 'bg-zinc-100 text-zinc-500 border-zinc-200 line-through dark:bg-zinc-800 dark:text-zinc-400 dark:border-zinc-700';
+      return 'badge-neutral line-through';
     case 'completed':
     default:
-      return 'bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700';
+      return 'badge-neutral';
   }
 }
+
+/** The status colours of `interviewStatusBadgeClass` for a control that is not a badge (the status select). */
+export function interviewStatusTint(status?: string | null): string {
+  switch (normalizeInterviewStatus(status)) {
+    case 'scheduled':
+      return 'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900/50 dark:bg-sky-950/40 dark:text-sky-300';
+    case 'passed':
+      return 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300';
+    case 'rejected':
+      return 'border-red-200 bg-red-50 text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300';
+    case 'canceled':
+    case 'completed':
+    default:
+      return 'border-zinc-200 bg-zinc-100 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300';
+  }
+}
+
+/** One dot colour per status, for the totals strip, the round trail and the round timeline (same hues as the badges). */
+export const STATUS_DOT: Record<string, string> = {
+  scheduled: 'bg-sky-500',
+  completed: 'bg-zinc-500 dark:bg-zinc-400',
+  passed: 'bg-emerald-500',
+  rejected: 'bg-red-500',
+  canceled: 'bg-zinc-300 dark:bg-zinc-600',
+};
 
 /** Board-level stage shown in the interview form (Tech expands to sub-stages). */
 export const BOARD_FORM_STAGES = [
@@ -346,11 +375,12 @@ export function stageBadgeClass(stage?: string | null): string {
     case 'tech_round_2':
     case 'tech1':
     case 'tech2':
-      return 'bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800';
+      // Not blue: a tech stage must not look like the (sky) Scheduled status next to it.
+      return 'bg-violet-100 text-violet-800 border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-800';
     case 'panel':
       return 'bg-purple-100 text-purple-800 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800';
     case 'live_coding':
-      return 'bg-indigo-100 text-indigo-800 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800';
+      return 'bg-teal-100 text-teal-800 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800';
     case 'system_design':
       return 'bg-cyan-100 text-cyan-800 border-cyan-200 dark:bg-cyan-950/40 dark:text-cyan-300 dark:border-cyan-800';
     case 'home_assessment':

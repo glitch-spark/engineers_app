@@ -4,6 +4,7 @@ import * as api from '../../api/endpoints';
 import type { ConversionParams, ConversionReport } from '../../api/endpoints';
 import { useAuth } from '../../auth/useAuth';
 import Select from '../Select';
+import { ErrorState, LoadingState, RefreshSpinner } from '../states';
 import { ServerUpdateNote } from '../statistics/rateShared';
 import { StatsFilterBar, useStatsFilters, type StatsFilterState } from '../statistics/statsFilters';
 import ChangesCard from './ChangesCard';
@@ -26,7 +27,8 @@ export function ScopeSwitch({ f, scope }: { f: StatsFilterState; scope: api.Conv
 }
 
 const SCORE_NOTE = 'Interviews are easier to match to bids with a tailored resume, so "No score" is undercounted.';
-const n = (v: number) => v.toLocaleString();
+// Pinned to en-US like Home and Bids: the same number reads the same on every page, whatever the browser's language.
+const n = (v: number) => v.toLocaleString('en-US');
 const pct = (v: number | null) => (v == null ? '—' : `${v}%`);
 
 function Breakdown({ d, onShowLastMonth }: { d: ConversionReport; onShowLastMonth: () => void }) {
@@ -57,7 +59,7 @@ const days = (r: { from: string; to: string }) => (Date.parse(r.to) - Date.parse
 /** Under 28 days (not Since Oct 6): rates swing, offer the longer ranges. */
 function ShortPeriodNote({ f }: { f: StatsFilterState }) {
   if (!f.range || f.value.preset === 'since_oct6' || days(f.range) >= SHORT_DAYS) return null;
-  const btn = 'ml-2 text-blue-600 underline dark:text-blue-400';
+  const btn = 'link ml-2 underline';
   return (
     <p className="panel p-3 text-sm text-amber-800 dark:text-amber-300" role="note">
       <span>Short period — rates can swing a lot. For reliable numbers, use Since Oct 6 or a range of a month or more.</span>
@@ -104,20 +106,18 @@ export default function ConversionTab() {
     <div className="space-y-4">
       <StatsFilterBar f={f} viewing viewingSubject={d?.subject}
         before={<ScopeSwitch f={f} scope={scope} />}>
-        {conv.isLoading && d && <span className="spinner spinner-sm mb-2.5" role="status" aria-label="Loading" />}
+        {conv.isLoading && d && <RefreshSpinner label="Loading statistics…" className="mb-2.5" />}
       </StatsFilterBar>
       <ShortPeriodNote f={f} />
       {!params ? (
         <p className="panel p-6 text-sm text-muted">Pick a valid date range to see statistics.</p>
       ) : conv.error ? (
-        <p className="panel p-6 text-sm text-red-700 dark:text-red-400">Couldn’t load the statistics. Try again.</p>
+        <ErrorState title="Couldn’t load the statistics" error={conv.error} onRetry={() => void conv.mutate()} retrying={conv.isValidating} />
       ) : !d ? (
-        <p className="panel flex items-center gap-2 p-6 text-sm text-muted" role="status">
-          <span className="spinner spinner-sm" aria-hidden /> Loading statistics…
-        </p>
+        <LoadingState className="panel" label="Loading statistics…" />
       ) : !d.totals || !s || !d.findings ? <ServerUpdateNote />
         : (
-          <>
+          <div className="refresh-region space-y-4" aria-busy={(conv.isLoading && !!d) || undefined}>
             <p className="text-xs text-muted">
               {d.subject && d.subject.userId !== me?.id ? `Viewing ${d.subject.name} · ${d.label}` : d.label}
             </p>
@@ -138,7 +138,7 @@ export default function ConversionTab() {
                 <TimingSection params={params} user={user} onShowLastMonth={showLast} />
               </>
             )}
-          </>
+          </div>
         )}
     </div>
   );

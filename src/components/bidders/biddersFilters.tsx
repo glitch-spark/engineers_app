@@ -28,6 +28,7 @@ import FilterBar, { FilterField } from '../filters/FilterBar';
 import SearchFilter from '../filters/SearchFilter';
 import Select from '../Select';
 import Switch from '../Switch';
+import { RefreshSpinner } from '../states';
 
 export type BidderFilterState = {
   filters: BidderFilters;
@@ -68,10 +69,11 @@ export function useBidderFilters(
  * the date range, Clear. The pay-week presets are
  * stepped by the page's own logic from the report days the server showed (`shown`, undefined while the period loads:
  * ‹ waits for it) and labelled with the server's pay-week label (`serverLabel`, undefined while it loads; `failed`
- * falls back to the dates).
+ * falls back to the dates). `loading`: the next period is on its way (the page keeps the last one on screen): a small
+ * spinner at the end of the bar.
  */
 export function BiddersFilterBar({
-  f, isAdmin, section, ownerOptions, ownerValue, serverLabel, failed = false, shown,
+  f, isAdmin, section, ownerOptions, ownerValue, serverLabel, failed = false, shown, loading = false,
 }: {
   f: BidderFilterState;
   isAdmin: boolean;
@@ -83,6 +85,7 @@ export function BiddersFilterBar({
   serverLabel?: string;
   failed?: boolean;
   shown?: ShownWeeks;
+  loading?: boolean;
 }) {
   const ownerFieldId = useId();
   const { filters, clock, patch } = f;
@@ -123,6 +126,7 @@ export function BiddersFilterBar({
         canStepForward={bidderCanStepForward(filters, clock)}
         canStepBack={bidderCanStepBack(filters, shown)}
       />
+      {loading && <RefreshSpinner label="Loading bids…" className="mb-2.5" />}
     </FilterBar>
   );
 }

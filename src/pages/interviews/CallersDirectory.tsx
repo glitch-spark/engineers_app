@@ -1,11 +1,14 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useMemo, useState, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { AlertTriangle, Check, Plus, Users } from 'lucide-react';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import type { Caller, CallerLogin } from '../../api/endpoints';
 import ActionMenu, { type ActionItem } from '../../components/ActionMenu';
-import ConfirmDialog from '../../components/ConfirmDialog';
+import Button from '../../components/Button';
+import Spinner from '../../components/Spinner';
+import { EmptyState, TableStateRow } from '../../components/states';
+import { useConfirmDialog } from '../../components/useConfirmDialog';
 import CallerEditPanel from '../../components/interview/CallerEditPanel';
 import CallerLoginDialog from '../../components/interview/CallerLoginDialog';
 import CallerTeamsPanel, { TEAMS_KEY } from './CallerTeamsPanel';
@@ -17,6 +20,16 @@ import { useCallers } from '../../lib/useCallers';
 const OVERVIEW_KEY = ['caller-overview'];
 const ZERO = { upcoming: 0, thisWeek: 0, passRate: null, rounds: 0 };
 
+/** Login chip tones as whole class names (Tailwind keeps only names it can see in the source). */
+const LOGIN_TONE: Record<'neutral' | 'success' | 'warning', string> = {
+  neutral: 'badge-neutral',
+  success: 'badge-success',
+  warning: 'badge-warning',
+};
+
+/** A row action that is running: its ⋯ menu item is busy, and the row says what is happening. */
+type Busy = { id: string; label: string; doing: string };
+
 /** The App login chip: a button that opens the create / reset dialog, except for a closed login (plain badge). */
 function LoginChip({ caller, login, className, onOpen }: {
   caller: Caller;
@@ -26,13 +39,13 @@ function LoginChip({ caller, login, className, onOpen }: {
 }) {
   const lc = loginChip(login, caller.archived);
   if (login.state === 'closed') {
-    return <span className={`badge badge-${lc.tone}`} title={lc.title}>{lc.label}</span>;
+    return <span className={LOGIN_TONE[lc.tone]} title={lc.title}>{lc.label}</span>;
   }
   const mode = login.state === 'none' ? 'create' : 'reset';
   return (
     <button
       type="button"
-      className={`${className} badge-${lc.tone}`}
+      className={`${className} ${LOGIN_TONE[lc.tone]}`}
       title={lc.title}
       aria-label={`${lc.label}. ${mode === 'create' ? 'Create login for' : 'Reset password for'} ${caller.name}`}
       onClick={(e) => { e.stopPropagation(); onOpen(mode); }}
@@ -46,16 +59,16 @@ function LoginChip({ caller, login, className, onOpen }: {
 export default function CallersDirectory() {
   const navigate = useNavigate();
   const { mutate: mutateAll } = useSWRConfig();
-  const { byId, canManage, isLoading, mutate: mutateCallers } = useCallers();
+  const { byId, canManage, isLoading, isValidating, error, mutate: mutateCallers } = useCallers();
   const { data: overview, mutate: mutateOverview } = useSWR(OVERVIEW_KEY, api.getCallerOverview);
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<Caller | 'new' | null>(null);
   const [focus, setFocus] = useState<'team' | 'slack'>();
   const { data: teams } = useSWR(canManage ? TEAMS_KEY : null, api.listCallerTeams);
   const activeTeams = (teams ?? []).filter((t) => !t.archived);
-  const [deleteTarget, setDeleteTarget] = useState<Caller | null>(null);
-  const [deleting, setDeleting] = useState(false);
   const [loginDialog, setLoginDialog] = useState<{ caller: Caller; mode: 'create' | 'reset' } | null>(null);
+  const [busy, setBusy] = useState<Busy | null>(null);
+  const [confirm, confirmDialog] = useConfirmDialog();
 
   // byId holds every caller including archived ones.
   const all = useMemo(() => [...byId.values()], [byId]);
@@ -63,6 +76,9 @@ export default function CallersDirectory() {
   const hasLogin = canManage && all.some((c) => c.kind === 'external' && c.login);
   const external = all.filter((c) => c.kind === 'external' && (showArchived || !c.archived));
   const archivedCount = all.filter((c) => c.kind === 'external' && c.archived).length;
+  const firstLoad = isLoading && all.length === 0;
+  // A failed load says so (with Retry), never "No external callers yet".
+  const failed = !!error && all.length === 0;
 
   const changed = () => {
     void mutateCallers();
@@ -71,81 +87,107 @@ export default function CallersDirectory() {
     void mutateAll((key) => Array.isArray(key) && ['interviews-list', 'interview-rounds', 'caller-rounds-list', 'caller-teams'].includes(key[0]));
   };
 
-  const setArchived = async (c: Caller, archived: boolean) => {
+  /** One row action at a time per row; the menu item spins and can't be picked again until it is done. */
+  const runRow = async (c: Caller, label: string, doing: string, send: () => Promise<unknown>, done: string, failedText: string) => {
+    if (busy?.id === c._id) return;
+    setBusy({ id: c._id, label, doing });
     try {
-      await api.updateCaller(c._id, { archived });
-      notify.success(archived ? `${c.name} archived` : `${c.name} unarchived`);
-      changed();
+      await send();
+      notify.success(done);
     } catch (err) {
-      notify.error(err, archived ? 'Failed to archive the caller' : 'Failed to unarchive the caller');
-    }
-  };
-
-  const changeLoginOpen = async (c: Caller, action: 'close' | 'reopen') => {
-    try {
-      await api.setCallerLogin(c._id, { action });
-      notify.success(action === 'close' ? `${c.name} is signed out and can no longer sign in` : `${c.name} can sign in again`);
-    } catch (err) {
-      notify.error(err, action === 'close' ? 'Failed to close the login' : 'Failed to reopen the login');
-    }
-    changed();
-  };
-
-  const remove = async () => {
-    if (!deleteTarget) return;
-    setDeleting(true);
-    try {
-      await api.deleteCaller(deleteTarget._id);
-      notify.success(`${deleteTarget.name} deleted`);
-      changed();
-    } catch (err) {
-      // A 409 carries the server's message ("This caller has rounds — archive them instead.").
-      notify.error(err, 'Failed to delete the caller');
-      changed();
+      notify.error(err, failedText);
     } finally {
-      setDeleting(false);
-      setDeleteTarget(null);
+      setBusy((b) => (b?.id === c._id ? null : b));
+      changed();
     }
+  };
+
+  const setArchived = (c: Caller, archived: boolean) =>
+    runRow(c, archived ? 'Archive' : 'Unarchive', archived ? 'Archiving…' : 'Unarchiving…',
+      () => api.updateCaller(c._id, { archived }),
+      archived ? `${c.name} archived` : `${c.name} unarchived`,
+      archived ? 'Failed to archive the caller' : 'Failed to unarchive the caller');
+
+  const reopenLogin = (c: Caller) =>
+    runRow(c, 'Reopen login', 'Reopening login…', () => api.setCallerLogin(c._id, { action: 'reopen' }),
+      `${c.name} can sign in again`, 'Failed to reopen the login');
+
+  /** Closing signs the caller out at once: ask first. A failure stays in the question with the server's message. */
+  const closeLogin = async (c: Caller) => {
+    const closed = await confirm({
+      title: `Close ${c.name}'s login?`,
+      body: "They are signed out of the desktop app at once and can't sign in again until the login is reopened.",
+      confirmLabel: 'Close login',
+      busyLabel: 'Closing login…',
+      action: async () => {
+        try {
+          await api.setCallerLogin(c._id, { action: 'close' });
+        } finally {
+          changed();
+        }
+      },
+    });
+    if (closed) notify.success(`${c.name} is signed out and can no longer sign in`);
+  };
+
+  const remove = async (c: Caller) => {
+    const deleted = await confirm({
+      title: 'Delete caller?',
+      body: `Deletes ${c.name}. They have never had a round, so no history is lost.`,
+      confirmLabel: 'Delete caller',
+      action: async () => {
+        try {
+          await api.deleteCaller(c._id);
+        } finally {
+          // A 409 ("This caller has rounds — archive them instead.") is shown in the question; refresh either way.
+          changed();
+        }
+      },
+    });
+    if (deleted) notify.success(`${c.name} deleted`);
   };
 
   const schedule = (c: Caller) => `/interviews/callers?caller=${encodeURIComponent(c._id)}`;
 
   const menuItems = (c: Caller): ActionItem[] => {
     if (!canManage) return [];
-    const items: ActionItem[] = [{ label: 'Edit', onSelect: () => { setEditing(c); setFocus(undefined); } }];
+    const rowBusy = busy?.id === c._id ? busy : null;
+    const item = (label: string, onSelect: () => void, extra: Partial<ActionItem> = {}): ActionItem => ({
+      label, onSelect, busy: rowBusy?.label === label, disabled: !!rowBusy && rowBusy.label !== label, ...extra,
+    });
+    const items: ActionItem[] = [item('Edit', () => { setEditing(c); setFocus(undefined); })];
     if (c.kind === 'external' && c.login) {
       const labels = { create: 'Create login', reset: 'Reset password', close: 'Close login', reopen: 'Reopen login' };
       for (const a of loginActions(c.login)) {
-        items.push({
-          label: labels[a],
-          onSelect: () => {
-            if (a === 'close' || a === 'reopen') void changeLoginOpen(c, a);
-            else setLoginDialog({ caller: c, mode: a });
-          },
-        });
+        items.push(item(labels[a], () => {
+          if (a === 'close') void closeLogin(c);
+          else if (a === 'reopen') void reopenLogin(c);
+          else setLoginDialog({ caller: c, mode: a });
+        }));
       }
     }
     if (c.kind === 'external') {
-      items.push({ label: c.archived ? 'Unarchive' : 'Archive', onSelect: () => void setArchived(c, !c.archived) });
+      items.push(item(c.archived ? 'Unarchive' : 'Archive', () => void setArchived(c, !c.archived)));
       // Delete only for a caller who never had a round (needs the overview loaded to know).
       if (overview && (overview[c._id] ?? ZERO).rounds === 0) {
-        items.push({ label: 'Delete', danger: true, onSelect: () => setDeleteTarget(c) });
+        items.push(item('Delete', () => void remove(c), { danger: true }));
       }
     }
     return items;
   };
 
   const chip = 'badge cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500';
-  const edit = (c: Caller, focus: 'team' | 'slack') => (e: React.MouseEvent) => { e.stopPropagation(); setEditing(c); setFocus(focus); };
+  const edit = (c: Caller, field: 'team' | 'slack') => (e: MouseEvent) => { e.stopPropagation(); setEditing(c); setFocus(field); };
 
   const row = (c: Caller) => {
     const o = overview?.[c._id] ?? ZERO;
     const team = activeTeams.find((t) => t._id === c.teamId);
+    const rowBusy = busy?.id === c._id ? busy : null;
     return (
       <tr key={c._id} className={`table-row cursor-pointer ${c.archived ? 'opacity-60' : ''}`} onClick={() => navigate(schedule(c))}>
-        <td className="px-3 py-2.5 text-left">
+        <td className="min-w-[10rem] px-3 py-2.5 text-left">
           <span className={`mr-2.5 inline-block h-2.5 w-2.5 rounded-full align-middle ${CALLER_DOT[c.color] ?? 'bg-zinc-400'}`} aria-hidden />
-          <Link to={schedule(c)} className="font-medium text-strong hover:underline" onClick={(e) => e.stopPropagation()}>
+          <Link to={schedule(c)} className="break-words font-medium text-strong hover:underline" onClick={(e) => e.stopPropagation()}>
             {c.name}
           </Link>
           {team?.managerCallerId === c._id && <span className="badge badge-info ml-2">Manager</span>}
@@ -160,9 +202,15 @@ export default function CallersDirectory() {
         )}
         {canManage && (
           <td className="px-3 py-2.5 text-left">
-            {c.slackUserId ? <button type="button" className={`${chip} badge-success`} title={c.slackUserId} onClick={edit(c, 'slack')}>✓ Linked</button>
-              : team ? <button type="button" className={`${chip} badge-warning`} title="Team posts show their name without a tag" onClick={edit(c, 'slack')}>⚠ Add Slack ID</button>
-              : <span className="text-faint">—</span>}
+            {c.slackUserId ? (
+              <button type="button" className={`${chip} badge-success gap-1`} title={c.slackUserId} onClick={edit(c, 'slack')}>
+                <Check size={12} aria-hidden /> Linked
+              </button>
+            ) : team ? (
+              <button type="button" className={`${chip} badge-warning gap-1`} title="Team posts show their name without a tag" onClick={edit(c, 'slack')}>
+                <AlertTriangle size={12} aria-hidden /> Add Slack ID
+              </button>
+            ) : <span className="text-faint">—</span>}
           </td>
         )}
         {hasLogin && (
@@ -187,8 +235,11 @@ export default function CallersDirectory() {
           )}
         </td>
         {canManage && (
-          <td className="w-12 px-3 py-1.5 text-right">
-            <ActionMenu label={`Actions for ${c.name}`} items={menuItems(c)} />
+          <td className="w-12 px-3 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
+            <span className="inline-flex items-center justify-end gap-1.5">
+              {rowBusy && <span role="status" className="sr-only">{rowBusy.doing}</span>}
+              <ActionMenu label={`Actions for ${c.name}`} items={menuItems(c)} busy={!!rowBusy} />
+            </span>
           </td>
         )}
       </tr>
@@ -205,19 +256,26 @@ export default function CallersDirectory() {
     </Fragment>
   );
   const teamIds = new Set(activeTeams.map((t) => t._id));
+  const newCaller = () => { setEditing('new'); setFocus(undefined); };
 
   return (
     <div className="space-y-6">
-      {canManage && <CallerTeamsPanel onChanged={changed} />}
-
+      {/* Managers get the teams above the table. While the callers load (who may manage is not known yet) its place is
+          held, so the table doesn't jump down when the teams arrive. */}
+      {firstLoad ? (
+        <div className="space-y-3" data-testid="caller-teams-loading" aria-hidden="true">
+          <div className="skeleton h-7 w-40 animate-pulse" />
+          <div className="skeleton h-[19rem] w-full animate-pulse md:w-[min(100%,28rem)]" />
+        </div>
+      ) : canManage ? (
+        <CallerTeamsPanel onChanged={changed} />
+      ) : null}
 
       <section className="space-y-3" aria-labelledby="external-callers-h">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="external-callers-h" className="text-base font-semibold text-strong">External callers</h2>
+          <h2 id="external-callers-h" className="section-title">External callers</h2>
           {canManage && (
-            <button type="button" className="btn btn-sm" onClick={() => { setEditing('new'); setFocus(undefined); }}>
-              <Plus size={14} aria-hidden /> Add external caller
-            </button>
+            <Button size="sm" icon={<Plus size={14} aria-hidden />} onClick={newCaller}>New external caller</Button>
           )}
         </div>
 
@@ -238,16 +296,28 @@ export default function CallersDirectory() {
                 </tr>
               </thead>
               <tbody>
-                {isLoading && all.length === 0 ? (
-                  <tr><td colSpan={cols} className="px-3 py-6 text-sm text-muted" role="status">Loading…</td></tr>
-                ) : external.length === 0 ? (
-                  <tr><td colSpan={cols} className="px-3 py-3 text-sm text-muted">No external callers yet.</td></tr>
-                ) : canManage ? (
+                <TableStateRow
+                  colSpan={cols}
+                  loading={firstLoad}
+                  error={failed ? error : undefined}
+                  errorTitle="Couldn't load the callers"
+                  onRetry={() => void mutateCallers()}
+                  empty={external.length === 0 && (
+                    <EmptyState
+                      compact
+                      icon={<Users size={24} />}
+                      title={archivedCount && !showArchived ? 'No active external callers' : 'No external callers yet'}
+                      description="People in the app can already be picked on any round. Add callers from outside the app here."
+                      action={canManage ? <Button size="sm" icon={<Plus size={14} aria-hidden />} onClick={newCaller}>New external caller</Button> : undefined}
+                    />
+                  )}
+                />
+                {!firstLoad && !failed && external.length > 0 && (canManage ? (
                   <>
                     {activeTeams.map((t) => group(t.name, external.filter((c) => c.teamId === t._id)))}
                     {group('Individual callers', external.filter((c) => !teamIds.has(c.teamId)))}
                   </>
-                ) : external.map(row)}
+                ) : external.map(row))}
               </tbody>
             </table>
           </div>
@@ -257,6 +327,11 @@ export default function CallersDirectory() {
               Show archived{archivedCount > 0 ? ` (${archivedCount})` : ''}
             </label>
             <span>People in the app are internal callers and can be picked on any round.</span>
+            {isValidating && !firstLoad && (
+              <span role="status" className="inline-flex items-center gap-1.5 text-xs">
+                <Spinner size="xs" className="text-sky-600 dark:text-sky-400" /> Refreshing…
+              </span>
+            )}
           </div>
         </div>
       </section>
@@ -277,14 +352,7 @@ export default function CallersDirectory() {
           onSaved={changed}
         />
       )}
-      <ConfirmDialog
-        open={!!deleteTarget}
-        title="Delete caller?"
-        body={`Deletes ${deleteTarget?.name ?? 'this caller'}. They have never had a round, so no history is lost.`}
-        busy={deleting}
-        onConfirm={remove}
-        onCancel={() => setDeleteTarget(null)}
-      />
+      {confirmDialog}
     </div>
   );
 }

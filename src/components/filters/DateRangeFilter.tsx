@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import Select from '../Select';
 import {
   canStep,
@@ -94,7 +94,27 @@ export default function DateRangeFilter<P extends string = DatePreset>({
   hint?: string;
 }) {
   const [hintOpen, setHintOpen] = useState(false);
+  const hintRef = useRef<HTMLDivElement>(null);
   const id = useId();
+
+  // The hint is a small popup: Escape or a click anywhere else closes it (focus goes back to the ⓘ button on Escape).
+  useEffect(() => {
+    if (!hintOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!hintRef.current?.contains(e.target as Node)) setHintOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setHintOpen(false);
+      hintRef.current?.querySelector('button')?.focus();
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [hintOpen]);
   const now = today ?? localToday();
   const preset: string = value.preset;
   const inList = presets.some((p) => p.value === preset);
@@ -177,18 +197,21 @@ export default function DateRangeFilter<P extends string = DatePreset>({
 
   return (
     <>
-      <div className="relative w-44">
+      {/* data-keep-escape: inside a dialog, Escape closes the open hint, not the dialog. */}
+      <div className="relative w-44" ref={hintRef} data-keep-escape={hintOpen || undefined}>
         <div className="mb-1 flex items-center gap-1">
-          <label htmlFor={`${id}-range`} className="block text-xs text-muted">{label}</label>
+          <label htmlFor={`${id}-range`} className="form-label block">{label}</label>
           {hint && (
             <button type="button" title={hint} aria-label="About the date range" aria-expanded={hintOpen}
-              className="text-xs leading-none text-muted hover:text-body" onClick={() => setHintOpen((o) => !o)}>
-              ⓘ
+              aria-controls={`${id}-hint`}
+              className="inline-flex rounded text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100"
+              onClick={() => setHintOpen((o) => !o)}>
+              <Info className="h-3.5 w-3.5" aria-hidden />
             </button>
           )}
         </div>
         {hint && hintOpen && (
-          <p role="note" className="absolute z-20 mt-1 w-64 rounded-md border border-zinc-200 bg-white p-2 text-xs text-body shadow-sm dark:border-zinc-700 dark:bg-zinc-900">
+          <p id={`${id}-hint`} role="note" className="absolute z-20 mt-1 w-64 rounded-md border border-zinc-200 bg-white p-2 text-xs text-body shadow-sm dark:border-zinc-700 dark:bg-zinc-900">
             {hint}
           </p>
         )}
@@ -230,7 +253,7 @@ export default function DateRangeFilter<P extends string = DatePreset>({
       {isCustom && (
         <>
           <div className="w-40">
-            <label htmlFor={`${id}-from`} className="mb-1 block text-xs text-muted">
+            <label htmlFor={`${id}-from`} className="form-label mb-1 block">
               From
             </label>
             <input
@@ -244,7 +267,7 @@ export default function DateRangeFilter<P extends string = DatePreset>({
             />
           </div>
           <div className="w-40">
-            <label htmlFor={`${id}-to`} className="mb-1 block text-xs text-muted">
+            <label htmlFor={`${id}-to`} className="form-label mb-1 block">
               To
             </label>
             <input

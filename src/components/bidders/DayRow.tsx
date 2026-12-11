@@ -3,9 +3,13 @@ import * as api from '../../api/endpoints';
 import { FOLDER_TIP } from './TeamWeekTable';
 import { dayParts, timeInZone } from './weekDates';
 
-function Chip({ label, n, tone }: { label: string; n: number | null; tone: 'success' | 'warning' | 'danger' }) {
+/** Complete class names (never built at runtime), so Tailwind keeps them without a safelist. */
+const TONE_BADGE = { success: 'badge-success', warning: 'badge-warning', danger: 'badge-danger' } as const;
+
+function Chip({ label, n, tone }: { label: string; n: number | null; tone: keyof typeof TONE_BADGE }) {
   if (n == null) return null;
-  const cls = n ? `badge-${tone}` : 'badge-neutral opacity-60';
+  // A zero count is the neutral badge (no opacity on the text: "Pending 0" fell to 3.2:1).
+  const cls = n ? TONE_BADGE[tone] : 'badge-neutral';
   return <span className={`${cls} tabular-nums`}>{label} {n}</span>;
 }
 
@@ -49,7 +53,7 @@ export default function DayRow({
           {day.isFuture ? (
             <span className="text-muted">–</span>
           ) : counts.error ? (
-            <span className="text-xs text-amber-700 dark:text-amber-400" title={counts.error}>⚠ Couldn&apos;t read the folder</span>
+            <span className="text-xs text-amber-700 dark:text-amber-300" title={counts.error}>⚠ Couldn&apos;t read the folder</span>
           ) : folder ? (
             <span className="text-xs text-muted" title={FOLDER_TIP}>{counts.approved} in folder · not reviewed</span>
           ) : (

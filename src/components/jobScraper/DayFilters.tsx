@@ -16,8 +16,8 @@ const split = (v: string) => (v ? v.split(',') : []);
 /** Behind "More". */
 const MORE_KEYS: DayKey[] = ['seniority', 'dup', 'clearance', 'citizens', 'nonswe'];
 const SOURCE_LABEL: Record<string, string> = { '': 'All sources', scraped: 'Scraped', manual: 'Manual sheet' };
-const BUTTON = 'btn-outline !rounded-lg !py-2 !text-[13px] !font-medium inline-flex items-center gap-1';
-export const LINK = 'text-[13px] font-medium text-sky-700 hover:underline dark:text-sky-400';
+const BUTTON = 'btn-outline gap-1 rounded-lg py-2 text-sm font-medium';
+export const LINK = 'link text-sm font-medium';
 /** A whole row is the click target (the <label> wraps the radio/checkbox), so it shows a pointer and does not select text. */
 export const ROW = 'flex cursor-pointer select-none items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800';
 
@@ -73,13 +73,16 @@ export function CheckList({ raw, labels, set }: { raw: string; labels: Record<st
   ))}</>;
 }
 
-/** "Show Not SWE" (off while a Role is picked: the role filter decides). */
+/** "Show Not SWE" (off while a Role is picked: the role filter decides; it says so in words, not only in a tooltip). */
 export function NonSweToggle({ values, patch }: { values: { role: string; nonswe: string }; patch: (p: { nonswe: string }) => void }) {
   return (
-    <label className="flex items-center gap-2 self-end pb-2 text-sm" title="Non-engineering jobs are hidden unless the Role filter picks them">
-      <input type="checkbox" checked={values.nonswe === 'show'} disabled={!!values.role} onChange={(e) => patch({ nonswe: e.target.checked ? 'show' : 'hide' })} />
-      Show Not SWE
-    </label>
+    <div className="self-end pb-2">
+      <label className="flex items-center gap-2 text-sm" title="Non-engineering jobs are hidden unless the Role filter picks them">
+        <input type="checkbox" checked={values.nonswe === 'show'} disabled={!!values.role} onChange={(e) => patch({ nonswe: e.target.checked ? 'show' : 'hide' })} />
+        Show Not SWE
+      </label>
+      {values.role && <p className="hint pl-6">Off while a Role is picked</p>}
+    </div>
   );
 }
 
@@ -92,7 +95,7 @@ export function NonSweToggle({ values, patch }: { values: { role: string; nonswe
 export default function DayFilters({ values, patch, sources, leading, trailing, show }: {
   values: DayUrlValues; patch: (p: Partial<DayUrlValues>) => void; sources?: SourceCounts; leading?: ReactNode; trailing?: ReactNode;
   /** The single-select "Show" dropdown (review status) after search. Not a filter for "Clear all". */
-  show?: { value: string; options: { value: string; label: string; count: number }[]; onChange: (v: string) => void };
+  show?: { value: string; options: { value: string; label: string; count?: number }[]; onChange: (v: string) => void };
 }) {
   const id = useId();
   const posted = Object.prototype.hasOwnProperty.call(POSTED_LABEL, values.posted) ? (values.posted as PostedPreset) : null;
@@ -121,13 +124,13 @@ export default function DayFilters({ values, patch, sources, leading, trailing, 
           {show.options.map((o) => (
             <label key={o.value} className={ROW}>
               <input type="radio" name={`${id}-show`} value={o.value} checked={show.value === o.value} onChange={() => show.onChange(o.value)} />
-              {o.label} <span className="ml-auto text-muted">{o.count.toLocaleString('en-US')}</span>
+              {o.label} <span className="ml-auto text-muted">{o.count === undefined ? '…' : o.count.toLocaleString('en-US')}</span>
             </label>
           ))}
         </Dropdown>
       )}
       <Dropdown single label="Source" value={picked || (source ? SOURCE_LABEL[source] : 'All')}>
-        <div className="max-h-80 space-y-1 overflow-y-auto">
+        <div className="max-h-80 space-y-1 overflow-y-auto overscroll-contain">
           {sourceRadio('', SOURCE_LABEL[''], sources?.all)}
           {sourceRadio('scraped', SOURCE_LABEL.scraped, sources?.scraped)}
           {sourceRadio('manual', SOURCE_LABEL.manual, sources?.manual)}

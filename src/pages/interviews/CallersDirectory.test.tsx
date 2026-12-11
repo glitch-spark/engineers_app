@@ -15,7 +15,10 @@ vi.mock('../../api/endpoints', async () => ({
   ...(await vi.importActual<typeof import('../../api/endpoints')>('../../api/endpoints')),
   ...m,
 }));
-vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('../../lib/notify', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/notify')>()),
+  notify: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+}));
 
 const base = { color: 'sky', archived: false, slackUserId: '', teamId: '', teamName: '' };
 const ana = { ...base, _id: 'u1', kind: 'user', name: 'Ana Platform' };
@@ -70,16 +73,16 @@ describe('CallersDirectory', () => {
     await screen.findAllByRole('button', { name: /\+ Team|group/ });
     await screen.findAllByRole('columnheader', { name: /·/ });
     const row = async (n: string) => (await screen.findByRole('link', { name: n })).closest('tr')!;
-    expect(within(await row('Lee')).getByRole('button', { name: '⚠ Add Slack ID' })).toBeTruthy();
+    expect(within(await row('Lee')).getByRole('button', { name: 'Add Slack ID' })).toBeTruthy();
     expect(within(await row('Omar')).queryByRole('button', { name: /Slack|Linked/ })).toBeNull();
-    expect(within(await row('Zed')).getByRole('button', { name: '✓ Linked' }).getAttribute('title')).toBe('U9');
-    expect(within(await row('Kim')).getByRole('button', { name: '✓ Linked' })).toBeTruthy();
+    expect(within(await row('Zed')).getByRole('button', { name: 'Linked' }).getAttribute('title')).toBe('U9');
+    expect(within(await row('Kim')).getByRole('button', { name: 'Linked' })).toBeTruthy();
     expect(within(await row('Omar')).getByRole('button', { name: /\+ Team/ })).toBeTruthy();
   });
 
   it('opens the caller panel with Slack focused from the Add Slack ID chip', async () => {
     renderIt();
-    fireEvent.click(await screen.findByRole('button', { name: '⚠ Add Slack ID' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Slack ID' }));
     const input = await screen.findByLabelText('Slack member ID');
     await waitFor(() => expect(document.activeElement).toBe(input));
   });
@@ -129,6 +132,41 @@ describe('CallersDirectory', () => {
     fireEvent.change(screen.getByLabelText('Slack member ID'), { target: { value: 'U07Q3KD2M9A' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' }).find((b) => b.getAttribute('form') === 'caller-edit-form')!);
     await waitFor(() => expect(m.listCallerTeams.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it('a failed callers load shows the error with Retry, not "No external callers yet"', async () => {
+    m.listCallers.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
+        <MemoryRouter><CallersDirectory /></MemoryRouter>
+      </SWRConfig>,
+    );
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("Couldn't load the callers");
+    expect(screen.queryByText(/No external callers/)).toBeNull();
+    m.listCallers.mockResolvedValue({ callers: [ana, omar, lee], canManage: true });
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('link', { name: 'Omar' })).toBeTruthy();
+  });
+
+  it('holds the Caller teams place while the callers load, so the table does not jump', async () => {
+    m.listCallers.mockReturnValue(new Promise(() => {}));
+    renderIt();
+    expect(await screen.findByTestId('caller-teams-loading')).toBeTruthy();
+  });
+
+  it('Archive runs once: the row shows it is busy and the menu item cannot be picked again', async () => {
+    m.updateCaller.mockReturnValue(new Promise(() => {}));
+    renderIt();
+    await openMenu('Omar', 'Archive');
+    await waitFor(() => expect(m.updateCaller).toHaveBeenCalledWith('c1', { archived: true }));
+    const row = screen.getByRole('link', { name: 'Omar' }).closest('tr')!;
+    expect(within(row).getByRole('status').textContent).toContain('Archiving');
+    fireEvent.click(within(row).getByRole('button', { name: 'Actions for Omar' }));
+    const item = await screen.findByRole('menuitem', { name: /Archive/ });
+    expect((item as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(item);
+    expect(m.updateCaller).toHaveBeenCalledTimes(1);
   });
 
   it('hides team UI and requests without canManage', async () => {
@@ -312,7 +350,10 @@ describe('CallersDirectory app login', () => {
     renderIt();
     let before = m.listCallers.mock.calls.length;
     await openMenu('Omar', 'Close login');
-    await waitFor(() => expect(notify.error).toHaveBeenCalledWith(expect.any(Error), 'Failed to close the login'));
+    // Closing asks first; a failure stays in the question with the server's message.
+    const question = await screen.findByRole('dialog', { name: "Close Omar's login?" });
+    fireEvent.click(within(question).getByRole('button', { name: 'Close login' }));
+    expect((await within(question).findByRole('alert')).textContent).toBe('boom');
     await waitFor(() => expect(m.listCallers.mock.calls.length).toBeGreaterThan(before));
     cleanup();
     m.listCallers.mockResolvedValue({ callers: [withLogin(omar, 'closed')], canManage: true });
@@ -354,12 +395,15 @@ describe('CallersDirectory app login', () => {
     expect(m.setCallerLogin).toHaveBeenCalledTimes(1);
   });
 
-  it('closes and reopens a login from the row menu', async () => {
+  it('closes (after asking) and reopens a login from the row menu', async () => {
     m.listCallers.mockResolvedValue({ callers: [withLogin(omar, 'active')], canManage: true });
     renderIt();
     await openMenu('Omar', 'Close login');
+    const question = await screen.findByRole('dialog', { name: "Close Omar's login?" });
+    expect(m.setCallerLogin).not.toHaveBeenCalled();
+    fireEvent.click(within(question).getByRole('button', { name: 'Close login' }));
     await waitFor(() => expect(m.setCallerLogin).toHaveBeenCalledWith('c1', { action: 'close' }));
-    expect(notify.success).toHaveBeenCalledWith('Omar is signed out and can no longer sign in');
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Omar is signed out and can no longer sign in'));
     cleanup();
     m.listCallers.mockResolvedValue({ callers: [withLogin(omar, 'closed')], canManage: true });
     renderIt();
@@ -373,6 +417,7 @@ describe('CallersDirectory app login', () => {
     renderIt();
     fireEvent.click(await screen.findByLabelText(/Show archived/));
     await openMenu('Omar', 'Close login');
+    fireEvent.click(within(await screen.findByRole('dialog', { name: "Close Omar's login?" })).getByRole('button', { name: 'Close login' }));
     await waitFor(() => expect(m.setCallerLogin).toHaveBeenCalledWith('c1', { action: 'close' }));
   });
 

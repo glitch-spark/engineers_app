@@ -18,6 +18,7 @@ import { useChartTheme } from '../../theme/useChartTheme';
 import { useTheme } from '../../theme/ThemeProvider';
 import ScoreTrendChart from './ScoreTrendChart';
 import Segmented from '../Segmented';
+import { EmptyState, ErrorState } from '../states';
 import DateRangeFilter, { type DateRangeValue } from '../filters/DateRangeFilter';
 import { isoDay } from '../../lib/dateRange';
 import { PANEL_URL_DEFAULTS, PROFILE_PRESETS, panelRequest, parsePanelValues } from '../../lib/profileFilters';
@@ -72,7 +73,7 @@ export default function ProfileMetricsPanel({ accountId }: { accountId: string }
   // A partial or invalid Custom range asks for nothing; the date control says why.
   const params = panelRequest(filters, today);
   const key = params ? ([params.period, params.date ?? '', params.to ?? ''] as const) : null;
-  const { data, error, isLoading } = useSWR(
+  const { data, error, isLoading, isValidating, mutate } = useSWR(
     key && params ? (['account-metric', accountId, ...key] as const) : null,
     () => api.getProfileMetric(accountId, params ?? { period: 'all' }),
   );
@@ -152,11 +153,14 @@ export default function ProfileMetricsPanel({ accountId }: { accountId: string }
         </div>
       </div>
 
-      {!params ? null : error ? (
-        <p role="status" className="text-sm text-muted">Couldn't load metrics</p>
+      {!params ? null : error && !m ? (
+        <ErrorState compact title="Couldn't load metrics" error={error} onRetry={() => void mutate()} retrying={isValidating} />
       ) : isLoading || !m ? (
-        <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-4" aria-hidden>
-          {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-24 w-full" />)}
+        <div>
+          <span role="status" className="sr-only">Loading metrics…</span>
+          <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-4" aria-hidden="true">
+            {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-24 w-full animate-pulse" />)}
+          </div>
         </div>
       ) : (
         <>
@@ -209,7 +213,7 @@ export default function ProfileMetricsPanel({ accountId }: { accountId: string }
           {compare && <CompareTable compare={compare} bench={bench} range={range} />}
 
           {points.length === 0 ? (
-            <p className="text-sm text-muted">No days in this range yet</p>
+            <EmptyState compact title="No days in this range yet" description="Pick a longer range to see bids and interviews over time." />
           ) : (
             <>
               <div>
@@ -284,7 +288,7 @@ export default function ProfileMetricsPanel({ accountId }: { accountId: string }
                 <summary className="cursor-pointer select-none text-sm font-medium text-strong">
                   {view === 'day' ? 'Day-by-day numbers' : 'Week-by-week numbers'}
                 </summary>
-                <div className="table-wrap mt-2 max-h-96 overflow-y-auto">
+                <div className="table-wrap mt-2 max-h-96 overflow-y-auto overscroll-contain">
                   <table className="min-w-full text-sm">
                     <thead className="table-head sticky top-0">
                       <tr>
@@ -298,7 +302,7 @@ export default function ProfileMetricsPanel({ accountId }: { accountId: string }
                       </tr>
                     </thead>
                     <tbody className="tabular-nums">
-                      {[...points].reverse().map((p) => (
+                      {points.toReversed().map((p) => (
                         <tr key={p.date} className="border-t border-zinc-100 dark:border-zinc-800">
                           <td className="px-4 py-2 whitespace-nowrap">{p.label}</td>
                           <td className="px-4 py-2 text-right">{p.selfBids}</td>

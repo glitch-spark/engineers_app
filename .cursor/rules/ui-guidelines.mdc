@@ -1,0 +1,10 @@
+---
+description: Modern Web Guidance and the UI/UX consistency guide apply to every frontend change
+globs: src/**/*.{ts,tsx,css}
+alwaysApply: false
+---
+
+# UI rules
+
+- Follow `CLAUDE.md` Rule 1: search and retrieve Modern Web Guidance (`npx -y modern-web-guidance@latest search "<capability>"`, guides also in `.claude/skills/modern-web-guidance/guides/`) before writing UI code; Baseline widely available features only, newer ones as progressive enhancement.
+- Follow `docs/ui-ux-guidelines.md`: shared `Button` (`busy`), `useAsyncAction`, `useConfirmDialog` (never `window.confirm`), `LoadingState` / `ErrorState` / `EmptyState`, sentence case, zinc + sky palette with `dark:` pairs, subtle reduced-motion-aware animation.

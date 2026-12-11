@@ -1,8 +1,8 @@
 import { REJECT_REASONS, type BidReviewItem, type RejectReason } from '../../api/endpoints';
+import { formatDateTime } from '../../lib/dates';
 
-// Viewer-local, like the other pages.
-export const fmtTime = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+// Viewer-local time, in the app's one date format ("Dec 11, 2026, 9:57 AM").
+export const fmtTime = (iso: string) => formatDateTime(iso);
 
 /** "45s", "3m 20s", "1h 5m". */
 export function fmtDuration(sec: number): string {
@@ -29,9 +29,12 @@ export function isTypingTarget(t: EventTarget | null): boolean {
   return t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName);
 }
 
-/** A modal (useDialog marks the document) or a popover dialog is open. */
-export const dialogIsOpen = () =>
-  document.documentElement.classList.contains('dialog-open') || document.querySelector('[role="dialog"]') !== null;
+/** Another dialog than `self` (the review overlay, itself a modal dialog) is open: a Modal, a side panel or a popover
+ *  dialog. Its keys are its own. One that is closing (inert while it animates out) doesn't count. */
+export const dialogIsOpen = (self?: Element | null) =>
+  Array.from(document.querySelectorAll('[role="dialog"]')).some(
+    (d) => d !== self && !self?.contains(d) && !d.closest('[inert]'),
+  );
 
 /** Ready to approve without a look at the gaps: still pending, Submit captured, every upload confirmed. */
 export const isComplete = (b: BidReviewItem) => b.status === 'pending' && !!b.submittedAt && b.missingUploads === 0;

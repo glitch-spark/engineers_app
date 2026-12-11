@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { relativeTime } from '../../lib/bidsWords';
 import { parseUtc } from '../../lib/jobScraperFilters';
 import { OTHER, UNAVAILABLE, type SiteGroup, type SiteRow } from '../../lib/scraperSiteGroups';
@@ -11,10 +12,10 @@ function LastRun({ run }: { run: SiteRow['run'] }) {
   const at = run.finishedAt ? parseUtc(run.finishedAt) : null;
   const when = at ? relativeTime(at.toISOString(), Date.now()) : '';
   if (run.status === 'failed') {
-    return <span className="text-amber-700 dark:text-amber-400">⚠ failed{when && ` ${when}`}{run.error && ` — ${run.error}`}</span>;
+    return <span className="text-amber-700 dark:text-amber-300">⚠ failed{when && ` ${when}`}{run.error && ` — ${run.error}`}</span>;
   }
-  if (at && Date.now() - at.getTime() > STALE_MS) return <span className="text-amber-600 dark:text-amber-400">stale · last ok {when}</span>;
-  return <span className="text-green-700 dark:text-green-400">✓ {when || 'done'}</span>;
+  if (at && Date.now() - at.getTime() > STALE_MS) return <span className="text-amber-700 dark:text-amber-300">stale · last ok {when}</span>;
+  return <span className="text-emerald-700 dark:text-emerald-400">✓ {when || 'done'}</span>;
 }
 
 function Group({ group, picked, onChange, disabled, filtering, selectable }: {
@@ -32,7 +33,7 @@ function Group({ group, picked, onChange, disabled, filtering, selectable }: {
     <div role="group" aria-labelledby={labelId} className="space-y-1">
       <div className="flex flex-wrap items-center gap-x-2 text-sm">
         <button type="button" className="btn-icon w-6" aria-label={title} aria-expanded={shown} onClick={() => (filtering ? setOpenFiltered : setOpen)(!shown)}>
-          <span aria-hidden="true">{shown ? '▾' : '▸'}</span>
+          {shown ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
         </button>
         {runnable && selectable ? (
           <label className="flex items-center gap-2 font-medium">

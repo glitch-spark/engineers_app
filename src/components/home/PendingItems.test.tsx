@@ -258,12 +258,15 @@ describe('PendingItems', () => {
     expect(box.textContent).not.toContain('Theirs');
   });
 
-  it('both reads failing shows nothing and does not crash', async () => {
+  it('both reads failing says so with Retry (not "nothing waits") and does not crash', async () => {
     vi.mocked(api.getDashboardPending).mockRejectedValue(new Error('500'));
     vi.mocked(api.getNeedsInput).mockRejectedValue(new Error('500'));
     show();
     await waitFor(() => expect(api.getNeedsInput).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByText(/Pending items/)).toBeNull();
+    const alert = (await screen.findByText(/Couldn't load pending items/)).closest('[role="alert"]') as HTMLElement;
+    expect(alert).toBeTruthy();
+    const calls = vi.mocked(api.getDashboardPending).mock.calls.length;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(vi.mocked(api.getDashboardPending).mock.calls.length).toBeGreaterThan(calls));
   });
 });

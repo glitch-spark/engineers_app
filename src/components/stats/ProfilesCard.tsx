@@ -3,11 +3,12 @@ import { NoMaturedNote } from './RateTable';
 import * as api from '../../api/endpoints';
 import type { ProfileReport, ProfileRow } from '../../api/endpoints';
 import { useAuth } from '../../auth/useAuth';
+import { ErrorState, LoadingState } from '../states';
 import GradeBadge from './GradeBadge';
 
 /** "Your profiles" report card under the you-vs-team frame: per-profile bids, interviews, speed and a grade. */
 
-const one = (v: number) => v.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const one = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 function coverageLine(c: ProfileReport['coverage']) {
   // headerBids / unmatchedInterviews are only known for "My profiles" (null for one profile or the team).
@@ -25,7 +26,7 @@ function Per100({ v, max, team }: { v: number | null; max: number; team: number 
     <div className="flex items-center gap-2">
       <span className="w-10 text-right tabular-nums">{one(v)}</span>
       <span className="relative h-2 w-20 flex-none rounded bg-zinc-200 dark:bg-zinc-800" aria-hidden>
-        <span className="absolute inset-y-0 left-0 rounded bg-blue-500" style={{ width: `${Math.min(100, (v / max) * 100)}%` }} />
+        <span className="absolute inset-y-0 left-0 rounded bg-sky-600 dark:bg-sky-400" style={{ width: `${Math.min(100, (v / max) * 100)}%` }} />
         {team != null && <span className="absolute -inset-y-0.5 w-0.5 bg-zinc-900 dark:bg-zinc-100" style={{ left: `${Math.min(100, (team / max) * 100)}%` }} />}
       </span>
     </div>
@@ -65,20 +66,14 @@ const HEAD = ['Profile', 'Grade', 'Bids self / bidder', 'Matured', 'Interviews',
 
 export default function ProfilesCard({ params, user, onShowLastMonth }: { params: api.ConversionParams | null; user: string; onShowLastMonth?: () => void }) {
   const me = useAuth().user;
-  const { data, error, isLoading } = useSWR(
+  const { data, error, isLoading, isValidating, mutate } = useSWR(
     params ? ['stats-profiles', params.period, params.date, params.to, params.region, params.scope, params.profile, user] : null,
     () => api.getProfileReport({ ...params!, ...(user ? { user } : {}) }),
     { keepPreviousData: true },
   );
   if (!params) return null;
-  if (error) return <p className="panel p-6 text-sm text-red-700 dark:text-red-400">Couldn’t load the profile report. Try again.</p>;
-  if (!data) {
-    return isLoading ? (
-      <p className="panel flex items-center gap-2 p-6 text-sm text-muted" role="status">
-        <span className="spinner spinner-sm" aria-hidden /> Loading profiles…
-      </p>
-    ) : null;
-  }
+  if (error) return <ErrorState title="Couldn’t load the profile report" error={error} onRetry={() => void mutate()} retrying={isValidating} />;
+  if (!data) return isLoading ? <LoadingState className="panel" label="Loading profiles…" /> : null;
   const { window: w, team, profiles } = data;
   const max = Math.max(1e-9, team.per100 ?? 0, ...profiles.map((p) => p.per100 ?? 0));
   const own = data.subject.userId === me?.id;

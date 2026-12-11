@@ -36,7 +36,7 @@ export function monthGrid(anchor: Date): Date[] {
  * event's overlap cluster, so unrelated events keep full width.
  */
 export function layoutDayEvents<T extends CalEvent>(events: T[]): PositionedEvent<T>[] {
-  const sorted = [...events].sort((a, b) =>
+  const sorted = events.toSorted((a, b) =>
     a.start.getTime() - b.start.getTime() || b.end.getTime() - a.end.getTime());
   const out: PositionedEvent<T>[] = [];
   let cluster: PositionedEvent<T>[] = [];

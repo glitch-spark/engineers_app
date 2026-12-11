@@ -27,7 +27,6 @@ export default function Tabs({ tabs, value, onChange, children, className, ariaL
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const baseId = useId();
   const tabId = (key: string) => `${baseId}-tab-${key}`;
-  const panelId = `${baseId}-panel`;
 
   function focusTab(next: TabDef | undefined) {
     if (!next) return;
@@ -57,7 +56,6 @@ export default function Tabs({ tabs, value, onChange, children, className, ariaL
               role="tab"
               type="button"
               aria-selected={active}
-              aria-controls={panelId}
               tabIndex={active ? 0 : -1}
               disabled={t.disabled}
               title={t.title}
@@ -84,7 +82,7 @@ export default function Tabs({ tabs, value, onChange, children, className, ariaL
           );
         })}
       </div>
-      <div role="tabpanel" id={panelId} aria-labelledby={tabId(value)}>
+      <div role="tabpanel" aria-labelledby={tabId(value)}>
         {children}
       </div>
     </div>

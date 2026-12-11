@@ -1,20 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { Link, useSearchParams } from 'react-router-dom';
-import {
-  Loader2,
-  RefreshCw,
-  Download,
-  Trash2,
-  MessageSquare,
-  X,
-} from 'lucide-react';
+import { Check, Copy, Download, MessageSquare, RefreshCw, Trash2 } from 'lucide-react';
 import * as api from '../api/endpoints';
 import { ApiError } from '../api/client';
-import type { ResumeJob, ResumeJobStatus, ResumeJobStep } from '../api/endpoints';
+import type { ResumeJob, ResumeJobStatus, ResumeJobStep, ResumeSaveResult } from '../api/endpoints';
 import { notify } from '../lib/notify';
+import { useAsyncAction } from '../lib/useAsyncAction';
+import { formatDateTime } from '../lib/dates';
 import { archivedLabel, filterProfiles } from '../lib/profileArchive';
-import { useDialog } from '../lib/useDialog';
 import { useUrlFilters } from '../lib/useUrlFilters';
 import {
   GENERATED_CLEAR_KEYS, GENERATED_URL_DEFAULTS, generatedCanClear, generatedListParams, parseGeneratedValues,
@@ -23,11 +17,15 @@ import {
 import ResumeTabs from '../components/ResumeTabs';
 import { TailoredScore } from '../components/jobApplies/Suggestions';
 import PageHeader from '../components/PageHeader';
-import ConfirmDialog from '../components/ConfirmDialog';
+import Button from '../components/Button';
+import Spinner from '../components/Spinner';
+import SidePanel from '../components/SidePanel';
 import Select from '../components/Select';
 import FilterBar, { FilterField } from '../components/filters/FilterBar';
 import SearchFilter from '../components/filters/SearchFilter';
 import Pagination from '../components/Pagination';
+import { EmptyState, LoadingState, TableStateRow } from '../components/states';
+import { useConfirmDialog } from '../components/useConfirmDialog';
 import { AnswersSection, AskForm, CoverLetterSection, LlmProviderBadge } from '../components/interview/ApplicationQuestions';
 import { formatUsd } from '../lib/modelCost';
 import { useAuth } from '../auth/useAuth';
@@ -43,10 +41,10 @@ const STEP_LABEL: Record<ResumeJobStep, string> = {
 };
 
 const STATUS_BADGE: Record<ResumeJobStatus, string> = {
-  queued: 'bg-zinc-100 dark:bg-zinc-800 text-body border-zinc-200 dark:border-zinc-700',
-  in_progress: 'bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800',
-  completed: 'bg-green-100 text-green-800 border-green-200 dark:bg-green-950/40 dark:text-green-300 dark:border-green-800',
-  failed: 'bg-red-100 text-red-800 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800',
+  queued: 'badge-neutral',
+  in_progress: 'badge-info',
+  completed: 'badge-success',
+  failed: 'badge-danger',
 };
 
 const STATUS_LABEL: Record<ResumeJobStatus, string> = {
@@ -56,28 +54,42 @@ const STATUS_LABEL: Record<ResumeJobStatus, string> = {
   failed: 'Failed',
 };
 
+const COLUMNS = 12;
 const EMPTY_JOBS: ResumeJob[] = [];
 
-function setsEqual(a: Set<string>, b: Set<string>): boolean {
-  if (a.size !== b.size) return false;
-  for (const id of a) if (!b.has(id)) return false;
-  return true;
+const isInFlight = (j: Pick<ResumeJob, 'status'>) => j.status === 'queued' || j.status === 'in_progress';
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Backend timestamps are naive UTC ("2026-12-11T09:57:58.553"): read them as UTC, not as local time. */
+function utc(iso: string | null | undefined): Date | null {
+  if (!iso) return null;
+  const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  return Number.isNaN(d.getTime()) ? null : d;
 }
 
-const SHORT_DATE: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+/** One page of the list, tagged with the query it answers and when it arrived (see the auto-download effect). */
+type ListPage = { jobs: ResumeJob[]; pagination: api.Pagination; key: string; fetchedAt: number };
 
-/** "Oct 3, 9:20 PM": compact so the table fits; the full timestamp is in the tooltip. */
-function shortDate(d: Date | null): string {
-  return d ? d.toLocaleString(undefined, SHORT_DATE) : '—';
+/** The toast for a download of several resumes: what was saved where, and what failed. */
+function reportBulkSave(r: ResumeSaveResult, total: number) {
+  if (r.mode === 'cancelled') return;
+  if (r.mode === 'zip') {
+    notify.success(`Downloaded ${plural(r.count, 'resume')} as a zip`);
+    return;
+  }
+  if (r.failed === 0) notify.success(`Saved ${plural(r.saved, 'resume')} to ${r.folder}/`);
+  else if (r.saved === 0) notify.error(r.error, `Couldn't save the resumes to ${r.folder}/`);
+  else notify.warn(`Saved ${r.saved} of ${plural(total, 'resume')} to ${r.folder}/ — ${r.failed} failed`);
 }
-
 
 export default function GeneratedResumesPage() {
   const { user } = useAuth();
   const [panelJob, setPanelJob] = useState<ResumeJob | null>(null);
-  // ?job=<id> (from Job Applies' Q&A link): open that resume's drawer.
+  const [panelDirty, setPanelDirty] = useState(false);
+  // ?job=<id> (from Job Applies' Q&A link): open that resume's drawer at once, and fill it when it arrives.
   const [searchParams, setSearchParams] = useSearchParams();
   const deepJob = searchParams.get('job');
+  const [deepLoading, setDeepLoading] = useState(false);
   // Only `job` goes: the filters live in the same query string and must survive.
   const dropJobParam = () =>
     setSearchParams((prev) => {
@@ -88,11 +100,17 @@ export default function GeneratedResumesPage() {
   useEffect(() => {
     if (!deepJob) return;
     let cancelled = false;
+    setDeepLoading(true);
     api
       .getResumeJob(deepJob)
-      .then((job) => !cancelled && setPanelJob(job))
+      .then((job) => {
+        if (cancelled) return;
+        setPanelJob(job);
+        setDeepLoading(false);
+      })
       .catch(() => {
         if (cancelled) return;
+        setDeepLoading(false);
         notify.error(new Error("That resume isn't available"), "That resume isn't available");
         dropJobParam();
       });
@@ -101,17 +119,17 @@ export default function GeneratedResumesPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dropJobParam only wraps setSearchParams
   }, [deepJob, setSearchParams]);
-  // Closing the drawer (open -> closed) drops ?job= so a reload doesn't reopen it.
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (wasOpen.current && !panelJob && searchParams.has('job')) dropJobParam();
-    wasOpen.current = !!panelJob;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- dropJobParam only wraps setSearchParams
-  }, [panelJob, searchParams, setSearchParams]);
+  // Closing the drawer drops ?job= so a reload doesn't reopen it (and a fetch still on its way is ignored).
+  const closePanel = () => {
+    setPanelJob(null);
+    setDeepLoading(false);
+    if (searchParams.has('job')) dropJobParam();
+  };
+
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [bulkDownloading, setBulkDownloading] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const filterId = useId();
+  const tableRef = useRef<HTMLDivElement>(null);
 
   // Filters live in the URL (`job` is the drawer's deep link and stays out of them).
   const [urlValues, patchUrl] = useUrlFilters(GENERATED_URL_DEFAULTS);
@@ -132,19 +150,40 @@ export default function GeneratedResumesPage() {
   const profileKnown = !parsed.profile || !accountsData || profileOptions.some((o) => o.value === parsed.profile);
   const filters = useMemo(() => (profileKnown ? parsed : { ...parsed, profile: '' }), [parsed, profileKnown]);
   const canClear = generatedCanClear(filters);
+  const clearFilters = () =>
+    patchUrl(Object.fromEntries(GENERATED_CLEAR_KEYS.map((k) => [k, undefined])) as Partial<Record<GeneratedKey, string>>);
 
-  const { data, mutate, isLoading } = useSWR(
-    ['resume-jobs-page', filters.page, filters.size, filters.profile, filters.company.trim(), filters.q.trim()] as const,
-    () => api.listResumeJobs(generatedListParams(filters)),
-    { refreshInterval: 3000 },
+  // The page keeps its rows while another page or filter loads (keepPreviousData), and polls only while a resume on
+  // it is still being generated.
+  const listKey = useMemo(
+    () => ['resume-jobs-page', filters.page, filters.size, filters.profile, filters.company.trim(), filters.q.trim()] as const,
+    [filters],
   );
+  const keyId = JSON.stringify(listKey);
+  const { data, error, mutate } = useSWR<ListPage>(
+    listKey,
+    async () => ({ ...(await api.listResumeJobs(generatedListParams(filters))), key: keyId, fetchedAt: Date.now() }),
+    { keepPreviousData: true, refreshInterval: (latest) => (latest?.jobs.some(isInFlight) ? 3000 : 0) },
+  );
+  const current = data?.key === keyId;
+  /** Another page or filter is on its way; the rows on screen are the previous ones. */
+  const switching = !!data && !current;
+  /** The request for this page failed: an error replaces the rows (and the pager, which would describe them). */
+  const failed = !!error && !current;
+  const jobs = data && !failed ? data.jobs : EMPTY_JOBS;
+  const polling = current && jobs.some(isInFlight);
 
-  const jobs = useMemo(() => data?.jobs ?? EMPTY_JOBS, [data?.jobs]);
-  const pagination = data?.pagination;
+  // A page beyond the end (its last resume was deleted): show the last page that has rows.
+  useEffect(() => {
+    if (!current || !data || data.jobs.length > 0 || filters.page <= 1) return;
+    const last = Math.max(1, data.pagination.totalPages);
+    if (last < filters.page) patchUrl({ page: last > 1 ? String(last) : undefined });
+  }, [current, data, filters.page, patchUrl]);
 
-  // Keep the panel's job in sync with the latest poll so newly-added
-  // screening pairs (from the Ask POST or background polling) refresh
-  // into the open panel.
+  const { run: refresh, pending: refreshing } = useAsyncAction(() => mutate(), { error: "Couldn't refresh the list" });
+
+  // Keep the panel's job in sync with the latest poll so newly-added screening pairs (from the Ask POST or background
+  // polling) refresh into the open panel.
   useEffect(() => {
     if (!panelJob) return;
     const fresh = jobs.find((j) => j._id === panelJob._id);
@@ -162,41 +201,45 @@ export default function GeneratedResumesPage() {
       .then((fresh) => setPanelJob((cur) => (cur?._id === panelId ? fresh : cur)))
       .catch(() => {});
   };
-  const polling = jobs.some((j) => j.status === 'queued' || j.status === 'in_progress');
 
-  // Auto-download newly-completed jobs (only newly-transitioned).
-  const seenRef = useRef<Set<string>>(new Set());
-  const initRef = useRef(false);
+  // Auto-download resumes that finish while this page is open, and only those: a resume counts once this visit has
+  // seen it queued or running in a list it fetched itself, then sees it completed. Resumes that were already done
+  // when the page opened, or that show up done after a page or filter change, are never downloaded (a list cached
+  // by an earlier visit is ignored for the same reason).
+  const [visitStart] = useState(() => Date.now());
+  const runningSeen = useRef(new Set<string>());
   useEffect(() => {
-    if (!data) return;
-    const seen = seenRef.current;
-    if (!initRef.current) {
-      for (const j of data.jobs) {
-        if (j.status === 'completed' || j.status === 'failed') seen.add(j._id);
-      }
-      initRef.current = true;
-      return;
-    }
+    if (!data || data.fetchedAt < visitStart) return;
+    const running = runningSeen.current;
     const messages: string[] = [];
+    const toSave: ResumeJob[] = [];
     for (const j of data.jobs) {
-      if (j.status === 'completed' && !seen.has(j._id)) {
-        seen.add(j._id);
+      if (isInFlight(j)) {
+        running.add(j._id);
+        continue;
+      }
+      if (!running.delete(j._id)) continue;
+      if (j.status === 'completed') {
         // Job Applies tailors in batches; those are downloaded from the Job Applies table, not here.
-        const autoDownload = j.hasPdf && j.source !== 'job_applies';
-        messages.push(`${j.companyName} resume completed${autoDownload ? ', downloading' : ''}.`);
-        if (autoDownload) {
-          api.downloadResumeJob(j).catch((err) =>
-            notify.error(err, `Auto-download failed for ${j.companyName}`)
-          );
-        }
+        const auto = !!j.hasPdf && j.source !== 'job_applies';
+        messages.push(`${j.companyName} resume completed${auto ? ', downloading' : ''}.`);
+        if (auto) toSave.push(j);
       } else if (j.status === 'failed') {
-        if (!seen.has(j._id)) messages.push(`${j.companyName} resume failed.`);
-        seen.add(j._id);
+        messages.push(`${j.companyName} resume failed.`);
       }
     }
     // Polite live region: background job transitions are otherwise silent.
     if (messages.length) setAnnouncement(messages.join(' '));
-  }, [data]);
+    if (toSave.length) {
+      // No click behind this: it writes into the folder picked earlier, or downloads a zip; it never opens the picker.
+      api
+        .saveResumeJobs(toSave, { interactive: false })
+        .then((r) => {
+          if (r.mode === 'folder' && r.failed > 0) notify.error(r.error, `Couldn't download ${plural(r.failed, 'finished resume')}`);
+        })
+        .catch((err) => notify.error(err, `Couldn't download ${plural(toSave.length, 'finished resume')}`));
+    }
+  }, [data, visitStart]);
 
   // Selection helpers — only completed-with-pdf rows are selectable.
   const selectableIds = useMemo(
@@ -207,11 +250,7 @@ export default function GeneratedResumesPage() {
   const someChecked = selected.size > 0;
 
   function toggleAll(checked: boolean) {
-    if (checked) {
-      setSelected(new Set(selectableIds));
-    } else {
-      setSelected(new Set());
-    }
+    setSelected(checked ? new Set(selectableIds) : new Set());
   }
 
   function toggleOne(id: string, checked: boolean) {
@@ -226,25 +265,81 @@ export default function GeneratedResumesPage() {
   // Drop selection IDs no longer in the visible page (stale).
   useEffect(() => {
     setSelected((prev) => {
-      const next = new Set<string>();
-      for (const id of prev) if (selectableIds.includes(id)) next.add(id);
-      return setsEqual(prev, next) ? prev : next;
+      const next = new Set([...prev].filter((id) => selectableIds.includes(id)));
+      return next.size === prev.size ? prev : next;
     });
   }, [selectableIds]);
 
-  async function downloadSelected() {
-    const targetIds = jobs.filter((j) => selected.has(j._id)).map((j) => j._id);
-    if (targetIds.length === 0) return;
-    setBulkDownloading(true);
-    try {
-      await api.bulkDownloadResumeJobs(targetIds);
-      notify.success(`Downloaded ${targetIds.length} resume${targetIds.length === 1 ? '' : 's'} as zip`);
-    } catch (err) {
-      notify.error(err, 'Bulk download failed');
-    } finally {
-      setBulkDownloading(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const { run: downloadSelected, pending: bulkDownloading } = useAsyncAction(
+    async () => {
+      const targets = jobs.filter((j) => selected.has(j._id));
+      if (targets.length === 0) return;
+      setProgress({ done: 0, total: targets.length });
+      try {
+        reportBulkSave(await api.saveResumeJobs(targets, { onProgress: (done, total) => setProgress({ done, total }) }), targets.length);
+      } finally {
+        setProgress(null);
+      }
+    },
+    { error: "Couldn't download the resumes" },
+  );
+
+  const [confirm, confirmDialog] = useConfirmDialog();
+  /** After a delete: the row whose action takes the focus once the deleted row has left the list. */
+  const focusAfterDelete = useRef<{ removed: string; next?: string } | null>(null);
+  useEffect(() => {
+    const pending = focusAfterDelete.current;
+    if (!pending || jobs.some((j) => j._id === pending.removed)) return;
+    focusAfterDelete.current = null;
+    const next = pending.next
+      ? tableRef.current?.querySelector<HTMLElement>(`[data-job-id="${pending.next}"] [data-row-delete]`)
+      : null;
+    next?.focus();
+    // No next row, or its Delete is disabled (still running): the list itself.
+    if (!next || document.activeElement !== next) tableRef.current?.focus();
+  }, [jobs]);
+
+  async function deleteJob(job: ResumeJob) {
+    // 409: an interview links to this resume; the server names it and the second question asks again.
+    const answer: { linked?: string } = {};
+    const ok = await confirm({
+      title: 'Delete this resume?',
+      body: `${job.companyName} for ${job.profileName}: its PDF, cover letter and screening answers are deleted.`,
+      confirmLabel: 'Delete resume',
+      action: async () => {
+        try {
+          await api.deleteResumeJob(job._id);
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 409) answer.linked = err.message;
+          else throw err;
+        }
+      },
+    });
+    if (!ok) return;
+    if (answer.linked) {
+      const forced = await confirm({
+        title: 'Resume linked to an interview',
+        body: answer.linked,
+        confirmLabel: 'Delete anyway',
+        busyLabel: 'Deleting…',
+        action: () => api.deleteResumeJob(job._id, true),
+      });
+      if (!forced) return;
     }
+    const ids = jobs.map((j) => j._id);
+    const at = ids.indexOf(job._id);
+    focusAfterDelete.current = { removed: job._id, next: ids[at + 1] ?? ids[at - 1] };
+    notify.success('Resume deleted');
+    if (panelJob?._id === job._id) closePanel();
+    await mutate();
   }
+
+  const status = progress
+    ? `Saving ${progress.done} of ${progress.total}…`
+    : someChecked
+      ? `${selected.size} selected`
+      : 'Select rows for bulk actions';
 
   return (
     <div className="space-y-6">
@@ -253,27 +348,27 @@ export default function GeneratedResumesPage() {
         action={
           <div className="flex items-center gap-3">
             {polling && (
-              <span className="inline-flex items-center gap-1 text-xs text-blue-600">
-                <Loader2 className="w-3 h-3 animate-spin" aria-hidden /> Live
+              <span className="inline-flex items-center gap-1.5 text-xs text-sky-700 dark:text-sky-400">
+                <Spinner size="xs" /> Live
               </span>
             )}
-            <button
-              type="button"
-              onClick={() => mutate()}
-              className="link-inline text-xs text-muted hover:text-sky-600 dark:hover:text-sky-400"
+            <Button
+              variant="outline"
+              size="sm"
+              icon={<RefreshCw className="h-4 w-4" aria-hidden />}
+              busy={refreshing}
+              busyLabel="Refreshing…"
+              onClick={() => void refresh()}
             >
-              <RefreshCw className="w-3 h-3" aria-hidden /> Refresh
-            </button>
+              Refresh
+            </Button>
           </div>
         }
       />
       <ResumeTabs />
       <div role="status" aria-live="polite" className="sr-only">{announcement}</div>
 
-      <FilterBar
-        canClear={canClear}
-        onClear={() => patchUrl(Object.fromEntries(GENERATED_CLEAR_KEYS.map((k) => [k, undefined])) as Partial<Record<GeneratedKey, string>>)}
-      >
+      <FilterBar canClear={canClear} onClear={clearFilters}>
         <FilterField label="Profile" htmlFor={`${filterId}-profile`} width="w-56">
           <Select
             id={`${filterId}-profile`}
@@ -287,7 +382,7 @@ export default function GeneratedResumesPage() {
           label="Company"
           value={filters.company}
           onChange={(company) => patchUrl({ company })}
-          placeholder="Filter by company name"
+          placeholder="Company name"
           width="w-56"
         />
         <SearchFilter
@@ -301,88 +396,138 @@ export default function GeneratedResumesPage() {
 
       <div className="flex flex-wrap items-center justify-end gap-3">
         <SaveFolderStatus />
-        <span className="text-xs text-muted" aria-live="polite">
-          {someChecked ? `${selected.size} selected` : 'Select rows for bulk actions'}
-        </span>
-        <button
-          type="button"
-          onClick={downloadSelected}
-          disabled={!someChecked || bulkDownloading}
-          className="btn btn-sm disabled:opacity-40 disabled:cursor-not-allowed"
+        <span role="status" className="text-xs text-muted tabular-nums">{status}</span>
+        <Button
+          variant="outline"
+          size="sm"
+          icon={<Download className="h-4 w-4" aria-hidden />}
+          onClick={() => void downloadSelected()}
+          disabled={!someChecked}
+          busy={bulkDownloading}
+          busyLabel={progress ? `Saving ${progress.done} of ${progress.total}…` : 'Downloading…'}
         >
-          {bulkDownloading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <Download className="w-4 h-4" aria-hidden />}
           Download {someChecked ? `(${selected.size})` : 'selected'}
-        </button>
+        </Button>
       </div>
 
-      <div className="table-wrap">
-        {isLoading && jobs.length === 0 ? (
-          <p role="status" className="p-6 text-sm text-muted flex items-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Loading...
-          </p>
-        ) : jobs.length === 0 ? (
-          <p className="p-6 text-sm text-muted">
-            {canClear
-              ? 'No resumes match the filters.'
-              : 'No resumes yet. Generate one on Tailor resume, or tailor one from a Jobs day.'}
-          </p>
-        ) : (
-          <table className="min-w-full text-sm">
-            <thead className="table-head">
-              <tr>
-                <th className="px-3 py-2 font-medium w-8">
-                  <input
-                    type="checkbox"
-                    checked={allChecked}
-                    onChange={(e) => toggleAll(e.target.checked)}
-                    aria-label="Select all"
-                  />
-                </th>
-                <th className="px-3 py-2 font-medium">Profile</th>
-                <th className="px-3 py-2 font-medium">Company</th>
-                <th className="px-3 py-2 font-medium">Status</th>
-                <th className="px-3 py-2 font-medium" title="ATS match score vs the job (Auto apply job or pasted JD), scored as in Auto apply">Score</th>
-                <th className="px-3 py-2 font-medium">LLM</th>
-                <th className="px-3 py-2 font-medium">Time</th>
-                <th className="px-3 py-2 font-medium">Tokens</th>
-                <th className="px-3 py-2 font-medium">File</th>
-                <th className="px-3 py-2 font-medium whitespace-nowrap">Created</th>
-                <th className="px-3 py-2 font-medium whitespace-nowrap">Generated</th>
-                <th className="sticky right-0 z-10 bg-zinc-50 dark:bg-zinc-900/80 border-l border-zinc-200/80 dark:border-zinc-700/30 px-3 py-2 font-medium w-32 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="row-divider">
-              {jobs.map((job) => (
-                <JobRow
-                  key={job._id}
-                  job={job}
-                  onOpen={() => setPanelJob(job)}
-                  onChanged={mutate}
-                  selected={selected.has(job._id)}
-                  selectable={job.status === 'completed' && !!job.hasPdf}
-                  onSelect={(checked) => toggleOne(job._id, checked)}
+      <div
+        ref={tableRef}
+        role="region"
+        aria-label="Generated resumes"
+        tabIndex={-1}
+        aria-busy={switching || undefined}
+        className="table-wrap refresh-region focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 dark:focus-visible:ring-sky-400"
+      >
+        <table className="min-w-full text-sm">
+          <thead className="table-head">
+            <tr>
+              <th scope="col" className="w-8 px-3 py-2 font-medium">
+                <input
+                  type="checkbox"
+                  checked={allChecked}
+                  disabled={selectableIds.length === 0}
+                  onChange={(e) => toggleAll(e.target.checked)}
+                  aria-label="Select all completed resumes on this page"
                 />
-              ))}
-            </tbody>
-          </table>
-        )}
+              </th>
+              <th scope="col" className="px-3 py-2 font-medium">Profile</th>
+              <th scope="col" className="px-3 py-2 font-medium">Company</th>
+              <th scope="col" className="px-3 py-2 font-medium">Status</th>
+              <th scope="col" className="px-3 py-2 font-medium" title="ATS match score vs the job (Auto apply job or pasted JD), scored as in Auto apply">
+                Score<span className="sr-only"> (ATS match against the job)</span>
+              </th>
+              <th scope="col" className="px-3 py-2 font-medium">LLM</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">Time</th>
+              <th scope="col" className="px-3 py-2 text-right font-medium">Tokens</th>
+              <th scope="col" className="px-3 py-2 font-medium">File</th>
+              <th scope="col" className="px-3 py-2 font-medium">Created</th>
+              <th scope="col" className="px-3 py-2 font-medium">Generated</th>
+              <th
+                scope="col"
+                className="border-l border-zinc-200/80 bg-zinc-50 px-3 py-2 text-right font-medium dark:border-zinc-700/30 dark:bg-zinc-900 sm:sticky sm:right-0 sm:z-10"
+              >
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody className="row-divider">
+            {data && !failed && !(switching && jobs.length === 0) ? (
+              jobs.length === 0 ? (
+                <tr>
+                  <td colSpan={COLUMNS}>
+                    {canClear ? (
+                      <EmptyState
+                        compact
+                        title="No resumes match these filters"
+                        description="Try another profile, company or search words."
+                        action={<Button variant="outline" size="sm" onClick={clearFilters}>Clear filters</Button>}
+                      />
+                    ) : (
+                      <EmptyState
+                        compact
+                        title="No resumes yet"
+                        description="Generate one on Tailor resume, or tailor one from the Job pipeline."
+                        action={<Link to="/resume" className="btn btn-sm">Generate a resume</Link>}
+                      />
+                    )}
+                  </td>
+                </tr>
+              ) : (
+                jobs.map((job) => (
+                  <JobRow
+                    key={job._id}
+                    job={job}
+                    onOpen={() => setPanelJob(job)}
+                    onChanged={() => void mutate()}
+                    onDelete={() => void deleteJob(job)}
+                    selected={selected.has(job._id)}
+                    selectable={job.status === 'completed' && !!job.hasPdf}
+                    onSelect={(checked) => toggleOne(job._id, checked)}
+                  />
+                ))
+              )
+            ) : (
+              <TableStateRow
+                colSpan={COLUMNS}
+                loading={!error}
+                error={error}
+                onRetry={() => void mutate()}
+                errorTitle="Couldn't load your generated resumes"
+                skeletonRows={5}
+              />
+            )}
+          </tbody>
+        </table>
       </div>
 
-      <Pagination
-        info={pagination}
-        onPage={(page) => patchUrl({ page: String(page) })}
-        pageSize={filters.size}
-        onPageSize={(size) => patchUrl({ size: String(size) })}
-        label="Generated resumes pagination"
-      />
-
-      {panelJob && (
-        <ScreeningPanel
-          job={panelJob}
-          onClose={() => setPanelJob(null)}
-          onChanged={refreshPanel}
+      {!failed && (
+        <Pagination
+          info={data?.pagination}
+          loading={switching}
+          onPage={(page) => patchUrl({ page: String(page) })}
+          pageSize={filters.size}
+          onPageSize={(size) => patchUrl({ size: String(size) })}
+          label="Generated resumes pagination"
         />
       )}
+
+      <SidePanel
+        open={!!panelJob || deepLoading}
+        onClose={closePanel}
+        title={panelJob?.companyName ?? 'Screening Q&A'}
+        subtitle={panelJob ? <ScreeningSubtitle job={panelJob} /> : undefined}
+        dirty={panelDirty}
+        footer={
+          panelJob ? (
+            <div className="w-full">
+              <AskForm job={panelJob} onChanged={refreshPanel} onDirty={setPanelDirty} />
+            </div>
+          ) : undefined
+        }
+      >
+        {panelJob ? <ScreeningDetails job={panelJob} onChanged={refreshPanel} /> : <LoadingState label="Loading the resume…" />}
+      </SidePanel>
+      {confirmDialog}
     </div>
   );
 }
@@ -391,6 +536,7 @@ function JobRow({
   job,
   onOpen,
   onChanged,
+  onDelete,
   selected,
   selectable,
   onSelect,
@@ -398,423 +544,330 @@ function JobRow({
   job: ResumeJob;
   onOpen: () => void;
   onChanged: () => void;
+  onDelete: () => void;
   selected: boolean;
   selectable: boolean;
   onSelect: (checked: boolean) => void;
 }) {
-  const [downloading, setDownloading] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  /** The server's warning that an interview links to this resume, while asking to delete it anyway. */
-  const [linkedWarning, setLinkedWarning] = useState<string | null>(null);
-  const [retrying, setRetrying] = useState(false);
-  const created = job.createdAt ? new Date(job.createdAt) : null;
-  const generated = job.completedAt ? new Date(job.completedAt) : null;
+  const created = utc(job.createdAt);
+  const generated = utc(job.completedAt);
   const elapsed = job.executionMs != null ? `${(job.executionMs / 1000).toFixed(1)}s` : '—';
-  const inFlight = job.status === 'queued' || job.status === 'in_progress';
-  const hasAnswers = job.screeningPairs && job.screeningPairs.length > 0;
+  const inFlight = isInFlight(job);
+  const answers = job.screeningPairs?.length ?? 0;
   const isFailed = job.status === 'failed';
-  const retryTitle = job.errorMessage
-    ? `Retry: ${job.errorMessage}`
-    : 'Retry generation';
+  const fileName = job.pdfFilename?.split('/').pop();
 
-  async function download() {
-    setDownloading(true);
-    try {
-      await api.downloadResumeJob(job);
-    } catch (err) {
-      notify.error(err, 'Download failed');
-    } finally {
-      setDownloading(false);
-    }
-  }
-
-  async function remove(force = false) {
-    if (!force && !confirm('Delete this build?')) return;
-    setDeleting(true);
-    try {
-      await api.deleteResumeJob(job._id, force);
-      notify.success('Build deleted');
-      setLinkedWarning(null);
-      onChanged();
-    } catch (err) {
-      // 409: an interview links to this resume. Ask again, naming it.
-      if (!force && err instanceof ApiError && err.status === 409) setLinkedWarning(err.message);
-      else notify.error(err, 'Delete failed');
-    } finally {
-      setDeleting(false);
-    }
-  }
-
-  async function retry() {
-    setRetrying(true);
-    try {
-      await api.retryResumeJob(job._id);
-      notify.success('Retry queued');
-      onChanged();
-    } catch (err) {
-      notify.error(err, 'Retry failed');
-    } finally {
-      setRetrying(false);
-    }
-  }
+  const { run: download, pending: downloading } = useAsyncAction(
+    async () => {
+      const r = await api.saveResumeJobs([job]);
+      if (r.mode !== 'folder') return; // a zip shows in the browser's downloads; a cancelled picker says nothing
+      if (r.saved > 0) notify.success(`Saved to ${r.folder}/${r.paths[0]}`);
+      else notify.error(r.error, "Couldn't download the resume");
+    },
+    { error: "Couldn't download the resume" },
+  );
+  const { run: retry, pending: retrying } = useAsyncAction(() => api.retryResumeJob(job._id), {
+    success: 'Retry queued',
+    error: "Couldn't retry the resume",
+    onSuccess: onChanged,
+  });
 
   return (
-    <>
-      <tr className="table-row group reveal-scope cursor-pointer" onClick={onOpen}>
-        <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
-          <input
-            type="checkbox"
-            checked={selected}
-            disabled={!selectable}
-            onChange={(e) => onSelect(e.target.checked)}
-            aria-label={`Select ${job.companyName}`}
-            title={selectable ? 'Select for bulk download' : 'Not selectable until completed'}
-          />
-        </td>
-        <td className="px-3 py-2 text-strong truncate reveal-on-focus max-w-[140px]" title={job.profileName}>
-          {job.profileName}
-        </td>
-        <td className="px-3 py-2 text-strong max-w-[200px]" title={job.jobUrl || job.companyName}>
-          <div className="truncate reveal-on-focus">
-            {safeHref(job.jobUrl) ? (
-              <a href={safeHref(job.jobUrl)} target="_blank" rel="noreferrer" className="link">
-                {job.companyName}
-              </a>
-            ) : (
-              job.companyName
-            )}
-          </div>
-          {job.matchSnippet && (
-            <div className="text-[11px] text-muted italic mt-0.5 line-clamp-2 reveal-on-focus" title={job.matchSnippet}>
-              {job.matchSnippet}
-            </div>
-          )}
-        </td>
-        <td className="px-3 py-2">
-          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border ${STATUS_BADGE[job.status]}`}>
-            {inFlight && <Loader2 className="w-3 h-3 animate-spin" aria-hidden />}
-            {STATUS_LABEL[job.status]}
-          </span>
-          {inFlight && (
-            <div className="text-[11px] text-muted mt-0.5">{STEP_LABEL[job.step]}…</div>
-          )}
-          {isFailed && job.errorMessage && (
-            <div
-              className="text-[11px] text-red-600 dark:text-red-400 mt-0.5 line-clamp-2 reveal-on-focus max-w-[220px]"
-              title={job.errorMessage}
-            >
-              {job.errorMessage}
-            </div>
-          )}
-        </td>
-        <td className="px-3 py-2 whitespace-nowrap">
-          {job.matchScore ? <TailoredScore m={job.matchScore} /> : <span className="text-faint">—</span>}
-        </td>
-        <td className="px-3 py-2">
-          {job.fixedFrom ? (
-            // A Job Applies fixed-resume fork: no model ran, the uploaded resume was copied for the job.
-            <span className="badge badge-success" title="Fixed resume: the best uploaded resume, copied for this job by Auto apply">
-              Fixed
-            </span>
+    // The row opens the screening drawer as a mouse convenience; the Q&A button is the keyboard and screen reader way.
+    <tr data-job-id={job._id} className="table-row group reveal-scope cursor-pointer" onClick={onOpen}>
+      <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+        <input
+          type="checkbox"
+          checked={selected}
+          disabled={!selectable}
+          onChange={(e) => onSelect(e.target.checked)}
+          aria-label={`Select ${job.companyName} for ${job.profileName}`}
+          title={selectable ? 'Select for bulk download' : 'Not selectable until completed'}
+        />
+      </td>
+      <td className="max-w-[140px] truncate px-3 py-2 text-strong reveal-on-focus" title={job.profileName}>
+        {job.profileName}
+      </td>
+      <td className="max-w-[200px] px-3 py-2 text-strong" title={job.jobUrl || job.companyName}>
+        <div className="truncate reveal-on-focus">
+          {safeHref(job.jobUrl) ? (
+            <a href={safeHref(job.jobUrl)} target="_blank" rel="noreferrer" className="link" onClick={(e) => e.stopPropagation()}>
+              {job.companyName}
+            </a>
           ) : (
-            <LlmProviderBadge
-              provider={job.resumeLlmProvider}
-              model={job.resumeLlmModel}
-              fallbackUsed={job.resumeLlmFallbackUsed}
-            />
+            job.companyName
           )}
-        </td>
-        <td className="px-3 py-2 text-xs text-muted whitespace-nowrap">{elapsed}</td>
-        <td className="px-3 py-2 text-xs text-muted whitespace-nowrap tabular-nums" title={
-          (job.inputTokens != null || job.outputTokens != null || job.reasoningTokens != null)
+        </div>
+        {job.matchSnippet && (
+          <div className="mt-0.5 line-clamp-2 text-xs italic text-muted reveal-on-focus" title={job.matchSnippet}>
+            {job.matchSnippet}
+          </div>
+        )}
+      </td>
+      <td className="px-3 py-2">
+        <span className={`${STATUS_BADGE[job.status]} gap-1`}>
+          {inFlight && <Spinner size="xs" />}
+          {STATUS_LABEL[job.status]}
+        </span>
+        {inFlight && <div className="mt-0.5 text-xs text-muted">{STEP_LABEL[job.step]}…</div>}
+        {isFailed && job.errorMessage && (
+          <div
+            className="mt-0.5 line-clamp-2 max-w-[220px] text-xs text-red-700 [overflow-wrap:anywhere] reveal-on-focus dark:text-red-400"
+            title={job.errorMessage}
+          >
+            {job.errorMessage}
+          </div>
+        )}
+      </td>
+      <td className="whitespace-nowrap px-3 py-2">
+        {job.matchScore ? <TailoredScore m={job.matchScore} /> : <span className="text-faint">—</span>}
+      </td>
+      <td className="px-3 py-2">
+        {job.fixedFrom ? (
+          // A Job Applies fixed-resume fork: no model ran, the uploaded resume was copied for the job.
+          <span className="badge-success" title="Fixed resume: the best uploaded resume, copied for this job by Auto apply">
+            Fixed
+          </span>
+        ) : (
+          <LlmProviderBadge
+            provider={job.resumeLlmProvider}
+            model={job.resumeLlmModel}
+            fallbackUsed={job.resumeLlmFallbackUsed}
+          />
+        )}
+      </td>
+      <td className="whitespace-nowrap px-3 py-2 text-right text-xs tabular-nums text-muted">{elapsed}</td>
+      <td
+        className="whitespace-nowrap px-3 py-2 text-right text-xs tabular-nums text-muted"
+        title={
+          job.inputTokens != null || job.outputTokens != null || job.reasoningTokens != null
             ? `input ${job.inputTokens ?? 0} · output ${job.outputTokens ?? 0} · reasoning ${job.reasoningTokens ?? 0}` +
               (job.estimatedCostUsd != null ? ` · est. cost ${formatUsd(job.estimatedCostUsd)}` : '')
             : 'No usage recorded'
-        }>
-          {job.inputTokens != null || job.outputTokens != null
-            ? `${(job.inputTokens ?? 0).toLocaleString()} / ${(job.outputTokens ?? 0).toLocaleString()}`
-            : '—'}
-          {job.estimatedCostUsd != null && (
-            <div className="text-[11px] text-faint">{formatUsd(job.estimatedCostUsd)}</div>
-          )}
-        </td>
-        <td className="px-3 py-2 text-xs max-w-[150px]">
-          {job.pdfFilename ? (
-            <span className="block truncate text-body font-mono" title={job.pdfFilename.split('/').pop()}>
-              {job.pdfFilename.split('/').pop()}
-            </span>
-          ) : (
-            <span className="text-faint">—</span>
-          )}
-        </td>
-        <td className="px-3 py-2 text-xs text-muted whitespace-nowrap" title={created ? created.toLocaleString() : undefined}>
-          {shortDate(created)}
-        </td>
-        <td className="px-3 py-2 text-xs text-muted whitespace-nowrap" title={generated ? generated.toLocaleString() : undefined}>
-          {shortDate(generated)}
-        </td>
-        <td
-          className="sticky right-0 z-10 bg-white dark:bg-zinc-950 group-hover:bg-zinc-50 dark:group-hover:bg-zinc-900 border-l border-zinc-200/80 dark:border-zinc-700/30 px-3 py-2 text-right"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="inline-flex gap-1 justify-end">
-            {isFailed && (
-              <button
-                type="button"
-                onClick={retry}
-                disabled={retrying}
-                className="p-1.5 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-muted disabled:opacity-50"
-                title={retryTitle}
-                aria-label={retryTitle}
-              >
-                {retrying ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <RefreshCw className="w-4 h-4" aria-hidden />}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={download}
-              disabled={downloading || job.status !== 'completed'}
-              className={`p-1.5 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-muted disabled:opacity-30 disabled:cursor-not-allowed ${
-                job.status === 'completed' ? '' : 'invisible'
-              }`}
-              title={job.hasPdf ? 'Download PDF' : 'PDF missing — try anyway'}
-              aria-label={`Download PDF for ${job.companyName}${job.hasPdf ? '' : ' (PDF missing, try anyway)'}`}
-            >
-              {downloading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <Download className="w-4 h-4" aria-hidden />}
-            </button>
-            <button
-              type="button"
-              onClick={onOpen}
-              className="p-1.5 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-muted relative"
-              title="Open screening Q&A panel"
-              aria-label={`Open screening Q&A for ${job.companyName}${
-                hasAnswers ? ` (${job.screeningPairs!.length} answer${job.screeningPairs!.length === 1 ? '' : 's'})` : ''
-              }`}
-            >
-              <MessageSquare className="w-4 h-4" aria-hidden />
-              {hasAnswers && (
-                <span aria-hidden className="absolute -top-1 -right-1 inline-flex items-center justify-center text-[9px] font-semibold text-white bg-primary rounded-full w-3.5 h-3.5">
-                  {job.screeningPairs!.length}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => void remove()}
-              disabled={deleting || inFlight}
-              className="p-1.5 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-muted disabled:opacity-50"
-              title={inFlight ? 'Cannot delete while running' : 'Delete'}
-              aria-label={`Delete build for ${job.companyName}${inFlight ? ' (cannot delete while running)' : ''}`}
-            >
-              <Trash2 className="w-4 h-4" aria-hidden />
-            </button>
-            <ConfirmDialog
-              open={!!linkedWarning}
-              title="Resume linked to an interview"
-              body={linkedWarning}
-              confirmLabel="Delete anyway"
-              busy={deleting}
-              onConfirm={() => void remove(true)}
-              onCancel={() => setLinkedWarning(null)}
+        }
+      >
+        {job.inputTokens != null || job.outputTokens != null
+          ? `${(job.inputTokens ?? 0).toLocaleString()} / ${(job.outputTokens ?? 0).toLocaleString()}`
+          : '—'}
+        {job.estimatedCostUsd != null && <div className="text-xs text-faint">{formatUsd(job.estimatedCostUsd)}</div>}
+      </td>
+      <td className="min-w-[8rem] max-w-[12rem] px-3 py-2 text-xs">
+        {/* The whole name, wrapped anywhere (file names have no spaces), never cut off. */}
+        {fileName ? <span className="font-mono text-body [overflow-wrap:anywhere]">{fileName}</span> : <span className="text-faint">—</span>}
+      </td>
+      <td className="w-28 px-3 py-2 text-xs text-muted">
+        {created ? <time dateTime={created.toISOString()}>{formatDateTime(created)}</time> : '—'}
+      </td>
+      <td className="w-28 px-3 py-2 text-xs text-muted">
+        {generated ? <time dateTime={generated.toISOString()}>{formatDateTime(generated)}</time> : '—'}
+      </td>
+      <td
+        className="border-l border-zinc-200/80 bg-white px-3 py-2 text-right group-hover:bg-zinc-50 dark:border-zinc-700/30 dark:bg-zinc-950 dark:group-hover:bg-zinc-900 sm:sticky sm:right-0 sm:z-10"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Fixed slots, so the buttons line up from row to row whichever ones a row needs. */}
+        <div className="inline-flex justify-end gap-1">
+          {isFailed ? (
+            <Button
+              variant="icon"
+              icon={<RefreshCw className="h-4 w-4" aria-hidden />}
+              busy={retrying}
+              onClick={() => void retry()}
+              title={job.errorMessage ? `Retry: ${job.errorMessage}` : 'Retry generation'}
+              aria-label={`Retry the ${job.companyName} resume`}
             />
-          </div>
-        </td>
-      </tr>
-    </>
+          ) : (
+            <span className="inline-block w-7" aria-hidden />
+          )}
+          <Button
+            variant="icon"
+            icon={<Download className="h-4 w-4" aria-hidden />}
+            busy={downloading}
+            onClick={() => void download()}
+            disabled={job.status !== 'completed'}
+            className={job.status === 'completed' ? '' : 'invisible'}
+            title={job.hasPdf ? 'Download PDF' : 'PDF missing — try anyway'}
+            aria-label={`Download PDF for ${job.companyName}${job.hasPdf ? '' : ' (PDF missing, try anyway)'}`}
+          />
+          <button
+            type="button"
+            onClick={onOpen}
+            className="btn-icon relative"
+            title="Open screening Q&A"
+            aria-label={`Open screening Q&A for ${job.companyName}${answers ? ` (${plural(answers, 'answer')})` : ''}`}
+          >
+            <MessageSquare className="h-4 w-4" aria-hidden />
+            {answers > 0 && (
+              <span
+                aria-hidden
+                className="absolute -right-1 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-zinc-900 px-1 text-micro font-semibold leading-none text-white dark:bg-zinc-100 dark:text-zinc-900"
+              >
+                {answers}
+              </span>
+            )}
+          </button>
+          <Button
+            variant="icon"
+            data-row-delete=""
+            icon={<Trash2 className="h-4 w-4" aria-hidden />}
+            onClick={onDelete}
+            disabled={inFlight}
+            title={inFlight ? 'Cannot delete while running' : 'Delete'}
+            aria-label={`Delete the ${job.companyName} resume${inFlight ? ' (cannot delete while running)' : ''}`}
+          />
+        </div>
+      </td>
+    </tr>
   );
 }
 
+/** Under the drawer's title: what it is, the profile, where the resume came from, and the model of the last answers. */
+function ScreeningSubtitle({ job }: { job: ResumeJob }) {
+  return (
+    <div className="space-y-1">
+      <p>
+        Screening Q&amp;A · <span className="font-medium text-body">{job.profileName}</span>
+      </p>
+      {(job.source === 'job_applies' || job.screeningLlmProvider) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {job.source === 'job_applies' &&
+            (job.jobsDay ? (
+              <Link
+                to={`/jobs/days/${job.jobsDay}`}
+                className="badge-neutral shrink-0 gap-1 hover:underline"
+                title="Open the Jobs page day this resume was tailored on"
+              >
+                From Jobs: {job.jobsDay}<span aria-hidden>↗</span>
+              </Link>
+            ) : job.jobApplyRunId ? (
+              <Link
+                to={`/job-applies/${job.jobApplyRunId}`}
+                className="badge-neutral max-w-[220px] shrink-0 gap-1 hover:underline"
+                title={`Open the Auto apply run this resume was tailored in: ${job.jobApplyRunName}`}
+              >
+                <span className="truncate">From run: {job.jobApplyRunName}</span>
+                <span aria-hidden>↗</span>
+              </Link>
+            ) : (
+              <span className="badge-neutral shrink-0">From an Auto apply run</span>
+            ))}
+          {job.screeningLlmProvider && (
+            <span className="inline-flex items-center gap-1">
+              <span className="text-xs text-muted">Last Q&amp;A:</span>
+              <LlmProviderBadge
+                provider={job.screeningLlmProvider}
+                model={job.screeningLlmModel}
+                fallbackUsed={job.screeningLlmFallbackUsed}
+              />
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
-function ScreeningPanel({
-  job, onClose, onChanged,
-}: {
-  job: ResumeJob;
-  onClose: () => void;
-  onChanged: () => void;
-}) {
-  const titleId = useId();
-  const panelRef = useRef<HTMLElement>(null);
-  const [entered, setEntered] = useState(false);
-  const [jdOpen, setJdOpen] = useState(false);
+/** The drawer's body: why a fallback model ran, the job description, the cover letter and the answers. */
+function ScreeningDetails({ job, onChanged }: { job: ResumeJob; onChanged: () => void }) {
   const [jdCopied, setJdCopied] = useState(false);
-
   useEffect(() => {
-    const frame = requestAnimationFrame(() => setEntered(true));
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
-  useDialog(true, panelRef, onClose);
+    if (!jdCopied) return;
+    const t = window.setTimeout(() => setJdCopied(false), 1500);
+    return () => window.clearTimeout(t);
+  }, [jdCopied]);
 
   async function copyJobDescription() {
-    const content = job.jobDescription || '';
-    if (!content) return;
+    if (!job.jobDescription) return;
     try {
-      await navigator.clipboard.writeText(content);
+      await navigator.clipboard.writeText(job.jobDescription);
       setJdCopied(true);
       notify.success('Job description copied');
-      window.setTimeout(() => setJdCopied(false), 1200);
-    } catch {
-      notify.error('Failed to copy');
+    } catch (err) {
+      notify.error(err, "Couldn't copy the job description");
     }
   }
 
   return (
-    <>
-      <button
-        type="button"
-        className={`drawer-overlay ${entered ? 'is-open' : ''}`}
-        onClick={onClose}
-        aria-label="Close screening panel"
-      />
-      <aside
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        className={`drawer right-0 w-full sm:w-[480px] outline-none ${entered ? 'is-open' : ''}`}
-      >
-        <header className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-xs text-muted">Screening Q&amp;A</div>
-            <div className="flex items-center gap-2 min-w-0">
-              <h2 id={titleId} className="font-semibold text-strong truncate">{job.companyName}</h2>
-              {job.source === 'job_applies' &&
-                (job.jobsDay ? (
-                  <Link to={`/jobs/days/${job.jobsDay}`} className="badge-neutral shrink-0 gap-1 text-[10px] hover:underline"
-                    title="Open the Jobs page day this resume was tailored on">
-                    From Jobs: {job.jobsDay}<span aria-hidden>↗</span>
-                  </Link>
-                ) : job.jobApplyRunId ? (
-                  <Link
-                    to={`/job-applies/${job.jobApplyRunId}`}
-                    className="badge-neutral shrink-0 max-w-[220px] gap-1 text-[10px] hover:underline"
-                    title={`Open the Auto apply run this resume was tailored in: ${job.jobApplyRunName}`}
-                  >
-                    <span className="truncate">From run: {job.jobApplyRunName}</span>
-                    <span aria-hidden>↗</span>
-                  </Link>
-                ) : (
-                  <span className="badge-neutral shrink-0 text-[10px]" title="Tailored from an Auto apply run">
-                    From an Auto apply run
-                  </span>
-                ))}
-            </div>
-            <div className="truncate text-sm font-medium text-body">{job.profileName}</div>
-            {job.screeningLlmProvider && (
-              <div className="mt-1">
-                <span className="text-[11px] text-muted mr-1">Last Q&amp;A:</span>
-                <LlmProviderBadge
-                  provider={job.screeningLlmProvider}
-                  model={job.screeningLlmModel}
-                  fallbackUsed={job.screeningLlmFallbackUsed}
-                />
-              </div>
-            )}
-          </div>
-          <button type="button" onClick={onClose} className="btn-icon" aria-label="Close"><X className="w-4 h-4" aria-hidden /></button>
-        </header>
-
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
-          {(job.resumeLlmFallbackReason || job.screeningLlmFallbackReason) && (
-            <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3 space-y-1.5">
-              <div className="text-xs font-semibold text-amber-700 dark:text-amber-400">Fallback details</div>
-              {job.resumeLlmFallbackReason && (
-                <div className="text-[12px] text-amber-800 dark:text-amber-300 leading-snug">
-                  <span className="font-medium">Resume:</span> {job.resumeLlmFallbackReason}
-                </div>
-              )}
-              {job.screeningLlmFallbackReason && (
-                <div className="text-[12px] text-amber-800 dark:text-amber-300 leading-snug">
-                  <span className="font-medium">Screening:</span> {job.screeningLlmFallbackReason}
-                </div>
-              )}
-            </div>
+    <div className="space-y-5">
+      {(job.resumeLlmFallbackReason || job.screeningLlmFallbackReason) && (
+        <div className="banner-warning space-y-1.5 p-3 text-xs">
+          <p className="font-semibold">Fallback details</p>
+          {job.resumeLlmFallbackReason && (
+            <p className="leading-snug [overflow-wrap:anywhere]">
+              <span className="font-medium">Resume:</span> {job.resumeLlmFallbackReason}
+            </p>
           )}
-
-          <section className="space-y-2">
-            <button
-              type="button"
-              onClick={() => setJdOpen((v) => !v)}
-              className="link-inline text-xs text-muted hover:text-sky-600 dark:hover:text-sky-400"
-              aria-expanded={jdOpen}
-              aria-controls={`${titleId}-jd`}
-            >
-              <span aria-hidden>{jdOpen ? '▾' : '▸'}</span> Job description
-            </button>
-            {job.jobDescription && (
-              <button
-                type="button"
-                onClick={copyJobDescription}
-                className={
-                  'panel w-full text-left px-3 py-2.5 cursor-pointer transition-colors ' +
-                  'hover:bg-zinc-50 dark:hover:bg-zinc-800/60 ' +
-                  'focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-600 dark:focus-visible:ring-sky-400 ' +
-                  (jdCopied ? 'ring-1 ring-green-400/60 dark:ring-green-600/50' : '')
-                }
-                title="Click to copy job description"
-              >
-                <p className="text-sm text-body">
-                  {jdCopied ? 'Copied!' : 'Click to copy job description'}
-                </p>
-              </button>
-            )}
-            {jdOpen && (
-              <pre id={`${titleId}-jd`} className="text-xs text-body bg-zinc-50 dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 whitespace-pre-wrap max-h-72 overflow-y-auto">
-                {job.jobDescription || '(no JD stored)'}
-              </pre>
-            )}
-          </section>
-
-          <section className="space-y-2">
-            <h3 className="text-xs font-semibold text-muted">Cover letter</h3>
-            <CoverLetterSection job={job} onChanged={onChanged} showProvider />
-          </section>
-
-          <AnswersSection job={job} />
+          {job.screeningLlmFallbackReason && (
+            <p className="leading-snug [overflow-wrap:anywhere]">
+              <span className="font-medium">Screening:</span> {job.screeningLlmFallbackReason}
+            </p>
+          )}
         </div>
+      )}
 
-        <footer className="px-6 py-5 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
-          <AskForm job={job} onChanged={onChanged} />
-        </footer>
-      </aside>
-    </>
+      <section className="space-y-2">
+        {job.jobDescription ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <details className="min-w-0 flex-1">
+                <summary className="cursor-pointer text-sm font-medium text-body">Job description</summary>
+                <pre className="code-block mt-2 max-h-72 overscroll-contain text-body">{job.jobDescription}</pre>
+              </details>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              icon={jdCopied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+              onClick={() => void copyJobDescription()}
+            >
+              {jdCopied ? 'Copied' : 'Copy job description'}
+            </Button>
+          </>
+        ) : (
+          <p className="hint">No job description was stored with this resume.</p>
+        )}
+      </section>
+
+      <section className="space-y-2">
+        <h3 className="card-title">Cover letter</h3>
+        <CoverLetterSection job={job} onChanged={onChanged} showProvider />
+      </section>
+
+      <AnswersSection job={job} />
+    </div>
   );
 }
 
+/** Where downloads go when the browser can write into a folder: the folder picked this session, kept up to date. */
 function SaveFolderStatus() {
-  const [fsa, setFsa] = useState(false);
-  const [dirName, setDirName] = useState<string | null>(null);
+  const [state, setState] = useState<{ supported: boolean; name: string | null; forget: () => void } | null>(null);
   useEffect(() => {
-    (async () => {
-      const m = await import('../lib/downloadDir');
-      setFsa(m.isFsaSupported());
-      setDirName(m.cachedDirName());
-    })();
+    let alive = true;
+    let off = () => {};
+    void import('../lib/downloadDir').then((m) => {
+      if (!alive) return;
+      const read = () => setState({ supported: m.isFsaSupported(), name: m.cachedDirName(), forget: m.resetDownloadDir });
+      read();
+      off = m.subscribeDownloadDir(read);
+    });
+    return () => {
+      alive = false;
+      off();
+    };
   }, []);
-  if (!fsa) return null;
+  if (!state?.supported) return null;
   return (
-    <span className="text-[11px] text-muted flex items-center gap-1">
-      {dirName ? (
+    <span className="flex items-center gap-1.5 text-xs text-muted">
+      {state.name ? (
         <>
-          Saving to <code className="bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded text-body">{dirName}/</code>
-          <button
-            type="button"
-            onClick={async () => {
-              const m = await import('../lib/downloadDir');
-              m.resetDownloadDir();
-              setDirName(null);
-            }}
-            className="link text-faint underline"
-            aria-label="Change download folder"
-          >
-            change
+          Saving to <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-body dark:bg-zinc-800">{state.name}/</code>
+          <button type="button" onClick={state.forget} className="link-inline">
+            Forget folder
           </button>
         </>
       ) : (
-        <span className="text-faint">First download will ask for a folder</span>
+        'The first download asks for a folder'
       )}
     </span>
   );
 }
-

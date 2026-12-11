@@ -4,6 +4,7 @@ import * as api from '../../api/endpoints';
 import { formatUsd } from '../../lib/modelCost';
 import MultiSelect from '../MultiSelect';
 import Segmented from '../Segmented';
+import { EmptyState, ErrorState, RefreshSpinner } from '../states';
 import { aiUsageDates, aiUsageRange, viewerTimeZone } from '../../lib/aiUsagePeriod';
 import { DETAIL_OF, groupRows, type GroupBy, type UsageGroup } from '../../lib/aiUsageBreakdown';
 import { FilterField } from '../filters/FilterBar';
@@ -40,8 +41,9 @@ const groupName = (by: GroupBy, g: UsageGroup) =>
 
 // Provider colours: orange / blue differ in lightness too, so they read apart without hue.
 const PROVIDERS = [
-  { key: 'anthropic', bar: 'bg-orange-500', text: 'text-orange-700 dark:text-orange-400', pill: 'bg-orange-50 text-orange-800 dark:bg-orange-950/50 dark:text-orange-300' },
-  { key: 'openai', bar: 'bg-blue-600', text: 'text-blue-700 dark:text-blue-400', pill: 'bg-blue-50 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300' },
+  // The amounts stay neutral text (an orange or red amount reads like an error); only the bars and pills carry the hue.
+  { key: 'anthropic', bar: 'bg-orange-500', text: 'text-zinc-700 dark:text-zinc-300', pill: 'bg-orange-50 text-orange-800 dark:bg-orange-950/50 dark:text-orange-300' },
+  { key: 'openai', bar: 'bg-blue-600', text: 'text-zinc-700 dark:text-zinc-300', pill: 'bg-blue-50 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300' },
 ] as const;
 const pillOf = (providers: string[]) =>
   providers.length === 1 ? PROVIDERS.find((p) => p.key === providers[0])?.pill ?? 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
@@ -67,7 +69,7 @@ export default function AiUsageCard() {
   const range = f.range ? aiUsageRange(aiUsageDates(f.value.preset, f.range, f.today)) : null;
   const filtered = users.length + features.length + models.length + providers.length > 0;
 
-  const { data, error, isLoading, mutate } = useSWR(
+  const { data, error, isLoading, isValidating, mutate } = useSWR(
     range
       ? ['ai-usage', range.from, range.to, tz, users.join(','), features.join(','), models.join(','), providers.join(',')]
       : null,
@@ -78,6 +80,9 @@ export default function AiUsageCard() {
     { keepPreviousData: true },
   );
 
+  // A filter change keeps the last report on screen (dimmed) until the next arrives: `isLoading` stays true for a new
+  // key even while SWR hands back the kept data, so it can't decide between skeleton and data (that is `data`'s job).
+  const refreshing = isLoading && !!data;
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const groups = useMemo(() => groupRows(rows, groupBy), [rows, groupBy]);
   const byProvider = useMemo(() => new Map(groupRows(rows, 'provider').map((g) => [g.key, g])), [rows]);
@@ -138,8 +143,10 @@ export default function AiUsageCard() {
 
   return (
     <div className="space-y-4">
-      <StatsFilterBar f={f} before={selects} />
-      <section className="panel p-4 space-y-4">
+      <StatsFilterBar f={f} before={selects}>
+        {refreshing && <RefreshSpinner label="Loading AI usage…" className="mb-2.5" />}
+      </StatsFilterBar>
+      <section className="panel refresh-region p-4 space-y-4" aria-busy={refreshing || undefined}>
         <div>
           <h2 className="card-title">AI usage</h2>
           <p className="text-xs text-muted">Times in {tz}</p>
@@ -149,16 +156,13 @@ export default function AiUsageCard() {
           <p className="text-sm text-muted">{customError}</p>
         ) : error ? (
           // Any error, even with older data kept by SWR: that data belongs to the previous selection.
-          <div>
-            <p className="mb-3 text-sm text-muted">Couldn&rsquo;t load AI usage.</p>
-            <button type="button" className="btn-outline" onClick={() => mutate()}>
-              Retry
-            </button>
-          </div>
-        ) : isLoading || !data || !totals ? (
-          <div className="space-y-3">
-            <div className="skeleton h-16 w-full" />
-            <div className="skeleton h-[280px] w-full" />
+          <ErrorState compact title="Couldn't load AI usage" error={error} onRetry={() => void mutate()} retrying={isValidating} />
+        ) : !data || !totals ? (
+          // First load only: shaped like the tiles and the table.
+          <div className="space-y-3" aria-busy="true">
+            <span role="status" className="sr-only">Loading AI usage…</span>
+            <div aria-hidden="true" className="skeleton h-16 w-full animate-pulse" />
+            <div aria-hidden="true" className="skeleton h-[280px] w-full animate-pulse" />
           </div>
         ) : (
           <>
@@ -207,13 +211,15 @@ export default function AiUsageCard() {
             )}
 
             {rows.length === 0 ? (
-              <p className="text-sm text-muted">
-                {filtered ? 'No AI calls match these filters in this period.' : 'No AI calls in this period.'}
-              </p>
+              <EmptyState
+                compact
+                title={filtered ? 'No AI calls match these filters in this period.' : 'No AI calls in this period.'}
+                action={filtered ? <button type="button" className="btn-outline btn-sm" onClick={f.clear}>Clear filters</button> : undefined}
+              />
             ) : (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 className="text-sm font-medium text-strong">Spend by {groupBy}</h3>
+                  <h3 className="card-title">Spend by {groupBy}</h3>
                   <Segmented label="Group by" value={groupBy} options={GROUPS} onChange={changeGroup} />
                 </div>
                 <div className="table-wrap overflow-x-auto">

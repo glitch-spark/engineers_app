@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { importManualJobs, previewManualImport, type ManualImportPreview } from '../../api/endpoints';
+import { formatDate } from '../../lib/dates';
 import { messageOf, notify } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
+import Button from '../Button';
 import Modal from '../Modal';
+import { LoadingState } from '../states';
 
-const CANCEL = 'btn-outline text-sm';
-const PRIMARY = 'btn btn-primary text-sm';
 const PREVIEW_FAILED = "Couldn't read the manual sheet. Try again in a minute.";
 
 /** A 400 says what to fix (e.g. share the sheet with the service account); anything else (404 while a deploy rolls out,
@@ -63,16 +64,16 @@ export default function ManualImportDialog({ day, onClose, onAdded, onShowManual
   const rows = preview?.openRows ?? 0;
   const n = Math.min(rows, preview?.maxRows ?? rows); // one import takes at most maxRows
   const none = preview?.configured && n === 0;
-  const errorLine = error && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>;
+  const errorLine = error && <p role="alert" className="break-words text-sm text-red-700 dark:text-red-400">{error}</p>;
 
   return (
-    <Modal open onClose={onClose} title="Add from manual sheet" size="sm">
+    <Modal open onClose={onClose} title="Add from manual sheet" size="sm" busy={busy}>
       <div className="space-y-4 text-sm text-body">
-        {!preview && !error && <p className="text-muted">Reading the manual sheet…</p>}
+        {!preview && !error && <LoadingState size="sm" label="Reading the manual sheet…" />}
         {preview && !preview.configured && (
           <p>
             No manual sheet is set. Set its link in{' '}
-            <button type="button" className="link" onClick={() => { onClose(); onOpenScraper(); }}>Scraper ⚙ → Sheets</button>.
+            <button type="button" className="link" onClick={() => { onClose(); onOpenScraper(); }}>Scraper → Sheets</button>.
           </p>
         )}
         {none && <p>No new rows. Everything in the manual sheet is already imported.</p>}
@@ -86,24 +87,24 @@ export default function ManualImportDialog({ day, onClose, onAdded, onShowManual
             <dt className="text-muted">New rows</dt>
             <dd><b>{n}</b> (Status is empty){n < rows && <> · {n} of {rows} now; run again for the rest</>}</dd>
             <dt className="text-muted">Adds to</dt>
-            <dd>{day} · To tailor (approved)</dd>
+            <dd>{formatDate(day)} · To tailor (approved)</dd>
           </dl>
         )}
         {errorLine}
         <div className="flex justify-end gap-2">
           {none ? (
-            <button type="button" className={PRIMARY} onClick={onClose}>OK</button>
+            <Button onClick={onClose}>OK</Button>
           ) : previewFailed ? (
             <>
-              <button type="button" className={CANCEL} onClick={onClose}>Cancel</button>
-              <button type="button" className={PRIMARY} onClick={() => setAttempt((a) => a + 1)}>Try again</button>
+              <Button variant="outline" onClick={onClose}>Cancel</Button>
+              <Button onClick={() => setAttempt((a) => a + 1)}>Try again</Button>
             </>
           ) : (
             <>
-              <button type="button" className={CANCEL} onClick={onClose} disabled={busy}>Cancel</button>
-              <button type="button" className={PRIMARY} disabled={busy || !n} onClick={() => void add()}>
-                {busy ? 'Adding…' : n ? `Add ${n} ${n === 1 ? 'job' : 'jobs'}` : 'Add jobs'}
-              </button>
+              <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+              <Button busy={busy} busyLabel="Adding…" disabled={!n} onClick={() => void add()}>
+                {n ? `Add ${n} ${n === 1 ? 'job' : 'jobs'}` : 'Add jobs'}
+              </Button>
             </>
           )}
         </div>

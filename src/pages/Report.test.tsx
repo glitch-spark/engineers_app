@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import Report from './Report';
@@ -75,28 +75,35 @@ describe('Report view=setup', () => {
 });
 
 describe('Report setup grid with unpublished edits', () => {
-  const LEAVE = 'Leave without publishing? Your changes to this week will be lost.';
+  const question = () => screen.queryByRole('dialog', { name: 'Leave without publishing?' });
+  const answer = async (choice: 'Cancel' | 'Leave') => {
+    const dialog = await screen.findByRole('dialog', { name: 'Leave without publishing?' });
+    expect(dialog.textContent).toContain('Your changes to this week will be lost.');
+    fireEvent.click(within(dialog).getByRole('button', { name: choice }));
+    await waitFor(() => expect(question()).toBeNull());
+  };
 
-  it('asks before stepping the week or going back to Team; Cancel keeps the week and the edit', () => {
+  it('asks in an in-app dialog (not window.confirm) before stepping the week or going back to Team; Cancel keeps the week and the edit', async () => {
     auth.role = 'admin';
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const native = vi.spyOn(window, 'confirm');
     open('/plans?week=2026-11-16&view=setup');
     fireEvent.click(screen.getByRole('button', { name: 'Previous week' }));
-    expect(confirm).not.toHaveBeenCalled();
-    expect(screen.getByText('grid 2026-11-09')).toBeTruthy();
+    expect(await screen.findByText('grid 2026-11-09')).toBeTruthy();
+    expect(question()).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'edit' }));
     for (const name of ['Previous week', 'Next week', 'This week']) {
       fireEvent.click(screen.getByRole('button', { name }));
+      await answer('Cancel');
       expect(screen.getByText('grid 2026-11-09 edited')).toBeTruthy();
     }
     fireEvent.click(screen.getByRole('link', { name: '← Team' }));
+    await answer('Cancel');
     expect(screen.getByText('grid 2026-11-09 edited')).toBeTruthy();
-    expect(confirm).toHaveBeenCalledTimes(4);
-    expect(confirm).toHaveBeenCalledWith(LEAVE);
+    expect(native).not.toHaveBeenCalled();
 
-    confirm.mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
-    expect(screen.getByText('grid 2026-11-16')).toBeTruthy();
+    await answer('Leave');
+    expect(await screen.findByText('grid 2026-11-16')).toBeTruthy();
   });
 });

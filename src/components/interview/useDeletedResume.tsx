@@ -4,7 +4,9 @@ import * as api from '../../api/endpoints';
 import { ApiError } from '../../api/client';
 import type { InterviewResumeLink, ResumeMatch } from '../../api/endpoints';
 import Modal from '../Modal';
-import { notify } from '../../lib/notify';
+import Button from '../Button';
+import Spinner from '../Spinner';
+import { friendlyMessage, notify } from '../../lib/notify';
 import { KIND_LABEL, shortDay } from './CompanyMatchField';
 
 export type ResumeFile = { id: string; filename: string; uploadedAt: string | null };
@@ -52,6 +54,8 @@ export type DeletedResumeTarget = {
 
 const POLL_MS = 3000;
 const GENERATE_WAIT_MS = 5 * 60 * 1000;
+/** Polls that may fail in a row (a network blip) before the wait gives up; the job itself keeps running. */
+const POLL_MISSES = 3;
 const INTERVIEW_KEYS = ['interviews-list', 'interview-rounds', 'caller-rounds-list', 'interview'];
 
 /**
@@ -122,44 +126,66 @@ export function useDeletedResume(): { offer: (target: DeletedResumeTarget) => vo
     }
   };
 
-  const generate = async () => {
-    if (!target?.link.jobDescription) return;
-    setWorking('generate');
-    try {
-      const { jobId } = await api.enqueueResumeJob({
-        accountId: target.accountId,
-        company: target.company,
-        jobDescription: target.link.jobDescription,
-        jobUrl: target.link.jobUrl || undefined,
-      });
-      const deadline = Date.now() + GENERATE_WAIT_MS;
-      for (;;) {
-        await new Promise((r) => setTimeout(r, POLL_MS));
-        if (!alive.current) return;
-        const job = await api.getResumeJob(jobId);
-        if (job.status === 'completed') break;
-        if (job.status === 'failed') throw new Error(job.errorMessage || 'The resume could not be generated');
-        if (Date.now() > deadline) {
-          notify.info('The resume is still in the queue. When it shows in Generated resumes, link it from the interview.');
-          setTarget(null);
-          return;
-        }
+  /** Waits for a queued resume, then links it to the interview and saves it. 'queued': still waiting after 5 min. */
+  const waitAndLink = async (t: DeletedResumeTarget, jobId: string): Promise<'done' | 'queued'> => {
+    const deadline = Date.now() + GENERATE_WAIT_MS;
+    let misses = 0;
+    for (;;) {
+      await new Promise((r) => setTimeout(r, POLL_MS));
+      let job: Awaited<ReturnType<typeof api.getResumeJob>>;
+      try {
+        job = await api.getResumeJob(jobId);
+        misses = 0;
+      } catch (err) {
+        misses += 1;
+        if (misses >= POLL_MISSES) throw err;
+        continue;
       }
-      await relinkAndSave(target, `t:${jobId}`, target.link.filename);
-      notify.success('Resume generated, linked to the interview and downloaded');
-      setTarget(null);
-    } catch (err) {
-      notify.error(err, 'Could not generate the resume');
-    } finally {
-      if (alive.current) setWorking(null);
+      if (job.status === 'completed') break;
+      if (job.status === 'failed') throw new Error(job.errorMessage || 'The resume could not be generated');
+      if (Date.now() > deadline) return 'queued';
     }
+    await relinkAndSave(t, `t:${jobId}`, t.link.filename);
+    return 'done';
+  };
+
+  /** Queues the resume, then closes the dialog: the wait (a minute or more) goes on behind a progress toast, so nobody
+   *  is stuck in a dialog they can't leave. */
+  const generate = async () => {
+    const t = target;
+    if (!t?.link.jobDescription || working) return;
+    setWorking('generate');
+    let jobId: string;
+    try {
+      ({ jobId } = await api.enqueueResumeJob({
+        accountId: t.accountId,
+        company: t.company,
+        jobDescription: t.link.jobDescription,
+        jobUrl: t.link.jobUrl || undefined,
+      }));
+    } catch (err) {
+      notify.error(err, 'Could not start generating the resume');
+      if (alive.current) setWorking(null);
+      return;
+    }
+    if (alive.current) {
+      setWorking(null);
+      setTarget(null);
+    }
+    void notify.promise(waitAndLink(t, jobId), {
+      loading: 'Generating the resume… it takes about a minute',
+      success: (r) => (r === 'queued'
+        ? 'The resume is still in the queue. When it shows in Generated resumes, link it from the interview.'
+        : 'Resume generated, linked to the interview and downloaded'),
+      error: (err) => friendlyMessage(err, 'Could not generate the resume'),
+    }).catch(() => { /* shown by the toast */ });
   };
 
   const canGenerate = !!target?.canRelink && !!target.link.jobDescription;
   const close = () => { if (!working) setTarget(null); };
 
   const dialog = target && (
-    <Modal open onClose={close} title="Linked resume was deleted">
+    <Modal open onClose={close} busy={!!working} title="Linked resume was deleted">
       <div className="space-y-4 text-sm">
         <p>
           The brief is saved. The resume linked to this interview
@@ -167,7 +193,9 @@ export function useDeletedResume(): { offer: (target: DeletedResumeTarget) => vo
           deleted from Generated resumes.
         </p>
         {loading ? (
-          <p className="text-muted">Looking for other resumes…</p>
+          <p className="flex items-center gap-1.5 text-muted" role="status">
+            <Spinner size="xs" className="text-sky-600 dark:text-sky-400" /> Looking for other resumes…
+          </p>
         ) : (
           <>
             {matches.length > 0 && (
@@ -210,15 +238,17 @@ export function useDeletedResume(): { offer: (target: DeletedResumeTarget) => vo
           </p>
         )}
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="btn-outline" onClick={() => setTarget(null)} disabled={!!working}>Skip</button>
+          <Button variant="outline" onClick={() => setTarget(null)} disabled={!!working}>Skip</Button>
           {canGenerate && (
-            <button type="button" className="btn-outline" onClick={() => void generate()} disabled={!!working}>
-              {working === 'generate' ? 'Generating…' : 'Generate again'}
-            </button>
+            <Button variant="outline" onClick={() => void generate()} disabled={!!working && working !== 'generate'}
+              busy={working === 'generate'} busyLabel="Starting…">
+              Generate again
+            </Button>
           )}
-          <button type="button" className="btn" onClick={() => void download()} disabled={!!working || loading || !chosen}>
-            {working === 'download' ? 'Downloading…' : 'Download resume'}
-          </button>
+          <Button onClick={() => void download()} disabled={(!!working && working !== 'download') || loading || !chosen}
+            busy={working === 'download'} busyLabel="Downloading…">
+            Download resume
+          </Button>
         </div>
       </div>
     </Modal>

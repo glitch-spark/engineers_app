@@ -1,10 +1,19 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { ArrowRight, Loader2 } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useAuth } from '../auth/useAuth';
 import { ApiError, takeLoginReturn } from '../api/client';
-import { messageOf, notify } from '../lib/notify';
+import { friendlyMessage, notify } from '../lib/notify';
 import AuthShell from '../components/auth/AuthShell';
+import Spinner from '../components/Spinner';
+
+/** Fixed notices other pages can pass in router state (`{ notice: 'pending' }`). Text from the URL is never shown, so
+ *  a crafted link can't put its own words on the sign-in page. */
+const NOTICES = {
+  pending: 'Account created. An admin must approve your account before you can sign in.',
+  registered: 'Account created. Sign in with your username or email and your new password.',
+} as const;
+type NoticeKey = keyof typeof NOTICES;
 
 /** Where to go after signing in: the page the guard bounced us from, when it is a local path; else the dashboard. */
 function returnPath(state: unknown): string {
@@ -15,6 +24,11 @@ function returnPath(state: unknown): string {
   return '/dashboard';
 }
 
+function noticeFrom(state: unknown): NoticeKey | null {
+  const key = (state as { notice?: unknown } | null)?.notice;
+  return typeof key === 'string' && key in NOTICES ? (key as NoticeKey) : null;
+}
+
 export default function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -23,19 +37,25 @@ export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const params = new URLSearchParams(location.search);
-  const message = params.get('message');
+  // Read once: the notice is dropped from the history entry, so a reload doesn't show it again.
+  const [notice] = useState(() => noticeFrom(location.state));
+  const usernameRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (message) notify.success(message);
+    if (!noticeFrom(location.state)) return;
+    const { notice: _drop, ...rest } = (location.state ?? {}) as Record<string, unknown>;
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: Object.keys(rest).length ? rest : null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
 
     if (!username.trim() || !password.trim()) {
       setError('Enter both your username and password.');
+      (username.trim() ? passwordRef : usernameRef).current?.focus();
       return;
     }
 
@@ -49,28 +69,26 @@ export default function LoginPage() {
       if (err instanceof ApiError && err.status === 401) {
         setError('Invalid username or password. Please try again.');
       } else {
-        setError(messageOf(err, 'An unexpected error occurred. Please try again.'));
+        setError(friendlyMessage(err, "Couldn't sign you in. Try again."));
       }
-    } finally {
       setIsLoading(false);
+      // The fields were only read-only (never disabled) while signing in, so focus is still in the form: put it on
+      // the password, ready to type again.
+      requestAnimationFrame(() => {
+        passwordRef.current?.focus();
+        passwordRef.current?.select();
+      });
     }
   };
 
   return (
-    <AuthShell
-      mode="login"
-      title="Welcome back"
-      subtitle="Sign in with your username or email."
-      footer={
-        <p className="auth-footer">
-          By signing in, you agree to our{' '}
-          <a href="#" className="auth-footer-link">Terms</a>
-          {' '}and{' '}
-          <a href="#" className="auth-footer-link">Privacy Policy</a>.
-        </p>
-      }
-    >
-      <form onSubmit={submit} className="space-y-5" noValidate>
+    <AuthShell mode="login" title="Welcome back" subtitle="Sign in with your username or email.">
+      <form onSubmit={submit} className="space-y-5" noValidate aria-busy={isLoading || undefined}>
+        {notice && (
+          <p role="status" className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-sm text-sky-800">
+            {NOTICES[notice]}
+          </p>
+        )}
         {error && (
           <p id="login-error" role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
             {error}
@@ -79,42 +97,51 @@ export default function LoginPage() {
         <div className="space-y-1.5">
           <label htmlFor="username" className="auth-label">Username or email</label>
           <input
+            ref={usernameRef}
             id="username"
+            name="username"
             className="auth-input"
             placeholder="you@company.com"
             type="text"
             autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="next"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             required
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? 'login-error' : undefined}
-            disabled={isLoading}
+            readOnly={isLoading}
           />
         </div>
 
         <div className="space-y-1.5">
           <label htmlFor="password" className="auth-label">Password</label>
           <input
+            ref={passwordRef}
             id="password"
+            name="password"
             className="auth-input"
             placeholder="Your password"
             type="password"
             autoComplete="current-password"
+            enterKeyHint="go"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? 'login-error' : undefined}
-            disabled={isLoading}
+            readOnly={isLoading}
           />
         </div>
 
-        <button type="submit" className="auth-btn-primary w-full" disabled={isLoading}>
+        <button type="submit" className="auth-btn-primary w-full" disabled={isLoading} aria-busy={isLoading || undefined}>
           {isLoading ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-              Signing in
+              <Spinner size="sm" />
+              Signing in…
             </>
           ) : (
             <>
@@ -128,7 +155,7 @@ export default function LoginPage() {
       <div className="auth-divider">
         <p className="auth-muted mb-4 text-center text-sm">New here?</p>
         <Link to="/register" className="auth-btn-secondary w-full">
-          Create an account
+          Create account
         </Link>
       </div>
     </AuthShell>

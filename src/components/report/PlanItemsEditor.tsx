@@ -39,7 +39,7 @@ export function OptionsField({ options, label, onChange }: { options: string[]; 
           onChange={(e) => set(e.target.value)}
         />
         {PRESETS.map((p) => (
-          <button key={p} type="button" className="btn-outline text-xs" onClick={() => set(p)}>{p}</button>
+          <button key={p} type="button" className="btn-outline btn-sm" onClick={() => set(p)}>{p}</button>
         ))}
       </div>
       {error && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</p>}
@@ -78,7 +78,7 @@ export default function PlanItemsEditor({
   };
 
   const readOnlyRow = ({ item, index }: { item: PlanItemIn; index: number }, locked: boolean) => (
-    <li key={item.id ?? index} className="text-sm text-body">
+    <li key={item.id ?? index} className="break-words text-sm text-body">
       {locked && <span role="img" aria-label="Set by your admin" title="Set by your admin" className="mr-1">🔒</span>}
       {item.text}
       {item.kind === 'choice' && !!item.options?.length && <span className="text-xs text-muted"> · {item.options.join(' / ')}</span>}
@@ -111,15 +111,17 @@ export default function PlanItemsEditor({
             placeholder="Describe it"
             aria-label={`${label} item ${editable.findIndex((x) => x.index === index) + 1}`}
             onChange={(e) => update(index, { text: e.target.value })}
+            // Enter adds the next row, but not while an IME is composing (Enter then confirms the characters;
+            // Modern Web Guidance ime-safe-enter-submit).
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 add();
               }
             }}
           />
           <select
-            className="input !w-24 shrink-0"
+            className="input w-24 shrink-0"
             value={item.kind}
             aria-label={`${label} item ${editable.findIndex((x) => x.index === index) + 1} kind`}
             onChange={(e) => {
@@ -140,7 +142,7 @@ export default function PlanItemsEditor({
                 type="number"
                 min={0}
                 step={item.kind === 'hours' ? 0.5 : 1}
-                className="input !w-20 shrink-0"
+                className="input w-20 shrink-0"
                 value={item.target ?? ''}
                 aria-label={`${label} item ${editable.findIndex((x) => x.index === index) + 1} target`}
                 onChange={(e) => update(index, { target: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })}
@@ -150,7 +152,7 @@ export default function PlanItemsEditor({
           )}
           {scope === 'routine' && (
             <select
-              className="input !w-28 shrink-0"
+              className="input w-28 shrink-0"
               aria-label={`${label} item ${editable.findIndex((x) => x.index === index) + 1} days`}
               value={JSON.stringify(normDays(item.days))}
               onChange={(e) => update(index, { days: JSON.parse(e.target.value) as Days })}
@@ -168,8 +170,8 @@ export default function PlanItemsEditor({
         </div>
       ))}
       {live.length < MAX_ITEMS && (
-        <button type="button" className="btn-outline text-xs" onClick={add}>
-          <Plus size={14} className="mr-1" aria-hidden /> {lockedFor ? 'Add my item' : 'Add item'}
+        <button type="button" className="btn-outline btn-sm" onClick={add}>
+          <Plus size={14} aria-hidden /> {lockedFor ? 'Add my item' : 'Add item'}
         </button>
       )}
     </div>

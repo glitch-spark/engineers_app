@@ -37,24 +37,24 @@ export default function ProfilesBand({ whose, mine, all, rangeLabel, total, from
   const head = bandHeading({ whose, total, withBids: mine.profiles, allWithBids: all.profiles, rangeLabel, from, to });
   const tops = regionTops ? regionTopLines(regionTops, benchTops) : [];
   return (
-    <section className="panel p-4 space-y-4" aria-label="Your profiles compared with the platform average">
+    <section className="panel p-4 space-y-4" aria-label={`${whose} profiles compared with the platform average`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="text-sm font-medium">{head.title}</h2>
           <p className="text-xs text-muted">{head.note}</p>
         </div>
-        <span className="rounded-full bg-black/5 px-2.5 py-1 text-xs text-muted dark:bg-white/10">{head.dates}</span>
+        <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-xs text-muted dark:bg-zinc-800">{head.dates}</span>
       </div>
       <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {cells.map((c) => <CompareCell key={c.key} c={c} />)}
       </dl>
       {tops.length > 0 && (
-        <div className="border-t border-black/5 pt-3 dark:border-white/10">
+        <div className="border-t border-zinc-200/80 pt-3 dark:border-zinc-800">
           <h3 className="text-xs font-medium text-muted">Top profiles</h3>
           <div className="mt-2 overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="text-left text-[11px] text-muted">
+                <tr className="text-left text-micro text-muted">
                   <th className="py-1 pr-3 font-normal" scope="col"><span className="sr-only">Region</span></th>
                   <th className="py-1 pr-3 font-normal" scope="col">Most interviews</th>
                   <th className="py-1 pr-3 font-normal" scope="col"><span className="sr-only">vs the platform</span></th>
@@ -64,7 +64,7 @@ export default function ProfilesBand({ whose, mine, all, rangeLabel, total, from
               </thead>
               <tbody>
                 {tops.map((t) => (
-                  <tr key={t.region} className="border-t border-black/5 dark:border-white/5">
+                  <tr key={t.region} className="border-t border-zinc-100 dark:border-zinc-800/60">
                     <th scope="row" className="py-1.5 pr-3 text-left font-medium">{t.label}</th>
                     <td className="py-1.5 pr-3 whitespace-nowrap">
                       {t.most ? <TopName id={t.most.accountId} name={t.most.name} value={t.most.text} /> : <span className="text-muted">—</span>}

@@ -1,14 +1,9 @@
 import type { InterviewStageEntry } from '../../api/endpoints';
-import { interviewStatusLabel, normalizeInterviewStatus, stageLabel } from '../../lib/stageBadge';
+import { STATUS_DOT, interviewStatusLabel, normalizeInterviewStatus, stageLabel } from '../../lib/stageBadge';
 import { formatInZone } from '../../lib/interviewTimezone';
 
-export const STATUS_DOT: Record<string, string> = {
-  scheduled: 'bg-blue-500',
-  completed: 'bg-zinc-400',
-  passed: 'bg-emerald-500',
-  rejected: 'bg-red-500',
-  canceled: 'bg-zinc-300 dark:bg-zinc-600',
-};
+/** The status dot colours (one map for the whole area; it lives with the status badges). */
+export { STATUS_DOT };
 
 function shortDate(iso: string | null | undefined, tz: string): string {
   if (!iso) return '';
@@ -16,7 +11,7 @@ function shortDate(iso: string | null | undefined, tz: string): string {
   return isNaN(d.getTime()) ? '' : formatInZone(d, tz, { month: 'short', day: 'numeric' });
 }
 
-/** One dot per round, oldest first, coloured by status. */
+/** One dot per round, oldest first, coloured by status (the label names each round's status). */
 export default function RoundTrail({ rounds, tz }: { rounds: InterviewStageEntry[]; tz: string }) {
   if (!rounds.length) return <span className="text-muted">—</span>;
   const label = rounds
@@ -28,7 +23,7 @@ export default function RoundTrail({ rounds, tz }: { rounds: InterviewStageEntry
         <span
           key={r.id}
           title={`${stageLabel(r.stage)} · ${interviewStatusLabel(r.status)} · ${shortDate(r.scheduledAt, tz)}`}
-          className={`h-2 w-2 rounded-full ${STATUS_DOT[normalizeInterviewStatus(r.status)] ?? 'bg-zinc-300'}`}
+          className={`h-2 w-2 rounded-full ${STATUS_DOT[normalizeInterviewStatus(r.status)] ?? 'bg-zinc-300 dark:bg-zinc-600'}`}
         />
       ))}
     </span>

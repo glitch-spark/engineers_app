@@ -47,7 +47,7 @@ export default function RoundFields({
   const req = <span className="text-red-700 dark:text-red-400" aria-hidden> *</span>;
   const durations = DURATION_OPTIONS.includes(round.durationMin)
     ? DURATION_OPTIONS
-    : [...DURATION_OPTIONS, round.durationMin].sort((a, b) => a - b);
+    : [...DURATION_OPTIONS, round.durationMin].toSorted((a, b) => a - b);
   // Abbreviation for the round's own date (EST vs EDT), in the chosen zone.
   const tzLabel = zoneAbbrev(round.date ? fromZoned(round.date, round.time || '12:00', tz) : new Date(), tz);
   const noteCopy = statusNotePrompt(round.status);
@@ -55,14 +55,14 @@ export default function RoundFields({
 
   return (
     <fieldset className="space-y-3">
-      <legend className="text-xs font-semibold uppercase tracking-wide text-muted mb-2">{legend}</legend>
+      <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{legend}</legend>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label htmlFor={id('stage')} className="block text-sm font-medium mb-1">Stage{req}</label>
-          <StagePicker id={id('stage')} value={round.stage} onChange={(v) => onChange({ stage: v })} disabled={disabled} />
+          <label htmlFor={id('stage')} className="form-label mb-1 block">Stage{req}</label>
+          <StagePicker id={id('stage')} value={round.stage} onChange={(v) => onChange({ stage: v })} disabled={disabled} required />
         </div>
         <div>
-          <label htmlFor={id('status')} className="block text-sm font-medium mb-1">Status</label>
+          <label htmlFor={id('status')} className="form-label mb-1 block">Status</label>
           <Select
             id={id('status')}
             value={round.status}
@@ -79,31 +79,34 @@ export default function RoundFields({
       )}
       {noteCopy && (
         <div>
-          <label htmlFor={id('status-note')} className="block text-sm font-medium mb-1">{noteCopy.label}</label>
-          <textarea id={id('status-note')} className="input min-h-[72px]" value={round.statusNote} disabled={disabled}
+          <label htmlFor={id('status-note')} className="form-label mb-1 block">{noteCopy.label}</label>
+          <textarea id={id('status-note')} className="input min-h-[72px] max-h-72 [field-sizing:content]" value={round.statusNote} disabled={disabled}
             maxLength={STATUS_NOTE_MAX} placeholder={noteCopy.placeholder}
             onChange={(e) => onChange({ statusNote: e.target.value })} />
         </div>
       )}
-      <div className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3">
+      {/* Phones: Date and Start side by side, Duration on its own line (three columns leave ~70 px for the time). */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <div>
-          <label htmlFor={id('date')} className="block text-sm font-medium mb-1">Date{req}</label>
-          <input id={id('date')} className="input" type="date" value={round.date} disabled={disabled}
+          <label htmlFor={id('date')} className="form-label mb-1 block">Date{req}</label>
+          <input id={id('date')} className="input" type="date" value={round.date} disabled={disabled} aria-required
             onChange={(e) => onChange({ date: e.target.value })} />
         </div>
         <div>
-          <label htmlFor={id('time')} className="block text-sm font-medium mb-1">
-            Start{req} {tzLabel && <span className="text-xs font-normal text-muted">({tzLabel})</span>}
+          <label htmlFor={id('time')} className="form-label mb-1 block">
+            Start{req} {tzLabel && <span className="font-normal text-muted">({tzLabel})</span>}
           </label>
-          <input id={id('time')} className="input tabular-nums" type="time" step={300} value={round.time} disabled={disabled}
+          <input id={id('time')} className="input tabular-nums" type="time" step={300} value={round.time} disabled={disabled} aria-required
             onChange={(e) => onChange({ time: e.target.value })} />
         </div>
-        <div>
-          <label htmlFor={id('duration')} className="block text-sm font-medium mb-1">Duration</label>
-          <select id={id('duration')} className="select focus-ring w-full" value={round.durationMin} disabled={disabled}
-            onChange={(e) => onChange({ durationMin: Number(e.target.value) })}>
-            {durations.map((m) => <option key={m} value={m}>{durationLabel(m)}</option>)}
-          </select>
+        <div className="col-span-2 sm:col-span-1">
+          <label htmlFor={id('duration')} className="form-label mb-1 block">Duration</label>
+          <div className="select-wrapper">
+            <select id={id('duration')} className="select focus-ring w-full pr-8" value={round.durationMin} disabled={disabled}
+              onChange={(e) => onChange({ durationMin: Number(e.target.value) })}>
+              {durations.map((m) => <option key={m} value={m}>{durationLabel(m)}</option>)}
+            </select>
+          </div>
         </div>
       </div>
       {reschedule && (
@@ -114,7 +117,7 @@ export default function RoundFields({
         <RoundDetailsFields round={round} onChange={onChange} disabled={disabled} idPrefix={idPrefix} />
       ) : (
         <div>
-          <label htmlFor={id('interviewer')} className="block text-sm font-medium mb-1">Interviewer</label>
+          <label htmlFor={id('interviewer')} className="form-label mb-1 block">Interviewer</label>
           <input id={id('interviewer')} className="input" value={round.interviewerName} disabled={disabled}
             placeholder="Name of the interviewer or recruiter"
             onChange={(e) => onChange({ interviewerName: e.target.value })} />
@@ -122,8 +125,8 @@ export default function RoundFields({
       )}
       <CallerFields round={round} onChange={onChange} disabled={disabled} idPrefix={idPrefix} callerEditable={callerEditable} ownerId={ownerId} />
       <div>
-        <label htmlFor={id('note')} className="block text-sm font-medium mb-1">Notes</label>
-        <textarea id={id('note')} className="input min-h-[72px]" value={round.note} disabled={disabled}
+        <label htmlFor={id('note')} className="form-label mb-1 block">Notes</label>
+        <textarea id={id('note')} className="input min-h-[72px] max-h-80 [field-sizing:content]" value={round.note} disabled={disabled}
           onChange={(e) => onChange({ note: e.target.value })} />
       </div>
     </fieldset>

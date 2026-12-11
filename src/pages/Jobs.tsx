@@ -1,14 +1,16 @@
 import { useCallback, useId, useState } from 'react';
-import { ArrowLeft, ChevronDown, Plus } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Plus, Settings } from 'lucide-react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import useSWR, { useSWRConfig } from 'swr';
 import {
   type JobDay, type JobsStep, getJobsSettings, getScrapeDay, listAccounts, listJobDays, listJobAppliesResumeModels, syncJobDay, syncJobs,
 } from '../api/endpoints';
 import ActionMenu from '../components/ActionMenu';
-import LoadingSpinner from '../components/LoadingSpinner';
+import Button from '../components/Button';
+import { SkeletonText } from '../components/LoadingSpinner';
 import PageHeader from '../components/PageHeader';
 import SidePanel from '../components/SidePanel';
+import { LoadingState } from '../components/states';
 import DayReview from '../components/jobScraper/DayReview';
 import { Dropdown, ROW } from '../components/jobScraper/DayFilters';
 import ScraperControls from '../components/jobScraper/ScraperControls';
@@ -21,8 +23,9 @@ import StepTable from '../components/jobs/StepTable';
 import DaysOverview from '../components/jobs/DaysOverview';
 import StepTabs, { API_STEP, STEPS, type Step } from '../components/jobs/StepTabs';
 import { SKIP_SM } from '../components/jobScraper/reviewFacts';
+import { formatDate } from '../lib/dates';
 import { teamDay } from '../lib/jobScraperFilters';
-import { messageOf, notify } from '../lib/notify';
+import { friendlyMessage, notify } from '../lib/notify';
 
 const NO_REVALIDATE = { revalidateOnFocus: false, revalidateOnReconnect: false } as const;
 const isStep = (s: string | null): s is Step => STEPS.includes(s as Step);
@@ -61,7 +64,7 @@ export default function Jobs() {
   const listMode = !rawStep && !dayParam; // `/jobs`: the days list; `?day=` opens that day's pipeline
 
   const { data: days, error: daysError } = useSWR(['jobs-days'], () => listJobDays(30), NO_REVALIDATE);
-  const { error: syncError } = useSWR(['jobs-sync-all'], syncJobs, {
+  const { error: syncError, mutate: retrySync, isValidating: syncing } = useSWR(['jobs-sync-all'], syncJobs, {
     ...NO_REVALIDATE, shouldRetryOnError: false, onSuccess: (r) => { if (r.added || r.changed) void mutate(MOVED); },
   });
   // `?day=` alone opens the first step with work: To review, else the first of To tailor / To prepare / To apply / Applied.
@@ -79,7 +82,7 @@ export default function Jobs() {
   });
   const scopeDay = dayParam || (step === 'review' && reviewDay) || ''; // a table step always has `?day=` (see the redirect below)
   const { data: info } = useSWR(reviewDay && !listMode ? ['job-scraper-day', reviewDay] as const : null, () => getScrapeDay(reviewDay!));
-  const { data: settings } = useSWR(['jobs-settings'], getJobsSettings);
+  const { data: settings, error: settingsError, mutate: retrySettings, isValidating: settingsLoading } = useSWR(['jobs-settings'], getJobsSettings);
   const { data: accounts } = useSWR(['jobs-profiles'], () => listAccounts({ limit: 200 }));
   const { data: models } = useSWR(['jobs-resume-models'], () => listJobAppliesResumeModels());
   const modelId = settings && (settings.resumeModel ?? settings.defaults.resumeModel);
@@ -88,7 +91,8 @@ export default function Jobs() {
   // the days list's live counts for the day (all profiles; refreshed after an approve). On a table step they are the
   // latest table response for its filters; while a new scope loads the last counts stay (no blank pills).
   const scope = `${filterDay}|${profile}`;
-  const tableKey = `${step}|${scope}`;
+  // A new step or day is a new table; a Profile change keeps it, so its rows stay (dimmed) while the next ones load.
+  const tableKey = `${step}|${filterDay}`;
   const [table, setTable] = useState<{ scope: string; counts: Record<JobsStep, number> } | null>(null);
   const onCounts = useCallback((counts: Record<JobsStep, number>) => setTable({ scope, counts }), [scope]);
   const mine = days?.filter((d) => d.day === scopeDay).reduce((m, d) => ({
@@ -121,16 +125,17 @@ export default function Jobs() {
   }
 
   // The day page's header: a back button to the days list and the day.
+  const dayLabel = scopeDay ? formatDate(scopeDay) : '';
   const dayHeading = (
     <>
       <Link to="/jobs" className="shell-icon-btn h-9 w-9 flex-shrink-0" aria-label="Back to all days" onClick={discard.link(() => setParams({}))}>
         <ArrowLeft className="h-5 w-5" aria-hidden />
       </Link>
-      <h1 className="page-title truncate">{scopeDay}</h1>
+      <h1 className="page-title truncate">{scopeDay ? <time dateTime={scopeDay}>{dayLabel}</time> : 'Job pipeline'}</h1>
     </>
   );
   // One labelled button at the row's end (its menu opens under it, never over the sidebar).
-  const addJobs = <ActionMenu label="Add jobs" className={`${SKIP_SM} inline-flex items-center gap-1 !font-medium`} items={[
+  const addJobs = <ActionMenu label="Add jobs" className={`${SKIP_SM} gap-1 font-medium`} items={[
     { label: 'From team manual sheet', hint: 'New rows, approved for the whole team', onSelect: () => setAddingManual(true) },
     { label: 'From another sheet…', hint: 'New rows on To review, to approve', onSelect: () => setImporting(true) },
   ]}><Plus size={14} aria-hidden />Add jobs<ChevronDown size={14} aria-hidden /></ActionMenu>;
@@ -166,29 +171,40 @@ export default function Jobs() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={dayMode ? `Job pipeline · ${scopeDay}` : 'Job pipeline'} heading={dayMode ? dayHeading : undefined} action={<>
-        <button type="button" className="btn btn-outline" onClick={() => setScraper(true)}>Scraper ⚙</button>
+      <PageHeader title={dayMode && scopeDay ? `Job pipeline · ${dayLabel}` : 'Job pipeline'} heading={dayMode ? dayHeading : undefined} action={<>
+        <Button variant="outline" icon={<Settings className="h-4 w-4" aria-hidden />} onClick={() => setScraper(true)}>Scraper</Button>
       </>} />
       <SidePanel open={scraper} wide title="Scraper" onClose={() => setScraper(false)}>{scraper && <ScraperControls sites={[]} />}</SidePanel>
       {addingManual && reviewDay && <ManualImportDialog day={reviewDay} onClose={() => setAddingManual(false)} onAdded={() => manualAdded(reviewDay)}
         onShowManual={() => showManual(reviewDay)} onOpenScraper={() => setScraper(true)} />}
       {importing && reviewDay && <ImportSheetDialog day={reviewDay} onClose={() => setImporting(false)} onImported={() => manualAdded(reviewDay)} />}
-      {syncError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn't bring in newly approved jobs: {messageOf(syncError, 'unknown error')}</p>}
-      {!listMode && !onTable && profile && <p className="text-[13px] text-muted">Step counts: all profiles</p>}
-      {listMode ? <DaysOverview onOpen={(day) => setParams({ day })} /> : pending ? <LoadingSpinner className="p-6" text="Loading..." /> : (
+      {syncError && (
+        <div role="alert" className="alert-error flex flex-wrap items-center justify-between gap-2 py-2.5">
+          <span>Couldn't bring in newly approved jobs: {friendlyMessage(syncError, 'check your connection and try again.')}</span>
+          <Button variant="outline" size="sm" busy={syncing} busyLabel="Retrying…" onClick={() => void retrySync()}>Retry</Button>
+        </div>
+      )}
+      {!listMode && !onTable && profile && <p className="text-sm text-muted">Step counts: all profiles</p>}
+      {listMode ? <DaysOverview onOpen={(day) => setParams({ day })} /> : pending ? <LoadingState label="Loading the day…" /> : (
       <div className="space-y-4">
       <StepTabs value={step} counts={counts} onChange={goStep}>
         {step === 'review' ? (
           reviewDay ? (
             <DayReview day={reviewDay} discard={discard} onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)}
               actions={<>{addJobs}<ActionMenu label="More actions" className={SKIP_SM} items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} /></>} />
-          ) : <LoadingSpinner className="p-6" text="Loading..." />
+          ) : <LoadingState label="Loading the day…" />
         ) : (
           <div className="space-y-4">
-            {step === 'ready' && settings && (
+            {/* The settings line has its height before it loads, so the table under it doesn't jump. */}
+            {step === 'ready' && (settings ? (
               <SettingsBar settings={settings} profileCount={accounts?.accounts.length ?? 0}
                 modelLabel={models?.models.find((m) => m.id === modelId)?.label ?? modelId} onChange={() => setDrawer(true)} />
-            )}
+            ) : settingsError ? (
+              <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-700 dark:text-red-400">
+                Couldn't load your settings (profiles, model, minimum match).
+                <Button variant="outline" size="sm" busy={settingsLoading} busyLabel="Retrying…" onClick={() => void retrySettings()}>Retry</Button>
+              </p>
+            ) : <SkeletonText lines={1} className="h-8 max-w-xl py-2" />)}
             <StepTable key={tableKey} day={filterDay} step={API_STEP[step]} minMatch={settings?.minMatch ?? 80} profile={profile} leading={filters}
               discard={discard} filtered={!!profile} onClearFilters={clearFilters}
               modelCostUsd={models?.models.find((m) => m.id === modelId)?.estCostUsd ?? null}

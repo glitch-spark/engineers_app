@@ -1,10 +1,39 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Plus, Star, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Plus, Star, Trash2, X } from 'lucide-react';
 import type { PromptRole, ResumePrompt } from '../../api/endpoints';
+import Button from '../Button';
 import ConfirmDialog from '../ConfirmDialog';
 import ResumePromptField from '../ResumePromptField';
+import Tabs from '../Tabs';
 import TemplatePane from './TemplatePane';
 import { MAX_PROMPTS, MAX_PROMPT_NAME, NO_ROLE_LABEL, PROMPT_ROLES, PROMPT_ROLE_LABEL, newPromptId, unitRoles } from './promptRoles';
+
+/** A unit's tab: its name, plus the default star, an unsaved dot and an error mark, each with words for screen readers. */
+function UnitTabLabel({ unit, isDefault, dirty, error }: { unit: ResumePrompt; isDefault: boolean; dirty: boolean; error: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {error && (
+        <>
+          <AlertTriangle className="h-3.5 w-3.5 text-red-700 dark:text-red-400" aria-hidden />
+          <span className="sr-only">Has errors: </span>
+        </>
+      )}
+      <span className="max-w-[14rem] truncate">{unit.name.trim() || 'Untitled'}</span>
+      {isDefault && (
+        <>
+          <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" aria-hidden />
+          <span className="sr-only">(default)</span>
+        </>
+      )}
+      {dirty && (
+        <>
+          <span className="text-sky-600 dark:text-sky-400" aria-hidden title="Unsaved changes">•</span>
+          <span className="sr-only">(unsaved changes)</span>
+        </>
+      )}
+    </span>
+  );
+}
 
 /**
  * A profile's tailoring units: a tab per unit (★ default, • unsaved); the selected unit's name, role marks, default
@@ -73,148 +102,133 @@ export default function ResumeUnitsEditor({
   const setRoles = (next: PromptRole[]) => update({ roles: next, role: null });
 
   return (
-    <div className="space-y-4">
-      {/* Tab bar: the units, on a line that separates them from the selected unit below */}
-      <div role="tablist" aria-label="Resume units" className="flex flex-wrap items-end gap-1 border-b border-zinc-200 dark:border-zinc-700">
-        {prompts.map((p) => {
-          const active = p.id === current.id;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => select(p.id)}
-              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
-                active
-                  ? 'border-sky-600 text-sky-800 dark:border-sky-400 dark:text-sky-200'
-                  : 'border-transparent text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-              } ${errors[p.id] ? 'text-red-700 dark:text-red-400' : ''}`}
-            >
-              <span className="max-w-[14rem] truncate">{p.name.trim() || 'Untitled'}</span>
-              {p.id === defaultId && <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" aria-label="default" />}
-              {dirtyIds.has(p.id) && (
-                <span className="text-sky-600 dark:text-sky-400" title="Unsaved changes" aria-label="unsaved changes">
-                  •
-                </span>
-              )}
-            </button>
-          );
-        })}
-        {prompts.length < MAX_PROMPTS && (
-          <button type="button" onClick={add} className="btn-outline btn-sm mb-1.5 ml-2">
-            <Plus className="h-3.5 w-3.5" aria-hidden /> Add unit
-          </button>
-        )}
-      </div>
-
-      {/* The selected unit: its name, roles and default / delete, then its template, prompt and Eval cards */}
-      <div className="flex flex-wrap items-end gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-700">
-        <div className="min-w-[14rem] flex-1 sm:max-w-xs">
-          <label htmlFor={`${ids}-name`} className="form-label">
-            Name
-          </label>
-          <input
-            id={`${ids}-name`}
-            ref={nameRef}
-            className="input"
-            value={current.name}
-            maxLength={MAX_PROMPT_NAME + 20}
-            onChange={(e) => update({ name: e.target.value })}
-            aria-invalid={!!error}
-            aria-describedby={error ? 'prompt-name-error' : undefined}
-          />
+    <div className="space-y-3">
+      {/* The button sits outside the tab list (a tab list holds only tabs). */}
+      {prompts.length < MAX_PROMPTS && (
+        <div className="flex justify-end">
+          <Button variant="outline" size="sm" icon={<Plus className="h-3.5 w-3.5" aria-hidden />} onClick={add}>
+            New unit
+          </Button>
         </div>
-        <div className="min-w-[16rem] flex-1">
-          <span id={`${ids}-roles`} className="form-label">
-            Roles
-          </span>
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-labelledby={`${ids}-roles`}>
-            {roles.length === 0 && <span className="text-sm text-muted">{NO_ROLE_LABEL}</span>}
-            {roles.map((r) => (
-              <span
-                key={r}
-                className="inline-flex items-center gap-1 rounded-md bg-violet-100 py-0.5 pl-2 pr-1 text-xs font-semibold text-violet-800 dark:bg-violet-950/60 dark:text-violet-200"
-              >
-                {PROMPT_ROLE_LABEL[r]}
-                <button
-                  type="button"
-                  className="rounded p-0.5 hover:bg-violet-200 dark:hover:bg-violet-900"
-                  onClick={() => setRoles(roles.filter((x) => x !== r))}
-                  aria-label={`Remove role ${PROMPT_ROLE_LABEL[r]}`}
-                >
-                  <X className="h-3 w-3" aria-hidden />
-                </button>
+      )}
+      <Tabs
+        tabs={prompts.map((p) => ({
+          key: p.id,
+          label: <UnitTabLabel unit={p} isDefault={p.id === defaultId} dirty={dirtyIds.has(p.id)} error={!!errors[p.id]} />,
+        }))}
+        value={current.id}
+        onChange={select}
+        ariaLabel="Resume units"
+        navGap="mb-4"
+      >
+        <div className="space-y-4">
+          {/* The selected unit: its name, roles and default / delete, then its template and prompt cards */}
+          <div className="flex flex-wrap items-end gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-700">
+            <div className="min-w-[14rem] flex-1 sm:max-w-xs">
+              <label htmlFor={`${ids}-name`} className="form-label">
+                Name
+              </label>
+              <input
+                id={`${ids}-name`}
+                ref={nameRef}
+                className="input"
+                value={current.name}
+                maxLength={MAX_PROMPT_NAME + 20}
+                autoComplete="off"
+                onChange={(e) => update({ name: e.target.value })}
+                aria-invalid={!!error}
+                aria-describedby={error ? `${ids}-name-error` : undefined}
+              />
+            </div>
+            <div className="min-w-[16rem] flex-1">
+              <span id={`${ids}-roles`} className="form-label">
+                Roles
               </span>
-            ))}
-            {roles.length < PROMPT_ROLES.length && (
-              <select
-                className="input !w-auto shrink-0 py-1 text-xs"
-                value=""
-                aria-label="Add role"
-                onChange={(e) => e.target.value && setRoles([...roles, e.target.value as PromptRole])}
-              >
-                <option value="">+ role</option>
-                {PROMPT_ROLES.filter((r) => !roles.includes(r)).map((r) => (
-                  <option key={r} value={r}>
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-labelledby={`${ids}-roles`}>
+                {roles.length === 0 && <span className="text-sm text-muted">{NO_ROLE_LABEL}</span>}
+                {roles.map((r) => (
+                  <span
+                    key={r}
+                    className="inline-flex items-center gap-0.5 badge-role gap-0.5 pl-2 pr-0.5 font-semibold"
+                  >
                     {PROMPT_ROLE_LABEL[r]}
-                  </option>
+                    {/* A 24 px target around the 12 px icon (WCAG 2.5.8), without making the chip taller. */}
+                    <button
+                      type="button"
+                      className="-my-1 inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded hover:bg-violet-200 dark:hover:bg-violet-900"
+                      onClick={() => setRoles(roles.filter((x) => x !== r))}
+                      aria-label={`Remove role ${PROMPT_ROLE_LABEL[r]}`}
+                    >
+                      <X className="h-3 w-3" aria-hidden />
+                    </button>
+                  </span>
                 ))}
-              </select>
+                {roles.length < PROMPT_ROLES.length && (
+                  <select
+                    className="input w-auto shrink-0 py-1 text-xs"
+                    value=""
+                    aria-label="Add role"
+                    onChange={(e) => e.target.value && setRoles([...roles, e.target.value as PromptRole])}
+                  >
+                    <option value="">+ role</option>
+                    {PROMPT_ROLES.filter((r) => !roles.includes(r)).map((r) => (
+                      <option key={r} value={r}>
+                        {PROMPT_ROLE_LABEL[r]}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+            {!isDefault && (
+              <Button variant="outline" size="sm" icon={<Star className="h-3.5 w-3.5" aria-hidden />} onClick={() => onChange(prompts, current.id)}>
+                Set as default
+              </Button>
             )}
+            <Button variant="outline" size="sm" icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />} onClick={() => setConfirmDelete(true)}>
+              Delete
+            </Button>
+          </div>
+          {error && (
+            <p id={`${ids}-name-error`} className="text-xs text-red-700 dark:text-red-400">
+              {error}
+            </p>
+          )}
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <section aria-label="Tailor draft (HTML template)" className="card-compact flex min-w-0 flex-col">
+              <TemplatePane
+                html={current.templateHtml ?? ''}
+                name={current.templateName ?? ''}
+                onChange={(templateHtml, templateName) => update({ templateHtml, templateName })}
+              />
+            </section>
+            <section aria-label="Prompt" className="card-compact flex min-w-0 flex-col">
+              <ResumePromptField
+                inCard
+                value={current.body}
+                onChange={(body) => update({ body })}
+                label="Tailoring prompt"
+                hint={
+                  isDefault
+                    ? 'Empty = inherit global.'
+                    : 'Empty = use this profile’s default prompt (or global if that’s empty too).'
+                }
+                defaultSource="global"
+              />
+            </section>
           </div>
         </div>
-        {!isDefault && (
-          <button type="button" className="btn-outline btn-sm" onClick={() => onChange(prompts, current.id)}>
-            <Star className="h-3.5 w-3.5" aria-hidden /> Set as default
-          </button>
-        )}
-        <button
-          type="button"
-          className="btn-outline btn-sm disabled:cursor-not-allowed disabled:opacity-50"
-          onClick={() => setConfirmDelete(true)}
-          disabled={isDefault}
-          title={isDefault ? 'Make another unit the default first' : 'Delete this unit'}
-        >
-          <Trash2 className="h-3.5 w-3.5" aria-hidden /> Delete
-        </button>
-      </div>
-      {error && (
-        <p id="prompt-name-error" className="text-xs text-red-700 dark:text-red-400">
-          {error}
-        </p>
-      )}
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section aria-label="Tailor draft (HTML template)" className="flex min-w-0 flex-col rounded-xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-700 dark:bg-zinc-900/40">
-          <TemplatePane
-            html={current.templateHtml ?? ''}
-            name={current.templateName ?? ''}
-            onChange={(templateHtml, templateName) => update({ templateHtml, templateName })}
-          />
-        </section>
-        <section aria-label="Prompt" className="flex min-w-0 flex-col rounded-xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-700 dark:bg-zinc-900/40">
-          <ResumePromptField
-            inCard
-            value={current.body}
-            onChange={(body) => update({ body })}
-            label="Tailoring prompt"
-            hint={
-              isDefault
-                ? 'Empty = inherit global.'
-                : 'Empty = use this profile’s default prompt (or global if that’s empty too).'
-            }
-            defaultSource="global"
-          />
-        </section>
-      </div>
+      </Tabs>
 
       <ConfirmDialog
         open={confirmDelete}
         title={`Delete the "${current.name.trim() || 'Untitled'}" unit?`}
         body={<p>Its tailor draft and prompt are removed when you save. Until then you can still leave without saving.</p>}
-        confirmLabel="Delete"
+        confirmLabel="Delete unit"
         tone="danger"
+        // The default unit can't go: the dialog says why instead of a tooltip on a dead button.
+        disabledReason={isDefault ? 'This is the default unit. Make another unit the default first.' : undefined}
         onConfirm={remove}
         onCancel={() => setConfirmDelete(false)}
       />

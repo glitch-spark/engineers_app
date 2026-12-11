@@ -1,7 +1,9 @@
 import type { CallerLogin } from '../api/endpoints';
+import { formatDate } from './dates';
 
 export function loginChip(login: CallerLogin, archived = false): { label: string; tone: 'neutral' | 'success' | 'warning'; title: string } {
-  const date = login.lastLoginAt ? new Date(login.lastLoginAt).toLocaleDateString() : '';
+  // The app's one date format ("Dec 1, 2026"), not the browser's locale.
+  const date = login.lastLoginAt && formatDate(login.lastLoginAt) !== '—' ? formatDate(login.lastLoginAt) : '';
   let chip: { label: string; tone: 'neutral' | 'success' | 'warning'; title: string };
   switch (login.state) {
     case 'none':

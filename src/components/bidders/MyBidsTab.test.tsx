@@ -90,7 +90,8 @@ describe('MyBidsTab', () => {
 
   it('empty says so and links Bid Track', () => {
     render(<MyBidsTab data={weekData([])} allOwners={false} onOpen={vi.fn()} />);
-    expect(screen.getByText('No own bids in this period. Jobs you apply to with Bid Track signed in as yourself show up here.')).toBeTruthy();
+    expect(screen.getByText('No own bids in this period')).toBeTruthy();
+    expect(screen.getByText('Jobs you apply to with Bid Track signed in as yourself show up here.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Download Bid Track' }).getAttribute('href')).toMatch(/\/ext\/download$/);
   });
 

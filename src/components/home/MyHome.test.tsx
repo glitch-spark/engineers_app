@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router-dom';
 import { SWRConfig, unstable_serialize } from 'swr';
 import * as api from '../../api/endpoints';
+import { notify } from '../../lib/notify';
 import MyHome from './MyHome';
 
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()),
@@ -97,6 +98,9 @@ describe('MyHome', () => {
     expect(api.putDayProgress).toHaveBeenCalledTimes(1);
     expect(api.putDayProgress).toHaveBeenLastCalledWith('2026-11-18', { results: { r2: { done: false, value: 31 } } });
     expect(input.value).toBe('10');
+    // The failure is announced on the row (an alert) and in the autosave status line.
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Couldn.t save Email outreach/);
+    expect(screen.getByText("Couldn't save").getAttribute('role')).toBe('status');
     fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     await act(async () => {});
     expect(api.putDayProgress).toHaveBeenCalledTimes(2);
@@ -137,15 +141,56 @@ describe('MyHome', () => {
     expect(entry?.data).toBe(saved);
   });
 
-  it('logs a failed unmount flush', async () => {
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('a failed unmount flush says so in a toast: the edit is never lost silently', async () => {
+    const toast = vi.spyOn(notify, 'error').mockImplementation(() => '');
     setup(plan());
     fireEvent.click(await screen.findByLabelText('Bidder Management'));
     vi.mocked(api.putDayProgress).mockRejectedValue(new Error('boom'));
     unmountCard();
     await act(async () => {});
-    expect(err).toHaveBeenCalled();
-    err.mockRestore();
+    expect(toast).toHaveBeenCalledWith(expect.any(Error), "Couldn't save your last change on Home");
+    toast.mockRestore();
+  });
+
+  it('says Saving… then Saved in one status line while an edit autosaves', async () => {
+    setup(plan());
+    let answer: (v: unknown) => void = () => {};
+    vi.mocked(api.putDayProgress).mockImplementation(() => new Promise((r) => { answer = r; }) as never);
+    fireEvent.click(await screen.findByLabelText('Bidder Management'));
+    const line = screen.getByText('Saving…');
+    expect(line.getAttribute('role')).toBe('status');
+    await act(async () => { vi.advanceTimersByTime(800); });
+    expect(api.putDayProgress).toHaveBeenCalledTimes(1);
+    expect(line.textContent).toBe('Saving…');
+    await act(async () => answer(plan()));
+    expect(line.textContent).toBe('Saved');
+  });
+
+  it('saves one after another, so an older answer never overwrites a newer tick', async () => {
+    setup(plan());
+    const answers: ((v: unknown) => void)[] = [];
+    vi.mocked(api.putDayProgress).mockImplementation(() => new Promise((r) => { answers.push(r); }) as never);
+    fireEvent.click(await screen.findByLabelText('Bidder Management'));
+    await act(async () => { vi.advanceTimersByTime(800); });
+    fireEvent.change(screen.getByLabelText('Email outreach'), { target: { value: '20' } });
+    await act(async () => { vi.advanceTimersByTime(800); });
+    // The second save waits for the first answer.
+    expect(api.putDayProgress).toHaveBeenCalledTimes(1);
+    await act(async () => answers[0](plan()));
+    await waitFor(() => expect(api.putDayProgress).toHaveBeenCalledTimes(2));
+    expect(api.putDayProgress).toHaveBeenLastCalledWith('2026-11-18', { results: { r2: { done: false, value: 20 } } });
+  });
+
+  it('Today waits for the pending read, so Pending items never pushes the to-dos down', async () => {
+    let answer: (v: unknown) => void = () => {};
+    vi.mocked(api.getDashboardPending).mockImplementation(() => new Promise((r) => { answer = r; }) as never);
+    setup(plan());
+    await waitFor(() => expect(api.getDayPlan).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByLabelText('Bidder Management')).toBeNull();
+    expect(screen.getByText('Loading today…')).toBeTruthy();
+    await act(async () => answer({ interviews: [], profiles: [], bidders: [], counts: {} }));
+    expect(await screen.findByLabelText('Bidder Management')).toBeTruthy();
   });
 
   it('refetches the week and the pending items after a save', async () => {
@@ -455,16 +500,18 @@ describe('MyHome: Interview pipeline', () => {
     expect(week.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('is left out with nothing open, and when the read fails', async () => {
+  it('is left out with nothing open; a failed read says so with Retry instead of vanishing', async () => {
     setup(plan());
     await screen.findByRole('heading', { name: /^This week/ });
     await waitFor(() => expect(api.getInterviewPipeline).toHaveBeenCalled());
     expect(screen.queryByText(/Interview pipeline/)).toBeNull();
     cleanup();
-    vi.mocked(api.getInterviewPipeline).mockRejectedValue(new Error('down'));
+    vi.mocked(api.getInterviewPipeline).mockRejectedValueOnce(new Error('down'));
     setup(plan());
     await screen.findByRole('heading', { name: /^This week/ });
-    expect(screen.queryByText(/Interview pipeline/)).toBeNull();
+    const alert = (await screen.findByText(/Couldn't load the interview pipeline/)).closest('[role="alert"]') as HTMLElement;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText(/Couldn't load the interview pipeline/)).toBeNull());
   });
 });
 
@@ -684,7 +731,7 @@ describe('MyHome: Bids and Interviews rows', () => {
     }));
     await daily();
     expect(head(/^Today/)).toBe('Today · Wed, Nov 183 of 3 done');
-    expect(screen.getByRole('status').textContent).toBe(`✓ ${DONE}`);
+    expect(screen.getAllByRole('status').map((s) => s.textContent)).toContain(`✓ ${DONE}`);
   });
 
   it('an old response without the interviews fields still shows the count it has, with no box', async () => {

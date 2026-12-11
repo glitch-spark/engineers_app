@@ -78,18 +78,22 @@ export default function SearchFilter({
 
   return (
     <div className={width}>
-      <label htmlFor={id} className={hideLabel ? 'sr-only' : 'mb-1 block text-xs text-muted'}>
+      <label htmlFor={id} className={hideLabel ? 'sr-only' : 'form-label mb-1 block'}>
         {label}
       </label>
       <div className="relative">
-        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" aria-hidden />
+        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400" aria-hidden />
         <input
           id={id}
           type="text"
           role="searchbox"
           autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="search"
           maxLength={maxLength}
-          className="input !pl-9 !pr-8"
+          className="input pl-9 pr-8"
           placeholder={placeholder}
           aria-describedby={description ? `${id}-desc` : undefined}
           value={text}
@@ -104,7 +108,7 @@ export default function SearchFilter({
         {text !== '' && (
           <button
             type="button"
-            className="btn-icon absolute right-1 top-1/2 -translate-y-1/2 !p-1"
+            className="btn-icon absolute right-1 top-1/2 -translate-y-1/2 p-1"
             onClick={clear}
             aria-label="Clear search"
             title="Clear search"

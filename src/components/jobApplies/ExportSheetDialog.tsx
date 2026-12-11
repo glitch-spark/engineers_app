@@ -1,8 +1,8 @@
 import { useEffect, useId, useState } from 'react';
-import toast from 'react-hot-toast';
 import { AlertCircle, Copy, ExternalLink, ListChecks, Loader2, Sheet } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import { ApiError } from '../../api/client';
+import Button from '../Button';
 import Modal from '../Modal';
 import { messageOf, notify } from '../../lib/notify';
 import { safeHref } from '../../lib/safeHref';
@@ -62,23 +62,7 @@ async function preview(mode: 'apply' | 'checks', runIds: string[], sheetUrl?: st
 }
 
 function exportedToast(message: string, sheetUrl: string) {
-  toast(
-    (t) => (
-      <span className="flex items-center gap-3">
-        <span>{message}</span>
-        <a
-          href={safeHref(sheetUrl)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-semibold text-sky-700 underline dark:text-sky-400"
-          onClick={() => toast.dismiss(t.id)}
-        >
-          Open sheet
-        </a>
-      </span>
-    ),
-    { duration: 8000, style: { fontSize: '0.875rem' } },
-  );
+  notify.link(message, 'Open sheet', sheetUrl, { duration: 8000 });
 }
 
 /**
@@ -135,15 +119,23 @@ export default function ExportSheetDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, runKey, mode, scopeKey]);
 
-  // Re-check when the link changes (debounced).
+  // Re-check when the link changes (debounced). A link that isn't a Google Sheet is pointed out once typing pauses,
+  // not on the first keystroke.
   const trimmed = sheetUrl.trim();
   useEffect(() => {
     if (!open || !trimmed || (check.state === 'ok' && check.result.sheetUrl === trimmed)) return;
-    if (!GSHEET_RE.test(trimmed)) {
-      setCheck({ state: 'error', message: 'Paste a Google Sheets link (https://docs.google.com/spreadsheets/d/…).' });
-      return;
-    }
     let cancelled = false;
+    if (!GSHEET_RE.test(trimmed)) {
+      // Disable the export at once; the message follows after the pause.
+      setCheck((c) => (c.state === 'ok' ? { state: 'idle' } : c));
+      const timer = window.setTimeout(() => {
+        if (!cancelled) setCheck({ state: 'error', message: 'Paste a Google Sheets link (https://docs.google.com/spreadsheets/d/…).' });
+      }, 600);
+      return () => {
+        cancelled = true;
+        window.clearTimeout(timer);
+      };
+    }
     setCheck({ state: 'checking' });
     const timer = window.setTimeout(() => {
       preview(mode, runIds, trimmed, scope)
@@ -202,7 +194,7 @@ export default function ExportSheetDialog({
           : 'Nothing to add';
 
   return (
-    <Modal open={open} onClose={onClose} title={mode === 'checks' ? 'Export checks to Google Sheet' : 'Export to Google Sheet'}>
+    <Modal open={open} onClose={onClose} busy={saving} title={mode === 'checks' ? 'Export checks to Google Sheet' : 'Export to Google Sheet'}>
       <div className="space-y-4 text-sm">
         <p className="text-zinc-600 dark:text-zinc-400">
           {mode === 'checks' ? (
@@ -238,11 +230,17 @@ export default function ExportSheetDialog({
               <button
                 type="button"
                 className="btn-icon"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(shareEmail);
-                  notify.success('Email copied');
+                onClick={async () => {
+                  // Say "copied" only when it was (the browser can refuse the clipboard).
+                  try {
+                    await navigator.clipboard.writeText(shareEmail);
+                    notify.success('Email copied');
+                  } catch {
+                    notify.error(null, "Couldn't copy. Select the address and copy it by hand.");
+                  }
                 }}
                 aria-label="Copy the email to share the sheet with"
+                title="Copy the email"
               >
                 <Copy className="h-3.5 w-3.5" aria-hidden />
               </button>
@@ -307,18 +305,13 @@ export default function ExportSheetDialog({
         </div>
 
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn-outline" onClick={onClose}>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
             Cancel
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => void exportNow()}
-            disabled={saving || !ok || (mode === 'checks' ? !ok.checks?.jobs : ready === 0)}
-          >
-            {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+          </Button>
+          <Button busy={saving} busyLabel="Exporting…" onClick={() => void exportNow()}
+            disabled={!ok || (mode === 'checks' ? !ok.checks?.jobs : ready === 0)}>
             {buttonLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </Modal>

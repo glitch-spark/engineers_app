@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
 import useSWR from 'swr';
-import { ChevronDown, ChevronRight, Loader2, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import { ApiError } from '../../api/client';
-import { notify } from '../../lib/notify';
+import Button from '../Button';
+import Spinner from '../Spinner';
+import { useAsyncAction } from '../../lib/useAsyncAction';
 import {
   DIMENSION_LABELS, DIMENSION_ORDER, TONE_BADGE, isPending, scoreTone,
 } from '../../lib/evaluationView';
@@ -69,7 +71,7 @@ function Delivery({ d }: { d: Partial<EvaluationDelivery> }) {
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {cells.map(([k, v]) => (
           <div key={k} className="rounded-lg bg-zinc-50 px-2 py-1.5 dark:bg-zinc-900/60">
-            <dt className="text-[11px] text-muted">{k}</dt>
+            <dt className="text-micro text-muted">{k}</dt>
             <dd className="text-sm font-medium tabular-nums text-strong">{v}</dd>
           </div>
         ))}
@@ -93,7 +95,7 @@ function Ready({ ev }: { ev: RoundEvaluation }) {
       )}
       {ev.summary && <p className="whitespace-pre-wrap text-sm text-body">{ev.summary}</p>}
       {ev.process.mismatch && ev.process.note && (
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+        <p className="banner-warning px-3 py-2 text-xs">
           Scheduled {ev.process.scheduled || 'round'} vs observed {ev.process.observed || 'round'}: {ev.process.note}
         </p>
       )}
@@ -146,9 +148,8 @@ export default function EvaluationCard({
   /** The round has a transcript or is completed, so "Not evaluated yet" can offer Evaluate. */
   canEvaluate: boolean;
 }) {
-  const [busy, setBusy] = useState(false);
   const errored = useRef(false);
-  const { data, error, mutate } = useSWR(
+  const { data, error, isValidating, mutate } = useSWR(
     ['round-evaluation', interviewId, roundId] as const,
     () => api.getRoundEvaluation(interviewId, roundId),
     {
@@ -159,37 +160,42 @@ export default function EvaluationCard({
       refreshInterval: (latest) => (isPending(latest?.evaluation) && !errored.current ? 4000 : 0),
     },
   );
+  // Starting it is one POST (then the card polls): busy and one request per click.
+  const { run, pending: starting } = useAsyncAction(
+    async () => {
+      errored.current = false;
+      const res = await api.regenerateEvaluation(interviewId, roundId);
+      await mutate(res, { revalidate: false });
+    },
+    { error: 'Failed to start the evaluation' },
+  );
   if (error instanceof ApiError && error.status === 404) return null;
   if (!data && !error) return null;
   const ev = data?.evaluation ?? null;
   const pending = isPending(ev);
-  if (!ev && !(canRegenerate && canEvaluate)) return null;
+  if (!ev && !error && !(canRegenerate && canEvaluate)) return null;
 
-  const run = async () => {
-    setBusy(true);
-    errored.current = false;
-    try {
-      const res = await api.regenerateEvaluation(interviewId, roundId);
-      await mutate(res, { revalidate: false });
-    } catch (err) {
-      notify.error(err, 'Failed to start the evaluation');
-    } finally {
-      setBusy(false);
-    }
-  };
   const action = (label: string) => (
-    <button type="button" className="btn-outline btn-sm" disabled={busy || pending} onClick={() => void run()}>
-      <RefreshCw size={13} aria-hidden /> {label}
-    </button>
+    <Button variant="outline" size="sm" disabled={pending} busy={starting} busyLabel="Starting…" icon={<RefreshCw size={13} aria-hidden />}
+      onClick={() => void run()}>
+      {label}
+    </Button>
   );
 
   return (
     <section className="mt-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800" aria-label="Round evaluation">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-strong">Evaluation</h3>
+        <h3 className="card-title">Evaluation</h3>
         {ev?.status === 'ready' && canRegenerate && action('Regenerate')}
       </div>
-      {error && !ev && <p className="text-sm text-muted">Could not load the evaluation.</p>}
+      {error && !ev && (
+        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          Couldn&apos;t load the evaluation.{' '}
+          <button type="button" className="link font-medium" onClick={() => void mutate()} disabled={isValidating}>
+            {isValidating ? 'Retrying…' : 'Retry'}
+          </button>
+        </p>
+      )}
       {!error && !ev && (
         <div className="flex items-center justify-between gap-2">
           <p className="text-sm text-muted">Not evaluated yet</p>
@@ -198,12 +204,12 @@ export default function EvaluationCard({
       )}
       {ev && pending && (
         <p className="flex items-center gap-2 text-sm text-muted" role="status">
-          <Loader2 size={14} className="animate-spin" aria-hidden /> Evaluating…
+          <Spinner size="sm" className="text-sky-600 dark:text-sky-400" /> Evaluating…
         </p>
       )}
       {ev?.status === 'failed' && (
         <div className="flex items-center justify-between gap-2">
-          <p className="text-sm text-red-700 dark:text-red-400">{ev.errorMessage || 'The evaluation failed.'}</p>
+          <p className="break-words text-sm text-red-700 dark:text-red-400">{ev.errorMessage || 'The evaluation failed.'}</p>
           {canRegenerate && action('Retry')}
         </div>
       )}

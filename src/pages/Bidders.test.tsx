@@ -223,6 +223,29 @@ describe('the Bids page', () => {
     renderPage('/bidders');
     expect(await screen.findByText('No bidders yet')).toBeTruthy();
     expect(screen.getByText('Add a bidder, then send them the invite code and the Bid Track download.')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'New bidder' }).length).toBeGreaterThan(0);
+  });
+
+  it('a failed list load shows ErrorState with Retry, not the empty text', async () => {
+    api.getBidPerformance.mockRejectedValueOnce(new Error('The server is busy'));
+    renderPage('/bidders');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("Couldn't load bidders");
+    expect(alert.textContent).toContain('The server is busy');
+    expect(screen.queryByText('No bidders yet')).toBeNull();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: 'Ana' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a failed Needs attention read says so with Retry instead of vanishing', async () => {
+    api.getBidAlerts.mockRejectedValueOnce(new Error('boom'));
+    renderPage('/bidders');
+    const alert = (await screen.findByText(/Couldn't load Needs attention/)).closest('[role="alert"]') as HTMLElement;
+    expect(alert).toBeTruthy();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(api.getBidAlerts).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(/Couldn't load Needs attention/)).toBeNull());
   });
 
   it('waits for the signed-in user before asking for anything owner-scoped', async () => {
@@ -529,6 +552,30 @@ describe("a bidder's page", () => {
     renderPage('/bidders?bidder=b1');
     fireEvent.click(await screen.findByRole('button', { name: 'Previous week' }));
     expect(new URLSearchParams(seen.search).get('week')).toBe('2026-11-22');
+  });
+
+  it('keeps the rows and the week navigator while the next week loads, and the pressed arrow keeps focus', async () => {
+    api.bidsWeek.mockResolvedValueOnce(board());
+    renderPage('/bidders?bidder=b1');
+    const prev = await screen.findByRole('button', { name: 'Previous week' });
+    expect(await screen.findByRole('button', { name: /Mon Nov 23/ })).toBeTruthy();
+    // The asked week never answers in this test.
+    api.bidsWeek.mockReturnValue(new Promise(() => {}));
+    prev.focus();
+    fireEvent.click(prev);
+    await waitFor(() => expect(api.bidsWeek).toHaveBeenCalledTimes(2));
+    expect(api.bidsWeek.mock.calls[1][0]).toMatchObject({ week: '2026-11-22' });
+    // The same navigator (not a remounted one), still focused and now busy; the shown week's rows stay, no skeleton.
+    expect(screen.getByRole('button', { name: 'Previous week' })).toBe(prev);
+    expect(document.activeElement).toBe(prev);
+    expect(prev.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('heading', { level: 1, name: 'Ana' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Mon Nov 23/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Mon Nov 23/ }).closest('[aria-busy="true"]')).toBeTruthy();
+    expect(screen.queryByText('Loading the week…')).toBeNull();
+    // A second press while it loads asks for nothing more.
+    fireEvent.click(prev);
+    expect(api.bidsWeek).toHaveBeenCalledTimes(2);
   });
 });
 

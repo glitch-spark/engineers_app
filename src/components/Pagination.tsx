@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Pagination as PaginationInfo } from '../api/endpoints';
 
 /** Per-page choices every list offers unless it passes its own `sizes`. */
@@ -15,6 +16,11 @@ function pageList(page: number, total: number): (number | null)[] {
   return out;
 }
 
+/**
+ * The pager under (and above) every paginated list. While the next page loads (`loading`, or `info` gone because the
+ * request key changed) it stays mounted with the last page it showed, busy: the buttons keep their place and focus
+ * (they are `aria-disabled`, not `disabled`, so a focused "Next" is not blurred) and ignore clicks until the page is in.
+ */
 export default function Pagination({
   info,
   onPage,
@@ -22,6 +28,7 @@ export default function Pagination({
   onPageSize,
   sizes = PAGE_SIZES,
   label,
+  loading,
 }: {
   info: PaginationInfo | undefined;
   onPage: (page: number) => void;
@@ -32,57 +39,87 @@ export default function Pagination({
   sizes?: number[];
   /** Distinguishes the top and bottom bars for screen readers. */
   label: string;
+  /** The list is fetching another page (e.g. SWR `isValidating` with `keepPreviousData`). Pass it: when it is
+   *  `false` with no `info` (the next page failed), the pager shows the last page and works again. */
+  loading?: boolean;
 }) {
-  if (!info || info.total === 0) return null;
-  const from = (info.page - 1) * info.limit + 1;
-  const to = Math.min(info.total, info.page * info.limit);
+  // The last page info seen, shown while a new key has no data yet (storing it during render is React's
+  // "information from previous renders" pattern).
+  const [kept, setKept] = useState(info);
+  if (info && info !== kept) setKept(info);
+  const shown = info ?? kept;
+  if (!shown || shown.total === 0) return null;
+
+  // Without a `loading` prop, a missing `info` means the next page is still on its way.
+  const busy = loading ?? !info;
+  const go = (page: number) => {
+    if (!busy) onPage(page);
+  };
+  const busyClass = busy ? ' cursor-progress opacity-50' : '';
+  const from = (shown.page - 1) * shown.limit + 1;
+  const to = Math.min(shown.total, shown.page * shown.limit);
   return (
-    <nav aria-label={label} className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-      {info.totalPages > 1 && (
+    <nav aria-label={label} aria-busy={busy || undefined} className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+      {shown.totalPages > 1 && (
         <div className="flex flex-wrap items-center gap-1">
-          <button type="button" className="btn-outline btn-sm" onClick={() => onPage(info.page - 1)} disabled={!info.hasPrev}>
+          <button
+            type="button"
+            className={`btn-outline btn-sm${busyClass}`}
+            aria-disabled={busy || undefined}
+            onClick={() => go(shown.page - 1)}
+            disabled={!shown.hasPrev}
+          >
             Previous
           </button>
-          {pageList(info.page, info.totalPages).map((p, i) =>
+          {pageList(shown.page, shown.totalPages).map((p, i) =>
             p === null ? (
-              <span key={`gap-${i}`} className="px-1 text-zinc-400" aria-hidden>
+              <span key={`gap-${i}`} className="px-1 text-zinc-500 dark:text-zinc-400" aria-hidden>
                 …
               </span>
             ) : (
               <button
                 key={p}
                 type="button"
-                onClick={() => onPage(p)}
-                aria-current={p === info.page ? 'page' : undefined}
+                onClick={() => go(p)}
+                aria-current={p === shown.page ? 'page' : undefined}
                 aria-label={`Page ${p}`}
-                className={`${p === info.page ? 'btn' : 'btn-outline'} btn-sm min-w-[2.25rem] tabular-nums`}
+                aria-disabled={busy || undefined}
+                className={`${p === shown.page ? 'btn' : 'btn-outline'} btn-sm min-w-[2.25rem] tabular-nums${busyClass}`}
               >
                 {p}
               </button>
             ),
           )}
-          <button type="button" className="btn-outline btn-sm" onClick={() => onPage(info.page + 1)} disabled={!info.hasNext}>
+          <button
+            type="button"
+            className={`btn-outline btn-sm${busyClass}`}
+            aria-disabled={busy || undefined}
+            onClick={() => go(shown.page + 1)}
+            disabled={!shown.hasNext}
+          >
             Next
           </button>
-          <span className="ml-1 whitespace-nowrap tabular-nums text-xs text-zinc-500">
-            {from}–{to} of {info.total}
+          <span className="ml-1 whitespace-nowrap tabular-nums text-xs text-zinc-500 dark:text-zinc-400">
+            {from}–{to} of {shown.total}
           </span>
         </div>
       )}
       {onPageSize && (
-        <label className="flex items-center gap-2 whitespace-nowrap text-xs text-zinc-500">
+        <label className="flex items-center gap-2 whitespace-nowrap text-xs text-zinc-500 dark:text-zinc-400">
           Per page
-          <select
-            className="rounded-lg border border-zinc-200 bg-white py-1 pl-2 pr-6 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
-            value={pageSize}
-            onChange={(e) => onPageSize(Number(e.target.value))}
-          >
-            {sizes.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
+          <span className="select-wrapper w-auto">
+            <select
+              className="select w-auto rounded-lg py-1 pl-2 pr-7 text-xs"
+              value={pageSize}
+              onChange={(e) => onPageSize(Number(e.target.value))}
+            >
+              {sizes.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </span>
         </label>
       )}
     </nav>

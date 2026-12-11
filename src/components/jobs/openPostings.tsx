@@ -9,15 +9,16 @@ export const OPEN_CONFIRM_OVER = 20;
 const stop = (e: MouseEvent) => e.stopPropagation(); // a link click must not also open the side panel
 
 /**
- * A job's title: a real link to the posting (new tab; Ctrl/⌘/middle-click work); visited titles turn violet.
+ * A job's title: a real link to the posting (new tab; Ctrl/⌘/middle-click work); visited titles turn sky.
  * No usable URL: plain text. (The row's explicit "Open link ↗" button is the visible affordance; no hover icon.)
+ * It sits above the row's stretched "show details" button (`relative z-10`), so it stays its own control.
  */
 export function JobTitle({ url, label, ariaLabel }: { url?: string | null; label: ReactNode; ariaLabel?: string }) {
   const href = safeHref(url);
-  if (!href) return <span className="font-semibold text-strong">{label}</span>;
+  if (!href) return <span className="break-words font-semibold text-strong">{label}</span>;
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" aria-label={ariaLabel} onClick={stop}
-      className="font-semibold text-strong visited:text-violet-600 hover:underline dark:visited:text-violet-400">{label}</a>
+      className="relative z-10 break-words font-semibold text-strong visited:text-sky-800 hover:underline dark:visited:text-sky-300">{label}</a>
   );
 }
 
@@ -41,9 +42,10 @@ export function OpenPostingsButton({ urls }: { urls: (string | null | undefined)
 
   return (
     <>
-      <button type="button" className={SKIP_SM} disabled={!list.length} title={list.length ? undefined : 'None of the selected jobs has a link'} onClick={() => (list.length > OPEN_CONFIRM_OVER ? setAsk({ list, skipped }) : openAll(list, skipped))}>
+      <button type="button" className={SKIP_SM} disabled={!list.length} onClick={() => (list.length > OPEN_CONFIRM_OVER ? setAsk({ list, skipped }) : openAll(list, skipped))}>
         Open {list.length} posting{list.length === 1 ? '' : 's'} ↗
       </button>
+      {!list.length && <span className="hint">None of the selected jobs has a link</span>}
       <ConfirmDialog open={!!ask} tone="default" title={`Open ${ask?.list.length ?? 0} postings?`} body={`That's ${ask?.list.length ?? 0} new browser tabs.`}
         confirmLabel={`Open ${ask?.list.length ?? 0}`} onCancel={() => setAsk(null)}
         onConfirm={() => { const a = ask; setAsk(null); if (a) openAll(a.list, a.skipped); }} />

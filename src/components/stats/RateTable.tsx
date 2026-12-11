@@ -1,6 +1,6 @@
 import type { RateCell, RateGroup } from '../../api/endpoints';
 
-const one = (v: number) => v.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const one = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const ENOUGH_BIDS = 30; // as the backend's MIN_MATURED: this many bids is enough, they just haven't matured yet
 
 /** A rate cell's text: the rate, "in play" (enough bids, none matured enough yet) or "too few". */
@@ -14,7 +14,7 @@ export function NoMaturedNote({ days, onShowLastMonth }: { days: number; onShowL
   return (
     <p className="mt-2 text-sm text-muted">
       {`None of these bids have had ${days} days to get an interview yet, so there's nothing to compare. `}
-      {onShowLastMonth && <button type="button" className="text-blue-600 underline dark:text-blue-400" onClick={onShowLastMonth}>Show last month</button>}
+      {onShowLastMonth && <button type="button" className="link underline" onClick={onShowLastMonth}>Show last month</button>}
     </p>
   );
 }
@@ -30,7 +30,7 @@ const EXPECTED_MIN = 3; // as the backend grades: below 3 expected interviews, a
 function tone(you: RateCell, team: RateCell) {
   if (you.tooFew || team.tooFew || you.per100 == null || !team.per100) return '';
   if ((you.matured * team.per100) / 100 < EXPECTED_MIN) return '';
-  if (you.per100 >= 1.5 * team.per100) return 'font-medium text-green-700 dark:text-green-400';
+  if (you.per100 >= 1.5 * team.per100) return 'font-medium text-emerald-700 dark:text-emerald-400';
   if (you.per100 <= 0.5 * team.per100) return 'font-medium text-red-700 dark:text-red-400';
   return '';
 }

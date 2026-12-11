@@ -7,6 +7,7 @@ import type * as api from '../../api/endpoints';
 import { PAY_EMPTY, PAY_STATE, PAY_UNREADABLE, payPendingWarning, payWeekTitle } from '../../lib/bidsWords';
 import { usd } from '../../lib/money';
 import { notify } from '../../lib/notify';
+import { EmptyState } from '../states';
 import { ownerGroups, payCopyText } from '../../lib/payCopy';
 import { timeInZone } from './weekDates';
 
@@ -22,7 +23,7 @@ function BidderRow({ b, onReview }: { b: api.PayBidderRow; onReview: () => void 
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         <span className="font-medium text-strong">{b.name}</span>
         {b.error ? (
-          <span className="text-red-600 dark:text-red-400">{PAY_UNREADABLE}</span>
+          <span className="text-red-700 dark:text-red-400">{PAY_UNREADABLE}</span>
         ) : (
           <span className="tabular-nums">
             {`${b.approved ?? 0} ${b.pending === null ? 'bids' : 'approved'} × ${usd(b.rate ?? 0)} = ${usd(b.pay ?? 0)}`}
@@ -30,7 +31,7 @@ function BidderRow({ b, onReview }: { b: api.PayBidderRow; onReview: () => void 
         )}
       </div>
       {pending > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-sm text-amber-700 dark:text-amber-400">
+        <div className="flex flex-wrap items-center gap-2 text-sm text-amber-700 dark:text-amber-300">
           <span>{payPendingWarning(pending)}</span>
           <button
             type="button"
@@ -66,7 +67,10 @@ function WeekBlock({ week, timezone, allOwners, onReview }: {
     <section className="panel space-y-3 p-4" aria-label={payWeekTitle(week.label)}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-sm font-semibold text-strong">{heading(week, timezone)}</h3>
-        <button type="button" className="btn-outline btn-sm" onClick={() => void copy()}>Copy pay summary</button>
+        {/* Nothing to copy for a week with no bidders. */}
+        {week.bidders.length > 0 && (
+          <button type="button" className="btn-outline btn-sm" onClick={() => void copy()}>Copy pay summary</button>
+        )}
       </div>
       {week.bidders.length === 0 ? (
         <p className="text-sm text-muted">{PAY_EMPTY}</p>
@@ -106,7 +110,9 @@ export default function PayTab({ data, allOwners, onReview }: {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">Pay = approved bids × the bidder&apos;s rate, per pay week.</p>
       </div>
-      {data.weeks.map((w) => (
+      {data.weeks.length === 0 ? (
+        <EmptyState title="No pay weeks in this range" description="Pick another range to see what each bidder is paid." />
+      ) : data.weeks.map((w) => (
         <WeekBlock key={w.weekEnd} week={w} timezone={data.timezone} allOwners={allOwners} onReview={onReview} />
       ))}
     </section>

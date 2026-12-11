@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 
@@ -84,6 +84,34 @@ describe('JobApplyRun company size', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Tailor resumes/ }));
     await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', expect.objectContaining({ dryRun: true, maxEmployees: 200 })));
     expect(api.tailorAllJobApplies.mock.calls.at(-1)?.[1]?.rowIds).toBeUndefined();
+  });
+
+  it('a run that fails to load says so with Retry, not "Loading run…" for good; failed rows are not "No jobs match this view."', async () => {
+    api.getJobApplyRun.mockRejectedValue(new Error('down'));
+    renderPage();
+    expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load this run");
+    expect(screen.queryByText(/Loading run/)).toBeNull();
+    cleanup();
+    api.getJobApplyRun.mockResolvedValue(RUN);
+    api.listJobApplyRows.mockRejectedValue(new Error('down'));
+    renderPage();
+    expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load the jobs");
+    expect(screen.queryByText('No jobs match this view.')).toBeNull();
+  });
+
+  it('after a failed page the pagers are not stuck busy', async () => {
+    const many = { ...PAGINATION, total: 60, totalPages: 3, hasNext: true };
+    api.listJobApplyRows.mockImplementation(async (_id: string, p: { page: number }) => {
+      if (p.page === 2) throw new Error('down');
+      return { rows: [row('x1', 'Acme', null)], pagination: many };
+    });
+    renderPage();
+    await screen.findByText(/Acme/);
+    const pager = screen.getByRole('navigation', { name: 'Pages (top)' });
+    fireEvent.click(within(pager).getByRole('button', { name: 'Page 2' }));
+    expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load the jobs");
+    await waitFor(() => expect(screen.getByRole('navigation', { name: 'Pages (top)' }).hasAttribute('aria-busy')).toBe(false));
+    expect(screen.getByRole('navigation', { name: 'Pages (bottom)' }).hasAttribute('aria-busy')).toBe(false);
   });
 
   it('tailor with ticked rows sends rowIds and the size filter', async () => {

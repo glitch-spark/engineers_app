@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import { Plus } from 'lucide-react';
 import { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import PageHeader from '../../components/PageHeader';
 import InterviewTabs from '../../components/InterviewTabs';
-import ConfirmDialog from '../../components/ConfirmDialog';
+import Button from '../../components/Button';
+import Spinner from '../../components/Spinner';
+import { useConfirmDialog } from '../../components/useConfirmDialog';
 import InterviewPanel, { type PanelMode } from '../../components/interview/InterviewPanel';
 import type { RoundPrefill } from '../../components/interview/InterviewForm';
 import type { Interview } from '../../components/interview/types';
@@ -40,9 +43,17 @@ function InterviewsPageBody({ view, callers = false, directory = false }: { view
   const { filters, update, sharedQs, canClear, clear, pending } = useInterviewFilters(callers);
   const [params, setParams] = useSearchParams();
   const { mutate } = useSWRConfig();
-  const [panel, setPanel] = useState<PanelState | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<Interview | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [panel, setPanelState] = useState<PanelState | null>(null);
+  // The panel stays mounted after it closes so it can slide out; each opening starts it afresh.
+  const [panelKey, setPanelKey] = useState(0);
+  const lastPanel = useRef<PanelState | null>(null);
+  if (panel) lastPanel.current = panel;
+  const openPanel = (next: PanelState) => {
+    setPanelState(next);
+    setPanelKey((k) => k + 1);
+  };
+  const [opening, setOpening] = useState(false);
+  const [confirm, confirmDialog] = useConfirmDialog();
 
   const refresh = () => mutate(
     (key) => Array.isArray(key) && ['interviews-list', 'interview-rounds', 'caller-rounds-list', 'interviews-needs-input', SUMMARY_KEY].includes(key[0]),
@@ -55,6 +66,15 @@ function InterviewsPageBody({ view, callers = false, directory = false }: { view
     return () => { mounted.current = false; };
   }, []);
 
+  /** A link that names an interview (Back from the full-screen page, Slack's "Assign caller"): load it, then open it. */
+  const openLinked = (id: string, focusRoundId?: string) => {
+    setOpening(true);
+    api.getInterview(id)
+      .then((iv) => { if (mounted.current) openPanel({ interview: iv as unknown as Interview, mode: 'view', focusRoundId }); })
+      .catch((err) => { if (mounted.current) notify.error(err, "That interview can't be opened. It may have been deleted, or it isn't shared with you."); })
+      .finally(() => { if (mounted.current) setOpening(false); });
+  };
+
   // `?panel=:id` (e.g. "back" from the full-screen page) opens that interview.
   const panelParam = params.get('panel');
   useEffect(() => {
@@ -62,9 +82,7 @@ function InterviewsPageBody({ view, callers = false, directory = false }: { view
     const next = new URLSearchParams(params);
     next.delete('panel');
     setParams(next, { replace: true });
-    api.getInterview(panelParam)
-      .then((iv) => { if (mounted.current) setPanel({ interview: iv as unknown as Interview, mode: 'view' }); })
-      .catch(() => { /* not viewable: stay on the list */ });
+    openLinked(panelParam);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panelParam]);
 
@@ -77,28 +95,24 @@ function InterviewsPageBody({ view, callers = false, directory = false }: { view
     setParams(next, { replace: true });
     const [ivId, roundId] = roundParam.split(':');
     if (!ivId || !roundId) return;
-    api.getInterview(ivId)
-      .then((iv) => { if (mounted.current) setPanel({ interview: iv as unknown as Interview, mode: 'view', focusRoundId: roundId }); })
-      .catch(() => { /* not viewable: stay on the schedule */ });
+    openLinked(ivId, roundId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roundParam, callers]);
 
-  const remove = async () => {
-    if (!deleteTarget) return;
-    setDeleting(true);
-    try {
-      await api.deleteInterview(deleteTarget._id);
-      notify.success('Interview deleted');
-      setDeleteTarget(null);
-      refresh();
-    } catch (err) {
-      notify.error(err, 'Failed to delete interview');
-    } finally {
-      setDeleting(false);
-    }
+  const askDelete = async (iv: Interview) => {
+    const rounds = iv.stageHistory?.length || 1;
+    const deleted = await confirm({
+      title: 'Delete interview?',
+      body: `Deletes this interview and its ${rounds} round${rounds === 1 ? '' : 's'}.`,
+      confirmLabel: 'Delete interview',
+      action: () => api.deleteInterview(iv._id),
+    });
+    if (!deleted) return;
+    notify.success('Interview deleted');
+    void refresh();
   };
 
-  const rounds = deleteTarget?.stageHistory?.length || 1;
+  const newInterview = () => openPanel({ interview: null, mode: 'new' });
   const viewLink = (target: View, label: string) => (
     <Link
       to={`/interviews${callers ? '/callers' : ''}${target === 'calendar' ? '/calendar' : ''}${sharedQs}`}
@@ -108,17 +122,23 @@ function InterviewsPageBody({ view, callers = false, directory = false }: { view
       {label}
     </Link>
   );
+  const shown = lastPanel.current;
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Interviews"
-        action={<button type="button" className="btn" onClick={() => setPanel({ interview: null, mode: 'new' })}>New interview</button>}
+        action={<Button icon={<Plus size={16} aria-hidden />} onClick={newInterview}>New interview</Button>}
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <InterviewTabs />
         {!directory && (
           <div className="flex flex-wrap items-center gap-3">
+            {opening && (
+              <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted">
+                <Spinner size="xs" className="text-sky-600 dark:text-sky-400" /> Opening interview…
+              </span>
+            )}
             <ZoneSelect />
             <nav className="segmented" aria-label="Interview view">
               {viewLink('list', 'List')}
@@ -138,13 +158,16 @@ function InterviewsPageBody({ view, callers = false, directory = false }: { view
       ) : pending && !callers ? (
         // An admin's default user (the first team member) is still loading: nothing is asked for until it is known.
         <div className="panel space-y-2 p-4" aria-busy="true" data-testid="interviews-pending">
-          {Array.from({ length: 5 }, (_, i) => <div key={i} className="skeleton h-10 w-full" />)}
+          <span role="status" className="sr-only">Loading…</span>
+          {Array.from({ length: 5 }, (_, i) => <div key={i} className="skeleton h-10 w-full" aria-hidden="true" />)}
         </div>
       ) : callers && view === 'list' ? (
         <CallerRoundsList
           filters={filters}
           update={update}
-          onOpenRound={(iv, roundId) => setPanel({ interview: iv, mode: 'view', focusRoundId: roundId })}
+          filtersActive={canClear}
+          onClearFilters={clear}
+          onOpenRound={(iv, roundId) => openPanel({ interview: iv, mode: 'view', focusRoundId: roundId })}
         />
       ) : callers ? (
         <InterviewsCalendar
@@ -152,50 +175,45 @@ function InterviewsPageBody({ view, callers = false, directory = false }: { view
           callers
           filters={filters}
           update={update}
-          onOpenRound={(iv, roundId) => setPanel({ interview: iv, mode: 'view', focusRoundId: roundId })}
-          onNew={(prefill) => setPanel({ interview: null, mode: 'new', prefill: { ...prefill, caller: true } })}
+          onOpenRound={(iv, roundId) => openPanel({ interview: iv, mode: 'view', focusRoundId: roundId })}
+          onNew={(prefill) => openPanel({ interview: null, mode: 'new', prefill: { ...prefill, caller: true } })}
         />
       ) : view === 'list' ? (
         <InterviewsList
           filters={filters}
           update={update}
-          onOpen={(iv, mode = 'view', roundId) => setPanel({ interview: iv, mode, roundId })}
-          onDelete={setDeleteTarget}
+          filtersActive={canClear}
+          onClearFilters={clear}
+          onNew={newInterview}
+          onSaved={refresh}
+          onOpen={(iv, mode = 'view', roundId) => openPanel({ interview: iv, mode, roundId })}
+          onDelete={(iv) => void askDelete(iv)}
         />
       ) : (
         <InterviewsCalendar
           filters={filters}
           update={update}
           // Same as the list: the interview's summary first (Edit details, Add next round, edit a round from there).
-          onOpenRound={(iv) => setPanel({ interview: iv, mode: 'view' })}
-          onNew={(prefill) => setPanel({ interview: null, mode: 'new', prefill })}
+          onOpenRound={(iv) => openPanel({ interview: iv, mode: 'view' })}
+          onNew={(prefill) => openPanel({ interview: null, mode: 'new', prefill })}
         />
       )}
 
-      {panel && (
-        <>
-          <div className="fixed inset-0 top-16 z-40 bg-black/25" onClick={() => setPanel(null)} aria-hidden />
-          <InterviewPanel
-            open
-            interview={panel.interview}
-            initialMode={panel.mode}
-            initialRoundId={panel.roundId}
-            focusRoundId={panel.focusRoundId}
-            prefill={panel.prefill}
-            onClose={() => setPanel(null)}
-            onChanged={() => { refresh(); }}
-          />
-        </>
+      {shown && (
+        <InterviewPanel
+          key={panelKey}
+          open={!!panel}
+          interview={shown.interview}
+          initialMode={shown.mode}
+          initialRoundId={shown.roundId}
+          focusRoundId={shown.focusRoundId}
+          prefill={shown.prefill}
+          onClose={() => setPanelState(null)}
+          onChanged={() => { void refresh(); }}
+        />
       )}
 
-      <ConfirmDialog
-        open={!!deleteTarget}
-        title="Delete interview?"
-        body={`Deletes this interview and its ${rounds} round${rounds === 1 ? '' : 's'}.`}
-        busy={deleting}
-        onConfirm={remove}
-        onCancel={() => setDeleteTarget(null)}
-      />
+      {confirmDialog}
     </div>
   );
 }

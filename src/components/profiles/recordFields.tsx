@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Loader2, Save, Trash2 } from 'lucide-react';
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Save, Trash2 } from 'lucide-react';
 import { splitTags } from '../../lib/profileRecords';
+import Button from '../Button';
 
 /** Warns on reload / closing the tab while there are unsaved edits (the router can't block in-app navigation;
  * the editors stay mounted across tabs, so a tab switch keeps the draft). */
@@ -27,15 +28,45 @@ export function useFollowSaved<T>(saved: T, dirty: boolean, reset: (s: T) => voi
   }, [saved]);
 }
 
+/**
+ * Keeps keyboard focus in a list when a row is removed: focus moves to the row that took its place (else the last
+ * row, else the list's Add button) instead of falling back to the page (docs/ui-ux-guidelines.md §5). Mark each row
+ * `data-row-of={group}` with `tabIndex={-1}`, and the list's Add button `data-add-for={group}`; call the returned
+ * function with the group and the removed index.
+ */
+export function useFocusAfterRemove(scope: RefObject<HTMLElement>) {
+  const [pending, setPending] = useState<{ group: string; index: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!pending) return;
+    setPending(null);
+    const root = scope.current;
+    if (!root) return;
+    const rows = Array.from(root.querySelectorAll<HTMLElement>(`[data-row-of="${pending.group}"]`));
+    const next = rows[Math.min(pending.index, rows.length - 1)]
+      ?? root.querySelector<HTMLElement>(`[data-add-for="${pending.group}"]`);
+    next?.focus();
+  }, [pending, scope]);
+  return (group: string, index: number) => setPending({ group, index });
+}
+
+/** A row that can take focus after a neighbour is removed: a ring, since `tabindex="-1"` hides the outline. */
+export const ROW_FOCUS = 'outline-none focus-visible:ring-2 focus-visible:ring-sky-600 dark:focus-visible:ring-sky-400';
+
 export function SaveBar({ dirty, saving, onSave, error }: { dirty: boolean; saving: boolean; onSave: () => void; error?: string | null }) {
   return (
     <div className="flex shrink-0 items-center gap-2">
       {error && <span className="text-xs text-red-700 dark:text-red-400" role="alert">{error}</span>}
-      <span className="text-xs text-muted" aria-live="polite">{dirty ? 'Unsaved' : 'Saved'}</span>
-      <button type="button" onClick={onSave} disabled={saving || !dirty || !!error} className="btn btn-sm disabled:opacity-50">
-        {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Save className="h-3.5 w-3.5" aria-hidden />}
+      <span className="text-xs text-muted" role="status">{dirty ? 'Unsaved' : 'Saved'}</span>
+      <Button
+        size="sm"
+        onClick={onSave}
+        disabled={!dirty || !!error}
+        busy={saving}
+        busyLabel="Saving…"
+        icon={<Save className="h-3.5 w-3.5" aria-hidden />}
+      >
         Save
-      </button>
+      </Button>
     </div>
   );
 }
@@ -44,16 +75,16 @@ export function SaveBar({ dirty, saving, onSave, error }: { dirty: boolean; savi
 export function RowActions({ label, index, count, onMove, onRemove }: {
   label: string; index: number; count: number; onMove: (to: number) => void; onRemove: () => void;
 }) {
-  const cls = 'btn-outline btn-sm disabled:opacity-40';
+  const cls = 'btn-outline btn-sm';
   return (
     <div className="flex shrink-0 items-center gap-1">
-      <button type="button" className={cls} aria-label={`Move ${label} up`} disabled={index === 0} onClick={() => onMove(index - 1)}>
+      <button type="button" className={cls} aria-label={`Move ${label} up`} title="Move up" disabled={index === 0} onClick={() => onMove(index - 1)}>
         <ArrowUp className="h-3.5 w-3.5" aria-hidden />
       </button>
-      <button type="button" className={cls} aria-label={`Move ${label} down`} disabled={index >= count - 1} onClick={() => onMove(index + 1)}>
+      <button type="button" className={cls} aria-label={`Move ${label} down`} title="Move down" disabled={index >= count - 1} onClick={() => onMove(index + 1)}>
         <ArrowDown className="h-3.5 w-3.5" aria-hidden />
       </button>
-      <button type="button" className={cls} aria-label={`Remove ${label}`} onClick={onRemove}>
+      <button type="button" className={cls} aria-label={`Remove ${label}`} title="Remove" onClick={onRemove}>
         <Trash2 className="h-3.5 w-3.5" aria-hidden />
       </button>
     </div>
@@ -67,7 +98,16 @@ export function TextField({ label, value, onChange, multiline, rows = 3, placeho
     <label className="block">
       <span className="form-label">{label}</span>
       {multiline ? (
-        <textarea className="input w-full text-sm" rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+        // Grows with its text where `field-sizing` is supported (progressive enhancement), never below `rows`
+        // lines; elsewhere it is a plain `rows`-high box.
+        <textarea
+          className="input w-full max-h-96 text-sm [field-sizing:content]"
+          style={{ minBlockSize: `calc(${rows}lh + 1rem + 2px)` }}
+          rows={rows}
+          value={value}
+          placeholder={placeholder}
+          onChange={(e) => onChange(e.target.value)}
+        />
       ) : (
         <input className="input w-full text-sm" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
       )}

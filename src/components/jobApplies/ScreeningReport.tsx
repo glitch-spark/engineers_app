@@ -10,6 +10,7 @@ import ExportSheetDialog from './ExportSheetDialog';
 import MarketRow from './MarketRow';
 import { selectionFor, toProfile, type ProfileOption } from './ProfilePicker';
 import { BUCKET_COLOR, BUCKET_LABEL, BUCKET_ORDER, locationLabel, marketLabel } from './format';
+import { ErrorState } from '../states';
 
 const PREFS_KEY = 'jobApplies.newRun';
 const AGE_OPTIONS = [7, 14, 30, 60, 90];
@@ -89,7 +90,7 @@ export default function ScreeningReport({
   onRunChanged?: () => void;
 }) {
   const ids = { age: useId(), threshold: useId() };
-  const { data: report, mutate } = useSWR(['job-apply-screening', runId], () => api.getJobApplyScreening(runId));
+  const { data: report, error: reportError, isValidating: reportLoading, mutate } = useSWR(['job-apply-screening', runId], () => api.getJobApplyScreening(runId));
   const { data: accounts } = useSWR(readOnly ? null : 'job-applies-profiles', () => api.listAccounts({ limit: 200 }));
   const options = useMemo(() => new Map((accounts?.accounts ?? []).map((a) => [String(a._id), toProfile(a)])), [accounts]);
 
@@ -117,6 +118,9 @@ export default function ScreeningReport({
     setUnchecked(off);
   }, [rescore, report, options]);
 
+  if (!report && reportError) {
+    return <ErrorState title="Couldn't load the screening report" error={reportError} onRetry={() => void mutate()} retrying={reportLoading} />;
+  }
   if (!report) {
     return (
       <p role="status" className="flex items-center gap-2 text-sm text-muted">

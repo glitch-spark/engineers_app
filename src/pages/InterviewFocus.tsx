@@ -19,7 +19,9 @@ import { useAuth } from '../auth/useAuth';
 import { useInterviewTimezone } from '../lib/useInterviewTimezone';
 import ZoneSelect from '../components/interview/ZoneSelect';
 import InterviewPanel, { type PanelMode } from '../components/interview/InterviewPanel';
-import ConfirmDialog from '../components/ConfirmDialog';
+import Button from '../components/Button';
+import { EmptyState, ErrorState, LoadingState } from '../components/states';
+import { useConfirmDialog } from '../components/useConfirmDialog';
 import { notify } from '../lib/notify';
 import { useDocumentTitle } from '../lib/useDocumentTitle';
 import { formatProfileLabel } from '../lib/countries';
@@ -65,13 +67,15 @@ function stepStatusText(e: InterviewStageEntry): string {
 
 const STEP_ANIM_MS = 900;
 
+type PanelState = { mode: PanelMode; roundId?: string };
+
 export default function InterviewFocusPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
 
-  const { data, isLoading, error, mutate } = useSWR(
+  const { data, isLoading, isValidating, error, mutate } = useSWR(
     id ? (['interview', id] as const) : null,
     () => api.getInterview(id!),
     { revalidateOnFocus: false },
@@ -79,9 +83,17 @@ export default function InterviewFocusPage() {
   const iv = data as unknown as Interview | undefined;
   const history = useMemo(() => iv?.stageHistory ?? [], [iv]);
 
-  const [panel, setPanel] = useState<{ mode: PanelMode; roundId?: string } | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [panel, setPanelState] = useState<PanelState | null>(null);
+  // The panel stays mounted after it closes so it can slide out; each opening starts it afresh.
+  const [panelKey, setPanelKey] = useState(0);
+  const lastPanel = useRef<PanelState | null>(null);
+  if (panel) lastPanel.current = panel;
+  const openPanel = (next: PanelState) => {
+    setPanelState(next);
+    setPanelKey((k) => k + 1);
+  };
   const [animatingId, setAnimatingId] = useState<string | null>(null);
+  const [confirm, confirmDialog] = useConfirmDialog();
 
   const stageParam = searchParams.get('stage');
   const selected = history.find((e) => e.id === stageParam) ?? history[history.length - 1];
@@ -130,22 +142,31 @@ export default function InterviewFocusPage() {
   if (!id) return <div className="p-6 text-muted">Missing interview id.</div>;
   if (isLoading) {
     return (
-      <div className="shell-content min-h-screen flex items-center justify-center text-muted" role="status">
-        <div className="spinner spinner-md mr-3" aria-hidden />
-        Loading interview...
+      <div className="shell-content flex min-h-dvh items-center justify-center">
+        <LoadingState label="Loading interview…" />
       </div>
     );
   }
   if (error || !iv) {
     const status = (error as { status?: number } | undefined)?.status;
-    const friendly =
-      status === 403 ? 'You don\'t have access to this interview.'
-      : status === 404 ? 'This interview no longer exists.'
-      : 'Couldn\'t load this interview.';
+    const title =
+      status === 403 ? 'You don\'t have access to this interview'
+      : status === 404 ? 'This interview no longer exists'
+      : 'Couldn\'t load this interview';
     return (
-      <div className="shell-content min-h-screen p-6 space-y-3">
-        <div className="text-red-600 dark:text-red-400 font-medium" role="alert">{friendly}</div>
-        <Link to="/interviews" className="btn-outline"><ArrowLeft size={16} aria-hidden /> Back to Interviews</Link>
+      <div className="shell-content min-h-dvh p-6">
+        <ErrorState
+          className="mx-auto max-w-xl"
+          title={title}
+          error={error}
+          onRetry={status === 403 || status === 404 ? undefined : () => void mutate()}
+          retrying={isValidating}
+          action={(
+            <Link to="/interviews" className="btn-outline btn-sm">
+              <ArrowLeft size={14} aria-hidden /> Back to Interviews
+            </Link>
+          )}
+        />
       </div>
     );
   }
@@ -158,42 +179,47 @@ export default function InterviewFocusPage() {
   const applyUpdate = (next: Record<string, unknown>) => mutate(next, { revalidate: false });
 
   const onDelete = async () => {
-    setConfirmDelete(false);
-    try {
-      await api.deleteInterview(iv._id);
-      notify.success('Interview deleted');
-      navigate('/interviews');
-    } catch (err) {
-      notify.error(err, 'Failed to delete interview');
-    }
+    const deleted = await confirm({
+      title: 'Delete interview?',
+      body: `Deletes this interview and its ${history.length} round${history.length === 1 ? '' : 's'}.`,
+      confirmLabel: 'Delete interview',
+      action: () => api.deleteInterview(iv._id),
+    });
+    if (!deleted) return;
+    notify.success('Interview deleted');
+    navigate('/interviews');
   };
 
+  const shownPanel = lastPanel.current;
+
   return (
-    <div className="shell-content min-h-screen">
+    <div className="shell-content min-h-dvh">
       <header className="shell-surface sticky top-0 z-30 border-b">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+        {/* The side panel covers this header (it starts at the top of the page); on a phone the controls wrap to a second row. */}
+        <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
           <Link
             to={`/interviews?panel=${iv._id}`}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm text-muted hover:bg-zinc-200/60 hover:text-zinc-900 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-100"
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 py-1 text-sm text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-100"
           >
             <ArrowLeft size={16} aria-hidden /> Interviews
           </Link>
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
             {canEdit && (
-              <button type="button" className="btn-outline btn-sm" onClick={() => setPanel({ mode: 'editDetails' })}>
-                Edit details
-              </button>
-            )}
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(true)}
-                className="shell-icon-btn hover:!bg-red-50 hover:!text-red-600 dark:hover:!bg-red-950/40 dark:hover:!text-red-400"
-                title="Delete interview"
-                aria-label="Delete interview"
-              >
-                <Trash2 className="h-4 w-4" aria-hidden />
-              </button>
+              // The interview's own actions, apart from the page settings. The side panel covers this header while it is open.
+              <div className="flex items-center gap-1.5 sm:border-r sm:border-zinc-200 sm:pr-2.5 dark:sm:border-zinc-700">
+                <Button variant="outline" size="sm" onClick={() => openPanel({ mode: 'editDetails' })}>
+                  Edit details
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => void onDelete()}
+                  className="btn-icon text-red-700 hover:bg-red-50 hover:text-red-800 dark:text-red-400 dark:hover:bg-red-950/40 dark:hover:text-red-300"
+                  title="Delete interview"
+                  aria-label="Delete interview"
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden />
+                </button>
+              </div>
             )}
             <ZoneSelect />
             <ThemeToggle />
@@ -207,11 +233,11 @@ export default function InterviewFocusPage() {
             <p className="text-xs font-medium uppercase tracking-wide text-muted">
               {formatProfileLabel(account?.name, account?.country, 'Interview', account?.region)}
             </p>
-            <h1 className="page-title mt-1 truncate">{iv.companyName || 'Untitled company'}</h1>
+            <h1 className="page-title mt-1 break-words">{iv.companyName || 'Untitled company'}</h1>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-body">
-              <span className="font-medium">{iv.appliedPosition || 'Position not set'}</span>
+              <span className="break-words font-medium">{iv.appliedPosition || 'Position not set'}</span>
               {safeHref(iv.jobUrl) && (
-                <a href={safeHref(iv.jobUrl)} target="_blank" rel="noopener noreferrer" className="link-inline text-sm">
+                <a href={safeHref(iv.jobUrl)} target="_blank" rel="noopener noreferrer" className="link-inline min-h-6 text-sm">
                   Job description <ExternalLink size={13} aria-hidden />
                 </a>
               )}
@@ -222,7 +248,7 @@ export default function InterviewFocusPage() {
             </div>
           </div>
           {iv.status && (
-            <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${interviewStatusBadgeClass(iv.status)}`}>
+            <span className={`badge ${interviewStatusBadgeClass(iv.status)}`}>
               {interviewStatusLabel(iv.status)}
             </span>
           )}
@@ -230,7 +256,7 @@ export default function InterviewFocusPage() {
 
         {summaryOnly ? (
           <section className="panel-elevated overflow-hidden" aria-label="Read-only summary">
-            <SummaryOnlyView iv={iv} tz={tz} onCallerSaved={(saved) => applyUpdate({ ...(saved as unknown as Record<string, unknown>), summaryOnly: true })} />
+            <SummaryOnlyView className="space-y-5 p-4" iv={iv} tz={tz} onCallerSaved={(saved) => applyUpdate({ ...(saved as unknown as Record<string, unknown>), summaryOnly: true })} />
             <p className="border-t border-zinc-200 px-4 py-2.5 text-xs text-muted dark:border-zinc-800">
               View only{ownerName ? ` · owned by ${ownerName}` : ''}
             </p>
@@ -242,36 +268,9 @@ export default function InterviewFocusPage() {
           selectedId={selected?.id}
           animatingId={animatingId}
           canAdd={canEdit}
-          adding={panel?.mode === 'addRound'}
           onSelect={(sid) => selectStage(sid)}
-          onAdd={() => setPanel({ mode: 'addRound' })}
+          onAdd={() => openPanel({ mode: 'addRound' })}
         />
-
-        {panel && (
-          <>
-            <div className="fixed inset-0 top-16 z-40 bg-black/25" onClick={() => setPanel(null)} aria-hidden />
-            <InterviewPanel
-              open
-              interview={iv}
-              initialMode={panel.mode}
-              initialRoundId={panel.roundId}
-              onClose={() => setPanel(null)}
-              onChanged={async (saved) => {
-                if (!saved) {
-                  navigate('/interviews');
-                  return;
-                }
-                const before = new Set(history.map((e) => e.id));
-                await applyUpdate(saved as unknown as Record<string, unknown>);
-                const added = (saved.stageHistory ?? []).find((e) => !before.has(e.id));
-                if (added) {
-                  setAnimatingId(added.id);
-                  selectStage(added.id);
-                }
-              }}
-            />
-          </>
-        )}
 
         {selected ? (
           <StageWorkspace
@@ -283,30 +282,46 @@ export default function InterviewFocusPage() {
             ownerId={createdById ?? ''}
             briefing={briefing}
             onBrief={() => void startBrief(iv, selected.id)}
-            onEditDetails={() => setPanel({ mode: 'editRound', roundId: selected.id })}
+            onEditRound={() => openPanel({ mode: 'editRound', roundId: selected.id })}
             onSaved={applyUpdate}
           />
         ) : (
-          <div className="panel p-10 text-center">
-            <p className="card-title">No stages yet</p>
-            <p className="section-desc mt-1">
-              {canEdit ? 'Add the first round with the + button to start keeping scripts and notes.' : 'Nothing has been recorded for this interview.'}
-            </p>
-          </div>
+          <EmptyState
+            title="No stages yet"
+            description={canEdit ? 'Add the first round with the + button to start keeping scripts and notes.' : 'Nothing has been recorded for this interview.'}
+          />
         )}
         </>
         )}
       </main>
 
-      {briefDialog}
+      {shownPanel && !summaryOnly && (
+        <InterviewPanel
+          key={panelKey}
+          open={!!panel}
+          interview={iv}
+          initialMode={shownPanel.mode}
+          initialRoundId={shownPanel.roundId}
+          flushTop
+          onClose={() => setPanelState(null)}
+          onChanged={async (saved) => {
+            if (!saved) {
+              navigate('/interviews');
+              return;
+            }
+            const before = new Set(history.map((e) => e.id));
+            await applyUpdate(saved as unknown as Record<string, unknown>);
+            const added = (saved.stageHistory ?? []).find((e) => !before.has(e.id));
+            if (added) {
+              setAnimatingId(added.id);
+              selectStage(added.id);
+            }
+          }}
+        />
+      )}
 
-      <ConfirmDialog
-        open={confirmDelete}
-        title="Delete interview?"
-        body={`Deletes this interview and its ${history.length} round${history.length === 1 ? '' : 's'}.`}
-        onConfirm={onDelete}
-        onCancel={() => setConfirmDelete(false)}
-      />
+      {briefDialog}
+      {confirmDialog}
     </div>
   );
 }
@@ -316,7 +331,6 @@ function StageStepper({
   selectedId,
   animatingId,
   canAdd,
-  adding,
   onSelect,
   onAdd,
 }: {
@@ -324,7 +338,6 @@ function StageStepper({
   selectedId?: string;
   animatingId: string | null;
   canAdd: boolean;
-  adding: boolean;
   onSelect: (id: string) => void;
   onAdd: () => void;
 }) {
@@ -332,7 +345,8 @@ function StageStepper({
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   useEffect(() => {
-    if (selectedId) tabRefs.current[selectedId]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const el = selectedId ? tabRefs.current[selectedId] : null;
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [selectedId]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
@@ -352,7 +366,8 @@ function StageStepper({
   const slots = history.length + (canAdd ? 1 : 0);
 
   return (
-    <nav className="panel-elevated overflow-x-auto px-2 pb-4 pt-2 sm:px-4" aria-label="Interview stages">
+    // overscroll-x-contain: swiping past the end of the steps doesn't trigger the browser's Back.
+    <nav className="panel-elevated overflow-x-auto overscroll-x-contain px-2 pb-4 pt-2 sm:px-4" aria-label="Interview stages">
       <ol className="flex min-w-full" role="tablist" aria-orientation="horizontal">
         {history.map((entry, i) => {
           const tone = stepTone(entry);
@@ -414,7 +429,7 @@ function StageStepper({
                   <span className={`whitespace-nowrap text-xs ${isSelected ? 'font-semibold text-strong' : 'font-medium text-body'}`}>
                     {stageLabel(entry.stage)}
                   </span>
-                  <span className="text-[11px] tabular-nums text-faint">
+                  <span className="text-micro tabular-nums text-faint">
                     {entry.scheduledAt ? formatScheduledDate(entry.scheduledAt, tz) : '—'}
                   </span>
                   <span className="sr-only">, {stepStatusText(entry)}</span>
@@ -429,22 +444,15 @@ function StageStepper({
             <button
               type="button"
               onClick={onAdd}
-              aria-expanded={adding}
-              aria-controls="stage-composer"
+              aria-haspopup="dialog"
               className="group flex flex-col items-center gap-1.5 rounded-lg px-2 focus-visible:outline-none"
             >
               <span
-                className={`relative z-[1] flex h-7 w-7 items-center justify-center rounded-full border-2 border-dashed transition-all duration-200 group-focus-visible:ring-2 group-focus-visible:ring-sky-600 group-focus-visible:ring-offset-2 dark:group-focus-visible:ring-sky-400 dark:group-focus-visible:ring-offset-zinc-950 ${
-                  adding
-                    ? 'rotate-45 border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
-                    : 'border-zinc-300 bg-white text-zinc-500 group-hover:border-zinc-500 group-hover:text-zinc-900 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-400 dark:group-hover:border-zinc-400 dark:group-hover:text-zinc-100'
-                }`}
+                className="relative z-[1] flex h-7 w-7 items-center justify-center rounded-full border-2 border-dashed border-zinc-300 bg-white text-zinc-500 transition-[border-color,color] duration-150 group-hover:border-zinc-500 group-hover:text-zinc-900 group-focus-visible:ring-2 group-focus-visible:ring-sky-600 group-focus-visible:ring-offset-2 motion-reduce:transition-none dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-400 dark:group-hover:border-zinc-400 dark:group-hover:text-zinc-100 dark:group-focus-visible:ring-sky-400 dark:group-focus-visible:ring-offset-zinc-950"
               >
                 <Plus size={14} strokeWidth={2.5} aria-hidden />
               </span>
-              <span className="whitespace-nowrap text-xs font-medium text-muted group-hover:text-strong">
-                {adding ? 'Cancel' : 'Add stage'}
-              </span>
+              <span className="whitespace-nowrap text-xs font-medium text-muted group-hover:text-strong">Add stage</span>
             </button>
           </li>
         )}
@@ -457,7 +465,9 @@ type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
 const AUTOSAVE_MS = 800;
 
-/** A round's header and its notes, saved as you type. */
+/** A round's header and its notes, saved as you type: one save at a time (text typed while one runs goes once it is
+ *  back, so an older save can never land last), and notes saved from the round form show here unless typing is
+ *  pending. */
 function StageWorkspace({
   interviewId,
   entry,
@@ -466,7 +476,7 @@ function StageWorkspace({
   ownerId,
   briefing,
   onBrief,
-  onEditDetails,
+  onEditRound,
   onSaved,
 }: {
   interviewId: string;
@@ -476,7 +486,7 @@ function StageWorkspace({
   ownerId: string;
   briefing: boolean;
   onBrief: () => void;
-  onEditDetails: () => void;
+  onEditRound: () => void;
   onSaved: (next: Record<string, unknown>) => unknown;
 }) {
   const { tz } = useInterviewTimezone();
@@ -484,37 +494,57 @@ function StageWorkspace({
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const why = statusWhy(entry.status, entry.statusReason, entry.statusNote);
 
-  const pending = useRef<{ note?: string }>({});
+  // Text typed and not sent yet (null: nothing pending), and whether a save is on its way.
+  const pending = useRef<string | null>(null);
+  const saving = useRef(false);
   const timer = useRef<number | null>(null);
+  const mounted = useRef(true);
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
 
-  const flush = useCallback(async () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const flush = useCallback(async (): Promise<void> => {
     if (timer.current) {
       window.clearTimeout(timer.current);
       timer.current = null;
     }
-    const body = pending.current;
-    if (body.note === undefined) return;
-    pending.current = {};
-    setSaveState('saving');
+    // A save is on its way: it sends what was typed meanwhile when it is back.
+    if (saving.current || pending.current === null) return;
+    const text = pending.current;
+    pending.current = null;
+    saving.current = true;
+    if (mounted.current) setSaveState('saving');
     try {
-      const res = await api.updateInterviewStage(interviewId, entry.id, body);
-      onSavedRef.current(res);
-      setSaveState('saved');
-    } catch (err) {
-      pending.current = { ...body, ...pending.current };
-      setSaveState('error');
-      notify.error(err, 'Could not save');
+      const res = await api.updateInterviewStage(interviewId, entry.id, { note: text });
+      // Only the newest text's answer updates the page: an older one would put older notes back.
+      if (pending.current === null) onSavedRef.current(res);
+      if (mounted.current) setSaveState(pending.current === null ? 'saved' : 'saving');
+    } catch {
+      // Kept for Retry (unless newer text was typed, which Retry then sends).
+      if (pending.current === null) pending.current = text;
+      saving.current = false;
+      if (mounted.current) setSaveState('error');
+      return;
     }
+    saving.current = false;
+    if (pending.current !== null) void flush();
   }, [interviewId, entry.id]);
 
   // Switching stages unmounts this workspace; don't drop unsaved typing.
   useEffect(() => () => { void flush(); }, [flush]);
 
-  const queue = (patch: { note?: string }) => {
-    pending.current = { ...pending.current, ...patch };
-    setSaveState('idle');
+  // Notes saved elsewhere (the round form in the side panel): show them, unless typing here is pending or saving.
+  useEffect(() => {
+    if (pending.current === null && !saving.current) setNote(entry.note ?? '');
+  }, [entry.note]);
+
+  const queue = (text: string) => {
+    pending.current = text;
+    if (!saving.current) setSaveState('idle');
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => { void flush(); }, AUTOSAVE_MS);
   };
@@ -530,52 +560,70 @@ function StageWorkspace({
         <h2 className="sr-only">{stageLabel(entry.stage)} stage</h2>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-xs font-medium tabular-nums text-faint">Stage {index + 1}</span>
-          <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${stageBadgeClass(normalizeInterviewStage(entry.stage))}`}>
+          <span className={`badge ${stageBadgeClass(normalizeInterviewStage(entry.stage))}`}>
             {stageLabel(entry.stage)}
           </span>
           <span className="text-sm tabular-nums text-body">
             {entry.scheduledAt ? formatScheduledDate(entry.scheduledAt, tz) : 'No date'}
           </span>
           {entry.status && (
-            <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${interviewStatusBadgeClass(entry.status)}`}>
+            <span className={`badge ${interviewStatusBadgeClass(entry.status)}`}>
               {interviewStatusLabel(entry.status)}
             </span>
           )}
           {why && (
-            <p className="basis-full whitespace-pre-wrap text-sm text-body">
+            <p className="basis-full whitespace-pre-wrap break-words text-sm text-body">
               <span className="font-medium text-strong">{why.label}:</span> {why.text}
             </p>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
-          <button type="button" className="btn-outline btn-sm" disabled={briefing} onClick={onBrief}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button variant="outline" size="sm" busy={briefing} busyLabel="Preparing…" onClick={onBrief}
+            icon={<Download size={13} aria-hidden />}
             title="A PDF of this round, plus the resume, to share with whoever takes the interview">
-            <Download size={13} aria-hidden /> {briefing ? 'Preparing…' : 'Download brief'}
-          </button>
+            Download brief
+          </Button>
           {canEdit && (
-            <button type="button" className="btn-outline btn-sm" onClick={onEditDetails}>
-              <Pencil size={13} aria-hidden /> Edit details
-            </button>
+            <Button variant="outline" size="sm" icon={<Pencil size={13} aria-hidden />} onClick={onEditRound}>
+              Edit round
+            </Button>
           )}
         </div>
       </div>
 
       <div className="p-5">
-        <div className="mb-2 flex items-center justify-between gap-3">
-          <label htmlFor="stage-note" className="form-label">Notes for this round</label>
-          <span className="text-xs text-faint" aria-live="polite">
-            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : saveState === 'error' ? 'Not saved' : ''}
-          </span>
-        </div>
-        <textarea
-          id="stage-note"
-          className="input min-h-[280px] resize-y leading-relaxed"
-          value={note}
-          readOnly={!canEdit}
-          onChange={(e) => { setNote(e.target.value); queue({ note: e.target.value }); }}
-          onBlur={() => { void flush(); }}
-          placeholder={canEdit ? 'What went well, what to prepare for next time…' : 'No notes for this round.'}
-        />
+        {canEdit ? (
+          <>
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <label htmlFor="stage-note" className="form-label">Notes for this round</label>
+              <span role="status" className={`text-xs ${saveState === 'error' ? 'text-red-700 dark:text-red-400' : 'text-faint'}`}>
+                {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : saveState === 'error' ? (
+                  <>
+                    Couldn&apos;t save —{' '}
+                    <button type="button" className="link font-medium" onClick={() => void flush()} aria-label="Retry saving the notes">
+                      Retry
+                    </button>
+                  </>
+                ) : ''}
+              </span>
+            </div>
+            <textarea
+              id="stage-note"
+              className="input min-h-[280px] resize-y leading-relaxed"
+              value={note}
+              onChange={(e) => { setNote(e.target.value); queue(e.target.value); }}
+              onBlur={() => { void flush(); }}
+              placeholder="What went well, what to prepare for next time…"
+            />
+          </>
+        ) : (
+          // View only: plain text, not a box that looks editable.
+          <>
+            <h3 className="form-label mb-2">Notes for this round</h3>
+            <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-body">{note || 'No notes for this round.'}</p>
+            <p className="hint mt-3">View only: the interview&apos;s owner and admins edit the notes.</p>
+          </>
+        )}
         <RoundEvaluationSection interviewId={interviewId} ownerId={ownerId} round={entry} />
       </div>
     </section>

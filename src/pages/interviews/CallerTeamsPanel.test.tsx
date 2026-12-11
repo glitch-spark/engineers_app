@@ -13,7 +13,10 @@ vi.mock('../../api/endpoints', async () => ({
   ...(await vi.importActual<typeof import('../../api/endpoints')>('../../api/endpoints')),
   ...m,
 }));
-vi.mock('../../lib/notify', () => ({ notify: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('../../lib/notify', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/notify')>()),
+  notify: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+}));
 
 const base = { color: 'sky', archived: false, slackUserId: '', teamId: '', teamName: '', kind: 'external' };
 const omar = { ...base, _id: 'c1', name: 'Omar', slackUserId: 'U1', teamId: 't1', teamName: "Jamil's group" };
@@ -43,18 +46,52 @@ describe('CallerTeamsPanel', () => {
     expect(await card.findByText('1 missing Slack ID')).toBeTruthy();
     expect(card.getByText('2 callers · daily list 6:00 AM CT')).toBeTruthy();
     expect(card.getByText('Omar · manager')).toBeTruthy();
-    expect(card.getByText('Lee ⚠')).toBeTruthy();
+    expect(card.getByText((_, el) => el?.textContent === 'Lee (no Slack ID)')).toBeTruthy();
     expect(card.getAllByText('not tested')).toHaveLength(2);
     expect(card.getByText('C1')).toBeTruthy();
   });
 
-  it('shows connection state', async () => {
+  it('shows connection state in words, never an environment variable', async () => {
     renderIt();
     expect(await screen.findByText('Connected to Acme')).toBeTruthy();
     cleanup();
     m.getCallerTeamsConnection.mockResolvedValue({ connected: false, workspace: null });
     renderIt();
-    expect(await screen.findByText('Not connected — set SLACK_CALLERS_BOT_TOKEN')).toBeTruthy();
+    expect(await screen.findByText("Slack isn't connected for callers yet. Ask an admin to connect it.")).toBeTruthy();
+    expect(screen.queryByText(/SLACK_CALLERS_BOT_TOKEN/)).toBeNull();
+  });
+
+  it('has one New team entry point, the same size as the card buttons', async () => {
+    renderIt();
+    await screen.findByLabelText("Team Jamil's group");
+    expect(screen.getAllByRole('button', { name: /New team/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'New team' }).className).toContain('btn-sm');
+    expect(screen.getByRole('button', { name: 'Edit team' }).className).toContain('btn-sm');
+    expect(screen.getByRole('button', { name: 'Send test post' }).className).toContain('btn-sm');
+  });
+
+  it('holds the cards place while the teams load, and a failed load shows Retry', async () => {
+    m.listCallerTeams.mockReturnValue(new Promise(() => {}));
+    renderIt();
+    expect(await screen.findByTestId('caller-teams-loading')).toBeTruthy();
+    cleanup();
+    m.listCallerTeams.mockRejectedValue(new TypeError('Failed to fetch'));
+    renderIt();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("Couldn't load the caller teams");
+    m.listCallerTeams.mockResolvedValue([team]);
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText("Team Jamil's group")).toBeTruthy();
+  });
+
+  it('Send test post shows Sending… and sends one request on a double click', async () => {
+    m.testCallerTeam.mockReturnValue(new Promise(() => {}));
+    renderIt();
+    const send = await screen.findByRole('button', { name: 'Send test post' });
+    fireEvent.click(send);
+    fireEvent.click(send);
+    expect(m.testCallerTeam).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Sending…' }).getAttribute('aria-busy')).toBe('true');
   });
 
   it('creates a team, then assigns the checked members', async () => {
@@ -106,40 +143,49 @@ describe('CallerTeamsPanel', () => {
     expect(notify.error).toHaveBeenCalled();
   });
 
-  it('archives only after an in-panel confirmation', async () => {
+  it('archives only after a confirmation dialog, which stays busy until it is done', async () => {
+    let done: (v: unknown) => void = () => {};
+    m.updateCallerTeam.mockReturnValue(new Promise((resolve) => { done = resolve; }));
     renderIt();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit team' }));
     const p = await panel();
     fireEvent.click(p.getByRole('button', { name: 'Archive team' }));
     expect(m.updateCallerTeam).not.toHaveBeenCalled();
-    fireEvent.click(p.getByRole('button', { name: 'Confirm archive' }));
-    await waitFor(() => expect(m.updateCallerTeam).toHaveBeenCalledWith('t1', { archived: true }));
+    const question = await screen.findByRole('dialog', { name: "Archive Jamil's group?" });
+    expect(question.textContent).toContain('Its callers become individual callers.');
+    const confirm = within(question).getByRole('button', { name: 'Archive team' });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(m.updateCallerTeam).toHaveBeenCalledTimes(1);
+    expect(m.updateCallerTeam).toHaveBeenCalledWith('t1', { archived: true });
+    expect(within(question).getByRole('button', { name: 'Archiving team…' })).toBeTruthy();
+    done(team);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: "Edit Jamil's group" })).toBeNull());
   });
 
   it('shows each channel result of Send test post on the card', async () => {
     m.testCallerTeam.mockResolvedValue({ channel: { ok: true, error: null }, reminderChannel: { ok: false, error: 'channel_not_found' } });
     renderIt();
     fireEvent.click(await screen.findByRole('button', { name: 'Send test post' }));
-    expect(await screen.findByText('✓ works')).toBeTruthy();
-    expect(screen.getByText('✕ channel_not_found')).toBeTruthy();
+    expect(await screen.findByText('works')).toBeTruthy();
+    expect(screen.getByText('channel_not_found')).toBeTruthy();
     expect(screen.getByText(/^Tested /)).toBeTruthy();
   });
 
   it('asks before discarding edits, and not when nothing changed', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     renderIt();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit team' }));
     let p = await panel();
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(await screen.findByRole('button', { name: 'Edit team' }));
     p = await panel();
     fireEvent.click(p.getByRole('checkbox', { name: /Sam/ }));
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog')).not.toBeNull();
-    confirm.mockRestore();
+    const question = screen.getByRole('dialog', { name: 'Discard unsaved changes?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('dialog', { name: "Edit Jamil's group" })).toBeTruthy();
   });
 
   it('ignores Escape while saving', async () => {

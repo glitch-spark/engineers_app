@@ -6,6 +6,7 @@ import * as api from '../../api/endpoints';
 import type { BidderPeriodRequest } from '../../lib/bidderFilters';
 import { rowPer100Verdict } from '../../lib/bidderInsights';
 import { relativeTime } from '../../lib/bidsWords';
+import { InlineError } from '../states';
 
 const DASH = '—';
 const count = (n: number) => Math.round(n).toLocaleString('en-US');
@@ -28,10 +29,12 @@ export default function BidderPerformanceLine({
 
   if (perf.error) {
     return (
-      <p className="text-sm text-red-600 dark:text-red-400" role="alert">
-        Couldn&apos;t load performance.{' '}
-        <button type="button" className="underline" onClick={() => { void perf.mutate(); void insights.mutate(); }}>Retry</button>
-      </p>
+      <InlineError
+        title="Couldn't load performance"
+        error={perf.error}
+        onRetry={() => { void perf.mutate(); void insights.mutate(); }}
+        retrying={perf.isValidating}
+      />
     );
   }
   // The platform only adds the arrow: wait for it, but if it fails the arrow is just left out.

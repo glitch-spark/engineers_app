@@ -4407,3 +4407,118 @@ export const moveJobRowsToReview = (rowIds: string[]) =>
 /** `day` may be `today` (the scraper's current day); the response carries the resolved day. `form` carries `file` or `sheetUrl`. */
 export const importJobSheet = (day: string, form: FormData) =>
   apiFetch<{ added: number; skipped: number; day: string }>(`/jobs/days/${day}/import-sheet`, { method: 'POST', body: form });
+
+// ---------- Generated resumes: downloads that report what they did ----------
+
+/** What a resume download did. `folder`: PDFs written into the picked folder (`paths` relative to it, `error` = the
+ *  first failure's reason); `zip`: the browser saved a zip; `cancelled`: the folder picker was cancelled and nothing
+ *  was downloaded. */
+export type ResumeSaveResult =
+  | { mode: 'folder'; folder: string; saved: number; failed: number; paths: string[]; error?: string }
+  | { mode: 'zip'; count: number }
+  | { mode: 'cancelled' };
+
+/** The server's reason for a failed download ("HTTP 404" when it gave none; `friendlyMessage` words that). */
+async function _downloadError(res: Response): Promise<string> {
+  try {
+    const data = await res.json();
+    return data.error || data.detail || `HTTP ${res.status}`;
+  } catch {
+    return `HTTP ${res.status}`;
+  }
+}
+
+/**
+ * Download resumes and report what happened (`downloadResumeJob` / `bulkDownloadResumeJobs` keep their behaviour for
+ * their other callers). With the File System Access API each PDF is written to `<folder>/<profile>/<company>/Resume.pdf`,
+ * five at a time; a file that fails is counted, not fatal. Cancelling the folder picker downloads nothing.
+ * `interactive: false` (an automatic download with no click behind it) never opens the picker: it writes into the
+ * folder picked earlier, else falls back to the zip. Without the API the server builds a zip.
+ */
+export async function saveResumeJobs(
+  jobs: Pick<ResumeJob, '_id' | 'profileName' | 'companyName'>[],
+  { interactive = true, onProgress }: { interactive?: boolean; onProgress?: (done: number, total: number) => void } = {},
+): Promise<ResumeSaveResult> {
+  if (jobs.length === 0) return { mode: 'zip', count: 0 };
+  const token = getToken();
+  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+  const fsa = await import('../lib/downloadDir');
+  let dir: import('../lib/downloadDir').DownloadDirHandle | null = null;
+  if (fsa.isFsaSupported()) {
+    if (interactive) {
+      const picked = await fsa.pickDownloadDir();
+      if (picked.error === 'cancelled') return { mode: 'cancelled' };
+      if (picked.error === 'blocked') {
+        throw new Error('Chrome blocked that folder (system files protected). Pick a normal folder — e.g. Documents/Resumes — and try again.');
+      }
+      if (picked.error === 'dead') throw new Error('That folder no longer exists on disk. Pick a different folder and try again.');
+      dir = picked.dir; // null without a click behind it: the zip below
+    } else {
+      dir = await fsa.cachedDownloadDir();
+    }
+  }
+
+  if (dir) {
+    const first = dir;
+    let current: typeof first | null = first;
+    let recovery: Promise<typeof first | null> | null = null;
+    // A folder that goes stale mid-way (moved, deleted) is asked for again once, for every worker.
+    const recover = () => {
+      recovery ??= (async () => {
+        fsa.resetDownloadDir();
+        current = interactive ? (await fsa.pickDownloadDir()).dir : null;
+        return current;
+      })();
+      return recovery;
+    };
+    const queue = [...jobs];
+    const paths: string[] = [];
+    let failed = 0;
+    let done = 0;
+    let error: string | undefined;
+    const worker = async () => {
+      for (let job = queue.shift(); job; job = queue.shift()) {
+        try {
+          const res = await fetch(`${BASE_URL}/resume/jobs/${job._id}/download?format=pdf`, { headers, cache: 'no-store' });
+          if (!res.ok) throw new Error(await _downloadError(res));
+          const folder = _sanitizeFolderPath(_folderFromHeader(res) || `${job.profileName || 'profile'}/${job.companyName || 'company'}`);
+          const blob = await res.blob();
+          try {
+            if (!current) throw new Error('Pick a folder to save to and try again.');
+            await fsa.writeToFolder(current, folder, 'Resume.pdf', blob);
+          } catch (err) {
+            if (!fsa.isStaleHandleError(err)) throw err;
+            const fresh = await recover();
+            if (!fresh) throw new Error('Pick a folder to save to and try again.');
+            await fsa.writeToFolder(fresh, folder, 'Resume.pdf', blob);
+          }
+          paths.push(`${folder}/Resume.pdf`);
+        } catch (err) {
+          failed++;
+          error ??= err instanceof Error ? err.message : String(err);
+        } finally {
+          done++;
+          onProgress?.(done, jobs.length);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(5, jobs.length) }, worker));
+    return { mode: 'folder', folder: (current ?? first).name, saved: paths.length, failed, paths, error };
+  }
+
+  // The server zips the PDFs (one resume: its own download, which keeps the <company>/ folder inside the zip).
+  const res = jobs.length === 1
+    ? await fetch(`${BASE_URL}/resume/jobs/${jobs[0]._id}/download`, { headers, cache: 'no-store' })
+    : await fetch(`${BASE_URL}/resume/jobs/bulk-download`, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobIds: jobs.map((j) => j._id) }),
+      });
+  if (!res.ok) throw new Error(await _downloadError(res));
+  const blob = await res.blob();
+  const fallback = jobs.length === 1 ? `${jobs[0].companyName || 'resume'}.zip` : 'resumes.zip';
+  _saveBlob(blob, _filenameFromCD(res.headers.get('Content-Disposition'), fallback));
+  onProgress?.(jobs.length, jobs.length);
+  return { mode: 'zip', count: jobs.length };
+}

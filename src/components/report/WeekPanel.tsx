@@ -3,9 +3,12 @@ import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import type { Counts, PlanItemIn, SatGoal } from '../../api/endpoints';
 import { bidsPlan, regionPerDay, regionWeeks, withBids, type BidKey } from '../../lib/teamGrid';
-import { messageOf } from '../../lib/notify';
+import { friendlyMessage, notify } from '../../lib/notify';
 import { parseDateParam, REGION_FIELD, selfRegionsTotal, SELF_REGIONS, weekLabel, type SelfRegionField } from '../../lib/reportWeek';
+import Button from '../Button';
 import SidePanel from '../SidePanel';
+import { ErrorState } from '../states';
+import { useConfirmDialog } from '../useConfirmDialog';
 import PlanItemsEditor, { cleanItems, hasOptionsError } from './PlanItemsEditor';
 
 interface WeekForm {
@@ -38,7 +41,7 @@ export default function WeekPanel({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { data, error, isLoading, mutate } = useSWR(
+  const { data, error, isLoading, isValidating, mutate } = useSWR(
     open ? ['week-plan', weekStart, userId ?? 'me'] : null,
     () => api.getWeekPlan(weekStart, userId),
     { revalidateOnFocus: false },
@@ -48,6 +51,7 @@ export default function WeekPanel({
   const [initial, setInitial] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirm, confirmDialog] = useConfirmDialog();
 
   useEffect(() => {
     if (!data) return;
@@ -103,7 +107,7 @@ export default function WeekPanel({
   const num = (n: number) => n.toLocaleString('en-US');
 
   const save = async () => {
-    if (!form || !data) return;
+    if (!form || !data || saving) return;
     setSaving(true);
     setMessage(null);
     try {
@@ -128,27 +132,41 @@ export default function WeekPanel({
       }
       await mutate();
       onSaved();
+      notify.success('Week saved');
       onClose();
     } catch (e) {
-      setMessage(messageOf(e, 'Could not save the week.'));
+      setMessage(friendlyMessage(e, 'Could not save the week.'));
     } finally {
       setSaving(false);
     }
   };
 
   const monday = parseDateParam(weekStart) ?? new Date();
+  // Cancel asks first, like Escape and the X, when something was typed.
+  const cancel = async () => {
+    if (dirty && canSave && !(await confirm({
+      title: 'Discard unsaved changes?',
+      body: "Your changes in this panel haven't been saved.",
+      confirmLabel: 'Discard',
+    }))) return;
+    onClose();
+  };
+  const optionsBad = !!form && hasOptionsError([...form.routines, ...form.weeklyGoals]);
   const footer = !canSave ? (
-    <button type="button" className="btn-outline text-sm" onClick={onClose}>Close</button>
+    <Button variant="outline" onClick={onClose}>Close</Button>
   ) : (
     <>
-      <button type="button" className="btn-outline text-sm" onClick={onClose}>Cancel</button>
-      <button type="button" className="btn text-sm" onClick={save} disabled={saving || !form || splitOver || hasOptionsError([...form.routines, ...form.weeklyGoals])} title={form && hasOptionsError([...form.routines, ...form.weeklyGoals]) ? 'Fix the choice options first' : undefined}>
-        {saving ? 'Saving…' : 'Save week'}
-      </button>
+      {/* Why Save waits, in words (a title tooltip never shows on touch or keyboard focus). */}
+      {optionsBad && <span className="mr-auto text-xs text-red-700 dark:text-red-400">Fix the choice options first.</span>}
+      <Button variant="outline" onClick={() => void cancel()} disabled={saving}>Cancel</Button>
+      <Button onClick={() => void save()} disabled={!form || splitOver || optionsBad} busy={saving} busyLabel="Saving…">
+        Save week
+      </Button>
     </>
   );
 
   return (
+    <>
     <SidePanel
       open={open}
       title={`Week ${weekLabel(monday)}`}
@@ -156,19 +174,18 @@ export default function WeekPanel({
       onClose={onClose}
       footer={footer}
       dirty={dirty && canSave}
+      busy={saving}
       wide
     >
       {error && (
-        <div className="mb-3 text-sm text-red-600 dark:text-red-400" role="alert">
-          Couldn&apos;t load this week.{' '}
-          <button type="button" className="underline" onClick={() => mutate()}>Retry</button>
-        </div>
+        <ErrorState compact className="mb-3" title="Couldn't load this week" error={error} onRetry={() => void mutate()} retrying={isValidating} />
       )}
-      {message && <p className="mb-3 text-sm text-red-600 dark:text-red-400" role="alert">{message}</p>}
+      {message && <p className="mb-3 break-words text-sm text-red-700 dark:text-red-400" role="alert">{message}</p>}
       {(isLoading || !form) && !error ? (
         <div className="space-y-2" aria-busy="true">
-          <div className="skeleton h-6 w-1/2" />
-          <div className="skeleton h-40 w-full" />
+          <span role="status" className="sr-only">Loading the week…</span>
+          <div aria-hidden="true" className="skeleton h-6 w-1/2 animate-pulse" />
+          <div aria-hidden="true" className="skeleton h-40 w-full animate-pulse" />
         </div>
       ) : form && data ? (
         <div className="space-y-5">
@@ -252,7 +269,7 @@ export default function WeekPanel({
                         </label>
                       ))}
                       <span className="pb-2 text-xs text-muted">
-                        {splitOver ? <span className="text-red-600 dark:text-red-400" role="alert">{num(dayGap)} / day more than the daily total</span>
+                        {splitOver ? <span className="text-red-700 dark:text-red-400" role="alert">{num(dayGap)} / day more than the daily total</span>
                           : weekLeft === 0 ? null
                           : onlySplitRegions ? (
                             <span className="text-amber-700 dark:text-amber-400" role="status">
@@ -287,11 +304,11 @@ export default function WeekPanel({
           <section>
             <label className="form-label mb-1 block" htmlFor="week-recap">Recap notes</label>
             {!recapEditable ? (
-              <p className="whitespace-pre-wrap text-sm text-body">{form.recapNotes || '—'}</p>
+              <p className="whitespace-pre-wrap break-words text-sm text-body">{form.recapNotes || '—'}</p>
             ) : (
               <textarea
                 id="week-recap"
-                className="input min-h-[5rem] w-full"
+                className="input min-h-[5rem] max-h-72 w-full [field-sizing:content]"
                 maxLength={4000}
                 value={form.recapNotes}
                 onChange={(e) => setForm({ ...form, recapNotes: e.target.value })}
@@ -301,5 +318,7 @@ export default function WeekPanel({
         </div>
       ) : null}
     </SidePanel>
+    {confirmDialog}
+    </>
   );
 }

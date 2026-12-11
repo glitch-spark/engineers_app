@@ -25,6 +25,8 @@ const renderTable = (step: 'ready' | 'tailored' | 'ready_to_apply' | 'applied' =
     <StepTable day="2026-12-07" runId="r1" step={step} minMatch={80} modelCostUsd={0.05} onChanged={onChanged} />
   </SWRConfig>,
 );
+/** A row opens its job through a real button stretched over the row (no click handler on the <tr>). */
+const openRow = (inRow: HTMLElement) => fireEvent.click(within(inRow.closest('tr')!).getByRole('button', { name: /show details/ }));
 const noCoverLetter = () => {
   for (const [, body] of api.tailorAllJobApplies.mock.calls) expect(body.coverLetter).not.toBe(true);
   for (const [parts] of dl.saveResumesAcross.mock.calls) expect(JSON.stringify(parts)).not.toContain('coverLetter');
@@ -56,7 +58,7 @@ describe('StepTable', () => {
     api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
     api.getJobRow.mockResolvedValue(job('a', 'Acme', [prof('Ana', 'needs_tailor')]));
     renderTable();
-    fireEvent.click((await screen.findByRole('link', { name: 'Engineer at Acme' })).closest('tr')!);
+    openRow(await screen.findByRole('link', { name: 'Engineer at Acme' }));
     expect(await screen.findByRole('region', { name: 'Ana profile' })).toBeTruthy();
     api.listJobRows.mockResolvedValue(page([job('b', 'Beta', [prof('Raj', 'fixed', { score: 90 })])])); // 'a' leaves the tab
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tailor' }));
@@ -78,7 +80,7 @@ describe('StepTable', () => {
     renderTable('tailored');
     await screen.findAllByRole('link', { name: 'Engineer at Acme' });
     expect(screen.queryByRole('button', { name: 'Cover letter & questions' })).toBeNull();
-    fireEvent.click(screen.getByRole('link', { name: 'Engineer at Acme' }).closest('tr')!);
+    openRow(screen.getByRole('link', { name: 'Engineer at Acme' }));
     expect(await screen.findByRole('region', { name: 'Raj profile' })).toBeTruthy();
     cleanup();
     renderTable('tailored');
@@ -92,7 +94,7 @@ describe('StepTable', () => {
     expect(screen.queryByRole('button', { name: 'Cover letter & questions' })).toBeNull();
   });
 
-  it('the whole row opens the panel (click or Enter); checkbox, buttons and links keep their own action', async () => {
+  it('the whole row opens the panel through a real button (click or Enter); checkbox, buttons and links keep their own action', async () => {
     api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
     api.getJobRow.mockResolvedValue(job('a', 'Acme', [prof('Ana', 'needs_tailor')]));
     renderTable();
@@ -107,7 +109,10 @@ describe('StepTable', () => {
     renderTable();
     const row2 = (await screen.findByText('Beta · Remote')).closest('tr')!;
     api.getJobRow.mockResolvedValue(job('b', 'Beta', [prof('Raj', 'fixed', { score: 90 })]));
-    fireEvent.keyDown(row2, { key: 'Enter' });
+    const details = within(row2).getByRole('button', { name: /^Beta · Remote.*show details$/ });
+    expect(row2.getAttribute('tabindex')).toBeNull(); // the row itself is not a fake button
+    details.focus();
+    fireEvent.click(details); // a native button: Enter and Space press it
     expect(await screen.findByRole('dialog')).toBeTruthy();
   });
 
@@ -125,10 +130,12 @@ describe('StepTable', () => {
   it('shows the empty state per step', async () => {
     api.listJobRows.mockResolvedValue(page([]));
     renderTable('tailored');
-    expect(await screen.findByText('Nothing to prepare yet. Jobs come here once a profile has a resume for them.')).toBeTruthy();
+    expect(await screen.findByText('Nothing to prepare yet')).toBeTruthy();
+    expect(screen.getByText('Jobs come here once a profile has a resume for them.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Download all/ })).toBeNull(); // nothing to download: no "Download all 0"
     cleanup();
     renderTable('ready_to_apply');
-    expect(await screen.findByText('Nothing to apply yet. Mark jobs ready in To prepare.')).toBeTruthy();
+    expect(await screen.findByText('Nothing to apply yet')).toBeTruthy();
   });
 
   it('Tailor on a row tailors just that row, disabled while tailoring', async () => {
@@ -136,6 +143,7 @@ describe('StepTable', () => {
     renderTable();
     fireEvent.click(await screen.findByRole('button', { name: 'Tailor' }));
     await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a'] }));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Tailoring…' })).toHaveLength(1)); // b, still tailoring on the server
     expect((screen.getByRole('button', { name: 'Tailoring…' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -152,7 +160,7 @@ describe('StepTable', () => {
     expect(await screen.findByText('Tailor 2 resumes for 2 jobs · about $0.10')).toBeTruthy();
     expect(api.tailorAllJobApplies).toHaveBeenCalledTimes(1);
     expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a', 'b'], dryRun: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, tailor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tailor 2 resumes' }));
     await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledTimes(2));
     expect(api.tailorAllJobApplies).toHaveBeenLastCalledWith('r1', { rowIds: ['a', 'b'] });
   });
@@ -164,7 +172,7 @@ describe('StepTable', () => {
     expect(dl.saveResumesAcross).toHaveBeenCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Ana'] } } }]);
     fireEvent.click(screen.getByRole('button', { name: 'Download all 2 jobs' }));
     expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Ana'], b: ['Raj'] } } }]);
-    fireEvent.click(screen.getAllByRole('button', { name: 'PDFs ↓' })[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Download PDFs for Engineer at Beta' }));
     expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { b: ['Raj'] } } }]);
   });
 
@@ -179,7 +187,7 @@ describe('StepTable', () => {
     expect(screen.getAllByRole('link', { name: 'Open posting ↗' })[0].getAttribute('href')).toBe('https://x/a');
     fireEvent.click(link);
     expect(screen.queryByRole('region', { name: 'Ana profile' })).toBeNull();
-    fireEvent.click(link.closest('tr')!);
+    openRow(link);
     expect(await screen.findByRole('region', { name: 'Ana profile' })).toBeTruthy();
   });
 
@@ -288,7 +296,7 @@ describe('StepTable', () => {
     renderTable('applied');
     fireEvent.click(await screen.findByRole('button', { name: 'Download all 2 jobs' }));
     expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Ana'], b: ['Raj'] } } }]);
-    fireEvent.click(screen.getAllByRole('button', { name: 'PDFs ↓' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Download PDFs for Engineer at Acme' }));
     expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Ana'] } } }]);
     fireEvent.click(screen.getByLabelText('Select Beta'));
     fireEvent.click(screen.getByRole('button', { name: 'Export to sheet' }));
@@ -332,7 +340,7 @@ describe('StepTable', () => {
     api.listJobRows.mockResolvedValue({ ...page([]), runStatus: 'running' });
     const onChanged = vi.fn();
     renderTable('ready', onChanged);
-    await screen.findByText('Nothing to tailor right now.');
+    await screen.findByText('Nothing to tailor right now');
     const n = api.listJobRows.mock.calls.length;
     api.listJobRows.mockResolvedValue({ ...page([job('a', 'Acme', [prof('Ana', 'needs_tailor')])]), runStatus: 'done' });
     await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
@@ -397,17 +405,18 @@ describe('StepTable', () => {
     expect(screen.getByText('70').className).not.toContain('emerald');
   });
 
-  it('the main action of each tab is the green button', async () => {
+  it('the main action of each tab is the green button; a download is an outline button on every tab', async () => {
     renderTable('ready');
     expect((await screen.findAllByRole('button', { name: 'Tailor' }))[0].className).toContain('btn-success');
     expect(screen.getByRole('button', { name: 'Tailor all 2' }).className).toContain('btn-success');
     cleanup();
     renderTable('tailored'); // Prepare's main action is Mark ready (bulk) and Ready to apply ✓ (panel): downloads are secondary
-    expect((await screen.findAllByRole('button', { name: 'PDFs ↓' }))[0].className).toContain('btn-outline');
+    expect((await screen.findAllByRole('button', { name: /^Download PDFs for/ }))[0].className).toContain('btn-outline');
     expect(screen.getByRole('button', { name: 'Download all 2 jobs' }).className).toContain('btn-outline');
     cleanup();
     renderTable('applied');
-    expect((await screen.findAllByRole('button', { name: 'PDFs ↓' }))[0].className).toContain('btn-success');
+    expect((await screen.findAllByRole('button', { name: /^Download PDFs for/ }))[0].className).toContain('btn-outline');
+    expect(screen.getByRole('button', { name: 'Download all 2 jobs' }).className).toContain('btn-outline');
   });
 
   it('the bulk bar shows only while rows are selected, with Clear', async () => {
@@ -479,6 +488,22 @@ describe('StepTable', () => {
       expect(api.regenerateCoverLetter).not.toHaveBeenCalled();
     });
 
+    it('Copy cover letter says Copying… while it fetches and fetches the letter once on a double click', async () => {
+      let resolve!: (v: unknown) => void;
+      api.getResumeJob.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+      renderTable('ready_to_apply');
+      const btn = await screen.findByRole('button', { name: 'Copy cover letter' });
+      fireEvent.click(btn);
+      fireEvent.click(btn);
+      expect(api.getResumeJob).toHaveBeenCalledTimes(1);
+      expect(btn.getAttribute('aria-busy')).toBe('true');
+      expect(btn.textContent).toMatch(/Copying…/);
+      resolve({ _id: 't-Ana', status: 'completed', coverLetterText: 'Dear Acme', screeningPairs: [] });
+      await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Dear Acme'));
+      expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(btn.getAttribute('aria-busy')).toBeNull());
+    });
+
     it('Safari: with ClipboardItem the text goes in as a promise within the click', async () => {
       const write = vi.fn().mockResolvedValue(undefined);
       class Item { constructor(public parts: Record<string, Promise<Blob>>) {} }
@@ -500,7 +525,7 @@ describe('StepTable', () => {
       expect(dl.saveResumesAcross).toHaveBeenLastCalledWith([{ runId: 'r1', body: { rowProfiles: { a: ['Raj'] } } }]);
       fireEvent.click(screen.getAllByRole('button', { name: 'Undo ready' })[0]);
       await waitFor(() => expect(api.setJobRowsReady).toHaveBeenCalledWith([{ rowId: 'a', accountId: 'Ana' }], false));
-      fireEvent.click(screen.getByText('Raj.pdf'));
+      fireEvent.click(screen.getByRole('button', { name: /show details for Raj$/ }));
       expect((await screen.findByRole('region', { name: 'Raj profile' })).getAttribute('data-focused')).toBe('true');
     });
   });
@@ -528,19 +553,19 @@ describe('StepTable', () => {
     api.listJobRows.mockResolvedValue({ minMatch: 80, runStatus: 'done', items: [{ ...job('a', 'Acme', [prof('Ana', 'tailored'), prof('Raj', 'tailored')]), runId: 'r1', day: '2026-12-07' }, ...extraItems],
       counts: { ready: 1, tailored: 0, applied: 0, hidden: 0 } });
     render(<MemoryRouter><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><Page /></SWRConfig></MemoryRouter>);
-    fireEvent.click((await screen.findByRole('link', { name: 'Engineer at Acme' })).closest('tr')!);
+    openRow(await screen.findByRole('link', { name: 'Engineer at Acme' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
     fireEvent.change(await screen.findByLabelText('Description'), { target: { value: 'Changed' } });
   }
 
   it('closing a dirty panel asks exactly once (the panel\'s own confirm)', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     await dirtyPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole('dialog', { name: 'Discard unsaved changes?' })).toHaveLength(1);
     expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(screen.queryByLabelText('Description')).toBeNull());
-    confirm.mockRestore();
+    expect(screen.queryByRole('dialog', { name: 'Discard changes?' })).toBeNull();
   });
 
   it('unsaved work in the panel (description edit, pasted questions): another row asks "Discard changes?" first', async () => {
@@ -549,18 +574,177 @@ describe('StepTable', () => {
     api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
     api.getJobRow.mockImplementation(async (id: string) => job(id, id === 'a' ? 'Acme' : 'Beta', [prof('Ana', 'needs_tailor')]));
     render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><Page /></SWRConfig>);
-    fireEvent.click((await screen.findByRole('link', { name: 'Engineer at Acme' })).closest('tr')!);
+    openRow(await screen.findByRole('link', { name: 'Engineer at Acme' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
     fireEvent.change(await screen.findByLabelText('Description'), { target: { value: 'Changed' } });
-    fireEvent.click(screen.getByRole('link', { name: 'Engineer at Beta' }).closest('tr')!);
+    openRow(screen.getByRole('link', { name: 'Engineer at Beta' }));
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard changes?' })).getByRole('button', { name: 'Cancel' }));
     expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('Changed');
   });
 
-  it('shows an error line when the rows fail to load', async () => {
+  it('shows an error with the reason and Retry when the rows fail to load', async () => {
     api.listJobRows.mockRejectedValue(new Error('nope'));
     renderTable();
-    expect(await screen.findByText(/Couldn't load jobs: nope/)).toBeTruthy();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText("Couldn't load jobs")).toBeTruthy();
+    expect(within(alert).getByText('nope')).toBeTruthy();
+    expect(within(alert).getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
+  describe('waiting, errors and double clicks', () => {
+    function deferred<T = unknown>() {
+      let resolve!: (v: T) => void;
+      let reject!: (e: unknown) => void;
+      const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+      return { promise, resolve, reject };
+    }
+    const openPanelOf = async (company: string) => fireEvent.click(await screen.findByText(`${company} · Remote`));
+
+    it('sends one request on a double click (row Tailor), and the pressed button says Tailoring…', async () => {
+      const d = deferred();
+      api.tailorAllJobApplies.mockReturnValueOnce(d.promise);
+      renderTable();
+      const btn = (await screen.findAllByRole('button', { name: 'Tailor' }))[0];
+      fireEvent.click(btn);
+      fireEvent.click(btn);
+      expect(api.tailorAllJobApplies).toHaveBeenCalledTimes(1);
+      expect(btn.getAttribute('aria-busy')).toBe('true');
+      expect(btn.textContent).toBe('Tailoring…');
+      d.resolve({ queued: 1, skippedCap: 0, skipped: 0 });
+      await waitFor(() => expect(btn.getAttribute('aria-busy')).toBeNull());
+      expect(api.tailorAllJobApplies).toHaveBeenCalledTimes(1);
+    });
+
+    it('a failed load shows ErrorState with Retry, not the empty text or "Download all 0"; Retry loads the rows', async () => {
+      api.listJobRows.mockRejectedValue(new Error('nope'));
+      renderTable('tailored');
+      const alert = await screen.findByRole('alert');
+      expect(within(alert).getByText("Couldn't load jobs")).toBeTruthy();
+      expect(screen.queryByText(/Nothing to prepare yet/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Download all/ })).toBeNull();
+      api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [prof('Ana', 'tailored', { tailoredJobId: 't' })])]));
+      fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByText('Acme · Remote')).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('shows skeleton rows under the table header while the first load runs (no empty box, no "Tailor all 0")', async () => {
+      const d = deferred();
+      api.listJobRows.mockReturnValueOnce(d.promise);
+      renderTable();
+      expect((await screen.findByRole('status')).textContent).toMatch(/Loading/);
+      expect(screen.getAllByRole('columnheader').length).toBeGreaterThan(3);
+      expect(screen.queryByRole('button', { name: /Tailor all/ })).toBeNull();
+      d.resolve(page([job('a', 'Acme', [prof('Ana', 'needs_tailor')])]));
+      expect(await screen.findByText('Acme · Remote')).toBeTruthy();
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    it('keeps the rows on screen, marked busy, while another view loads', async () => {
+      api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [prof('Ana', 'needs_tailor')])], 1));
+      renderTable();
+      await screen.findByText('Acme · Remote');
+      const d = deferred();
+      api.listJobRows.mockReturnValueOnce(d.promise);
+      fireEvent.click(screen.getByRole('button', { name: 'Hidden (1)' }));
+      const old = screen.getByText('Acme · Remote');
+      expect(old.closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('true');
+      d.resolve(page([{ ...job('h', 'Hidco', [prof('Ana', 'needs_tailor')]), hidden: true }], 1));
+      expect(await screen.findByText('Hidco · Remote')).toBeTruthy();
+      expect(screen.getByText('Hidco · Remote').closest('[aria-busy="true"]')).toBeNull();
+    });
+
+    it('a download says Downloading… and a double click starts one download', async () => {
+      const d = deferred<void>();
+      dl.saveResumesAcross.mockReturnValueOnce(d.promise);
+      renderTable('tailored');
+      const all = await screen.findByRole('button', { name: 'Download all 2 jobs' });
+      fireEvent.click(all);
+      fireEvent.click(all);
+      expect(dl.saveResumesAcross).toHaveBeenCalledTimes(1);
+      expect(all.getAttribute('aria-busy')).toBe('true');
+      expect(all.textContent).toMatch(/Downloading…/);
+      d.resolve();
+      await waitFor(() => expect(all.getAttribute('aria-busy')).toBeNull());
+    });
+
+    it('More actions: Cancel tailoring cannot be picked again while it runs', async () => {
+      const d = deferred();
+      api.cancelJobApplyTailoring.mockReturnValueOnce(d.promise);
+      renderTable();
+      await screen.findByText('Acme · Remote');
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Cancel tailoring' }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+      const item = await screen.findByRole('menuitem', { name: 'Cancel tailoring' });
+      expect(item.getAttribute('aria-busy')).toBe('true');
+      fireEvent.click(item);
+      expect(api.cancelJobApplyTailoring).toHaveBeenCalledTimes(1);
+      d.resolve({ cancelled: 0 });
+      await waitFor(() => expect(api.listJobRows.mock.calls.length).toBeGreaterThan(1));
+    });
+
+    it('Tailor all: the confirm stays open with a busy button until tailoring has started, then closes', async () => {
+      renderTable();
+      fireEvent.click(await screen.findByRole('button', { name: 'Tailor all 2' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Tailor all' });
+      const d = deferred();
+      api.tailorAllJobApplies.mockReturnValueOnce(d.promise);
+      const confirmBtn = within(dialog).getByRole('button', { name: 'Tailor 2 resumes' });
+      fireEvent.click(confirmBtn);
+      fireEvent.click(confirmBtn);
+      expect(confirmBtn.getAttribute('aria-busy')).toBe('true');
+      expect(confirmBtn.textContent).toBe('Tailoring 2 resumes…');
+      expect(api.tailorAllJobApplies).toHaveBeenCalledTimes(2); // the count, then one real request
+      expect(screen.getByRole('dialog', { name: 'Tailor all' })).toBe(dialog);
+      d.resolve({ queued: 2, skippedCap: 0, skipped: 0 });
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tailor all' })).toBeNull());
+    });
+
+    it("the panel's footer actions are guarded: a double click on its Tailor sends one request", async () => {
+      api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
+      api.getJobRow.mockResolvedValue(job('a', 'Acme', [prof('Ana', 'needs_tailor')]));
+      renderTable();
+      await openPanelOf('Acme');
+      const panel = await screen.findByRole('dialog');
+      const d = deferred();
+      api.tailorAllJobApplies.mockReturnValueOnce(d.promise);
+      const tailor = await within(panel).findByRole('button', { name: 'Tailor' });
+      fireEvent.click(tailor);
+      fireEvent.click(tailor);
+      expect(api.tailorAllJobApplies).toHaveBeenCalledTimes(1);
+      expect(tailor.getAttribute('aria-busy')).toBe('true');
+      expect((within(panel).getByRole('button', { name: 'Hide for me' }) as HTMLButtonElement).disabled).toBe(true);
+      d.resolve({ queued: 1, skippedCap: 0, skipped: 0 });
+      await waitFor(() => expect(tailor.getAttribute('aria-busy')).toBeNull());
+    });
+
+    it('a partly failed Hide for me says how many failed and still refreshes the list', async () => {
+      const err = vi.spyOn(notify, 'error').mockImplementation(() => '');
+      api.setJobRowHidden.mockImplementation(async (id: string) => { if (id === 'b') throw new Error('gone'); return { rowId: id, hidden: true }; });
+      renderTable();
+      fireEvent.click(await screen.findByLabelText('Select all'));
+      try {
+        const before = api.listJobRows.mock.calls.length;
+        fireEvent.click(screen.getByRole('button', { name: 'Hide for me' }));
+        await waitFor(() => expect(err).toHaveBeenCalled());
+        expect(err.mock.calls[0][1]).toBe('Hid 1 of 2 jobs · 1 failed: gone');
+        await waitFor(() => expect(api.listJobRows.mock.calls.length).toBeGreaterThan(before));
+      } finally {
+        err.mockRestore();
+      }
+    });
+
+    it("Hide for me in the panel hides the job and closes the panel (the row has left the list)", async () => {
+      api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
+      api.getJobRow.mockResolvedValue(job('a', 'Acme', [prof('Ana', 'needs_tailor')]));
+      renderTable();
+      await openPanelOf('Acme');
+      const panel = await screen.findByRole('dialog');
+      fireEvent.click(await within(panel).findByRole('button', { name: 'Hide for me' }));
+      await waitFor(() => expect(api.setJobRowHidden).toHaveBeenCalledWith('a', true));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
   });
 
   describe('Several runs in one day', () => {
@@ -590,7 +774,7 @@ describe('StepTable', () => {
       await screen.findByText('Tailor 4 resumes for 2 jobs · about $0.20'); // 2 per run in the mock
       expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a'], dryRun: true });
       expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r2', { rowIds: ['b'], dryRun: true });
-      fireEvent.click(screen.getByRole('button', { name: 'Yes, tailor' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Tailor 4 resumes' }));
       await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r2', { rowIds: ['b'] }));
       cleanup();
       renderAll('tailored');

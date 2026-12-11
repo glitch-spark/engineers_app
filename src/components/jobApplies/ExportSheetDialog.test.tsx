@@ -26,6 +26,17 @@ describe('ExportSheetDialog with several runs (Jobs › All days)', () => {
     for (const [, body] of api.exportJobApplySheet.mock.calls) expect(body.rowProfiles).toEqual(scope.rowProfiles);
   });
 
+  it('says "Email copied" only when the copy worked', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    Object.assign(navigator, { clipboard: { writeText } });
+    api.exportJobApplySheet.mockResolvedValue({ ...result(2, 0), serviceAccount: 'svc@p.iam.gserviceaccount.com' });
+    render(<><Toaster /><ExportSheetDialog open runId="r1" onClose={vi.fn()} onExported={vi.fn()} /></>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy the email to share the sheet with' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('svc@p.iam.gserviceaccount.com'));
+    expect(await screen.findByText(/Couldn't copy/)).toBeTruthy();
+    expect(screen.queryByText('Email copied')).toBeNull();
+  });
+
   it('a run that fails is reported with its reason; the others still export', async () => {
     api.exportJobApplySheet.mockImplementation(async (id: string, body: { dryRun?: boolean }) => {
       if (id === 'r2' && !body.dryRun) throw new Error('quota');

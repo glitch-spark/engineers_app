@@ -1,8 +1,9 @@
 // Profiles list banners (spec 2026-11-14-profiles-flags-and-top-design.md): red for profiles with no interview in the
 // last 2 weeks, one suggested action each (not dismissible: it clears when the profile gets an interview); grey for
 // profiles with no applies in the last 3 weeks, each with an Archive button. Rules and wording: lib/profileList.
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { OctagonAlert } from 'lucide-react';
 import type { ProfileAlerts as Alerts } from '../../api/endpoints';
 import { flagNumbers, flagSuggestion, idleText } from '../../lib/profileList';
 
@@ -18,6 +19,7 @@ type Props = {
 
 export default function ProfileAlerts({ alerts, warningsFor, onArchive }: Props) {
   const [showAll, setShowAll] = useState(false);
+  const headingId = useId();
   const red = alerts.noInterviews;
   const grey = alerts.noApplies;
   if (!red.length && !grey.length) return null;
@@ -25,12 +27,15 @@ export default function ProfileAlerts({ alerts, warningsFor, onArchive }: Props)
   return (
     <div className="space-y-3">
       {red.length > 0 && (
+        // A standing banner, not an alert: it is part of the page (a live alert would interrupt with every item
+        // whenever the list or the user filter loads).
         <section
-          role="alert"
+          aria-labelledby={headingId}
           className="rounded-lg border border-red-300 bg-red-50 p-4 text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-100"
         >
-          <h2 className="text-sm font-semibold">
-            ⛔ {plural(red.length, 'profile', 'profiles')} got no interviews in the last 2 weeks
+          <h2 id={headingId} className="flex items-center gap-1.5 text-sm font-semibold">
+            <OctagonAlert className="h-4 w-4 shrink-0" aria-hidden />
+            {plural(red.length, 'profile', 'profiles')} got no interviews in the last 2 weeks
           </h2>
           <ul className="mt-2 space-y-2">
             {shown.map((a) => (
@@ -62,7 +67,7 @@ export default function ProfileAlerts({ alerts, warningsFor, onArchive }: Props)
           </p>
           <ul className="mt-2 flex flex-wrap gap-2">
             {grey.map((a) => (
-              <li key={a.accountId} className="inline-flex items-center gap-2 rounded border border-black/10 px-2 py-1 text-sm dark:border-white/15">
+              <li key={a.accountId} className="inline-flex items-center gap-2 rounded border border-zinc-200 px-2 py-1 text-sm dark:border-zinc-700">
                 <Link to={`/accounts/${a.accountId}`} className="hover:underline">{a.name || 'Unnamed'}</Link>
                 {idleText(a) && <span className="text-xs text-muted">no applies for {idleText(a)}</span>}
                 <button type="button" className="btn-outline btn-sm" onClick={() => onArchive(a.accountId, a.name)}>

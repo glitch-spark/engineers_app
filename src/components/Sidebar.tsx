@@ -130,13 +130,15 @@ export default function Sidebar({
   const { user } = useAuth();
   const sections = SECTIONS.filter((s) => !s.adminOnly || user?.role === 'admin');
 
+  // The rail switches width at once: animating `width` re-lays out the page every frame (docs/ui-ux-guidelines.md §7),
+  // and AppShell's content padding switches with it.
   return (
     <aside
-      className={`shell-surface fixed bottom-0 left-0 top-16 z-30 flex flex-col border-r transition-all duration-300 ${
+      className={`shell-surface fixed bottom-0 left-0 top-16 z-30 flex flex-col border-r ${
         isCollapsed ? 'w-[4.75rem]' : 'w-64'
       }`}
     >
-      <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-4">
+      <nav aria-label="Main" className="flex-1 overflow-y-auto overscroll-contain px-3 py-4">
         {sections.map((section, i) => (
           <NavSection key={section.label ?? `block-${i}`} section={section} isCollapsed={isCollapsed} first={i === 0} />
         ))}

@@ -1,9 +1,9 @@
 import { compare } from '../../lib/reportWeek';
 
 const STATE_CLASS = {
-  met: 'text-success-700 dark:text-success-400',
-  over: 'text-success-700 dark:text-success-400',
-  short: 'text-amber-700 dark:text-amber-400',
+  met: 'text-emerald-700 dark:text-emerald-400',
+  over: 'text-emerald-700 dark:text-emerald-400',
+  short: 'text-amber-700 dark:text-amber-300',
   none: 'text-muted',
 } as const;
 

@@ -23,9 +23,9 @@ describe('ManualImportDialog', () => {
     expect(screen.getByText(/tab "12-06 ~ 12-12"/)).toBeTruthy();
     expect(screen.getByText('15')).toBeTruthy();
     expect(screen.getByText('(Status is empty)', { exact: false })).toBeTruthy();
-    expect(screen.getByText('2026-12-09 · To tailor (approved)')).toBeTruthy();
+    expect(screen.getByText('Dec 9, 2026 · To tailor (approved)')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
-    expect(screen.getAllByRole('button').filter((b) => b.className.includes('btn-primary'))).toHaveLength(1);
+    expect(screen.getAllByRole('button').filter((b) => b.classList.contains('btn'))).toHaveLength(1); // one primary button
   });
 
   it('no new rows: says so, OK only', async () => {
@@ -39,11 +39,11 @@ describe('ManualImportDialog', () => {
     expect(p.onClose).toHaveBeenCalled();
   });
 
-  it('no manual sheet set: a message, a link to Scraper ⚙ → Sheets, the primary button disabled', async () => {
+  it('no manual sheet set: a message, a link to Scraper → Sheets, the primary button disabled', async () => {
     api.previewManualImport.mockResolvedValue({ configured: false, sheetUrl: '', tabs: [], openRows: 0 });
     const p = props();
     render(<ManualImportDialog {...p} />);
-    const link = await screen.findByRole('button', { name: 'Scraper ⚙ → Sheets' });
+    const link = await screen.findByRole('button', { name: 'Scraper → Sheets' });
     expect(screen.getByText(/No manual sheet is set/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Add jobs' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(link);

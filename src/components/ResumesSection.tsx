@@ -1,8 +1,12 @@
-import { useId, useState } from 'react';
-import { Download, Eye, FileText, Loader2, Trash2, Upload } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Download, Eye, FileText, Trash2, Upload } from 'lucide-react';
 import * as api from '../api/endpoints';
-import ConfirmDialog from './ConfirmDialog';
+import Button from './Button';
+import Spinner from './Spinner';
+import { useConfirmDialog } from './useConfirmDialog';
+import { formatDate } from '../lib/dates';
 import { notify } from '../lib/notify';
+import { useAsyncAction } from '../lib/useAsyncAction';
 import { MAX_RESUME_BYTES, parseResume } from '../lib/resumeParser';
 import { openResumeInNewTab } from '../lib/resumeViewer';
 import { safeHref } from '../lib/safeHref';
@@ -37,10 +41,11 @@ function toResumes(raw: unknown): StoredResume[] {
 
 const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length;
 
+/** "Dec 11, 2026" for the upload time (a naive-UTC timestamp from the server). */
 function formatUploaded(iso?: string): string {
   if (!iso) return '';
   const d = new Date(iso.endsWith('Z') || iso.includes('+') ? iso : `${iso}Z`);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  return Number.isNaN(d.getTime()) ? '' : formatDate(d);
 }
 
 /**
@@ -56,110 +61,156 @@ export default function ResumesSection({ accountId, initial, onSaved }: {
 }) {
   const inputId = useId();
   const resumes = toResumes(initial);
-  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
-  const [pendingDelete, setPendingDelete] = useState<StoredResume | null>(null);
+  const [confirm, confirmDialog] = useConfirmDialog();
+  const listRef = useRef<HTMLUListElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
-  async function save(next: StoredResume[]) {
-    const saved = await api.updateAccount(accountId, {
-      resumes: next.map((r) => ({ ...(r.id ? { id: r.id } : {}), filename: r.filename, markdown: r.markdown })),
-    });
-    onSaved(saved);
-  }
-
-  async function onFiles(files: FileList | null) {
-    if (!files?.length) return;
-    setBusy(true);
-    const errors: string[] = [];
-    let current = resumes;
-    let added = 0;
-    let replaced = 0;
-    for (const file of Array.from(files)) {
-      if (file.size > MAX_FILE_BYTES) {
-        errors.push(`${file.name}: file is larger than 10 MB.`);
-        continue;
-      }
-      const replacing = current.some((r) => r.filename.toLowerCase() === file.name.toLowerCase());
-      if (!replacing && current.length >= MAX_RESUMES) {
-        errors.push(`${file.name}: a profile can hold at most ${MAX_RESUMES} resumes.`);
-        continue;
-      }
+  const { run: upload, pending: uploading } = useAsyncAction(
+    async (files: File[]) => {
+      const errors: string[] = [];
+      let current = resumes;
+      let added = 0;
+      let replaced = 0;
+      setProgress({ done: 0, total: files.length });
       try {
-        const parsed = await parseResume(file);
-        if (wordCount(parsed.markdown) < MIN_WORDS) {
-          errors.push(`${file.name}: almost no text found. It looks scanned or image-only; export a text PDF instead.`);
-          continue;
+        for (const [i, file] of files.entries()) {
+          setProgress({ done: i, total: files.length });
+          if (file.size > MAX_FILE_BYTES) {
+            errors.push(`${file.name}: file is larger than 10 MB.`);
+            continue;
+          }
+          const replacing = current.some((r) => r.filename.toLowerCase() === file.name.toLowerCase());
+          if (!replacing && current.length >= MAX_RESUMES) {
+            errors.push(`${file.name}: a profile can hold at most ${MAX_RESUMES} resumes.`);
+            continue;
+          }
+          try {
+            const parsed = await parseResume(file);
+            if (wordCount(parsed.markdown) < MIN_WORDS) {
+              errors.push(`${file.name}: almost no text found. It looks scanned or image-only; export a text PDF instead.`);
+              continue;
+            }
+            const saved = await api.uploadAccountResume(accountId, file, parsed.markdown);
+            current = toResumes(saved.resumes);
+            onSaved(saved);
+            if (replacing) replaced++;
+            else added++;
+          } catch (err) {
+            errors.push(`${file.name}: ${err instanceof Error ? err.message : 'could not read this file'}`);
+          }
         }
-        const saved = await api.uploadAccountResume(accountId, file, parsed.markdown);
-        current = toResumes(saved.resumes);
-        onSaved(saved);
-        if (replacing) replaced++;
-        else added++;
-      } catch (err) {
-        errors.push(`${file.name}: ${err instanceof Error ? err.message : 'could not read this file'}`);
+      } finally {
+        setProgress(null);
       }
+      if (added || replaced) {
+        notify.success(
+          [added && `${added} resume${added === 1 ? '' : 's'} added`, replaced && `${replaced} replaced`].filter(Boolean).join(', '),
+        );
+      }
+      setProblems(errors);
+    },
+    { error: "Couldn't upload the resumes" },
+  );
+
+  // The original file opens in a new tab. The tab is opened during the click (so the popup blocker allows it, and a
+  // block can be told), then pointed at the signed link once it arrives.
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const { run: download } = useAsyncAction(
+    async (r: StoredResume) => {
+      const win = window.open('about:blank', '_blank');
+      if (!win) throw new Error('Your browser blocked the new tab. Allow pop-ups for this site to download the original file.');
+      win.opener = null;
+      setDownloadingId(r.id);
+      try {
+        const { url } = await api.getAccountResumeFileUrl(accountId, r.id);
+        const href = safeHref(url);
+        if (!href) throw new Error('The file link is not a web address');
+        win.location.href = href;
+      } catch (err) {
+        win.close();
+        throw err;
+      } finally {
+        setDownloadingId(null);
+      }
+    },
+    { error: "Couldn't download the original file" },
+  );
+
+  function view(r: StoredResume) {
+    try {
+      openResumeInNewTab(r.filename, r.markdown);
+    } catch (err) {
+      notify.error(err, "Couldn't open the resume");
     }
-    if (added || replaced) {
-      notify.success(
-        [added && `${added} resume${added === 1 ? '' : 's'} added`, replaced && `${replaced} replaced`].filter(Boolean).join(', '),
-      );
-    }
-    setProblems(errors);
-    setBusy(false);
   }
 
-  async function download(r: StoredResume) {
-    try {
-      const { url } = await api.getAccountResumeFileUrl(accountId, r.id);
-      const href = safeHref(url);
-      if (!href) throw new Error('The file link is not a web address');
-      window.open(href, '_blank', 'noopener');
-    } catch (err) {
-      notify.error(err, 'Could not download the original file');
-    }
-  }
+  /** After a delete: the next resume's Delete takes the focus once the list has caught up (else the title). */
+  const focusAfterDelete = useRef<{ removed: string; next?: string } | null>(null);
+  useEffect(() => {
+    const pending = focusAfterDelete.current;
+    if (!pending || toResumes(initial).some((r) => r.id === pending.removed)) return;
+    focusAfterDelete.current = null;
+    const next = pending.next ? listRef.current?.querySelector<HTMLElement>(`[data-resume-id="${pending.next}"] [data-row-delete]`) : null;
+    (next ?? titleRef.current)?.focus();
+  }, [initial]);
 
-  async function confirmDelete() {
-    if (!pendingDelete) return;
-    setBusy(true);
-    try {
-      await save(resumes.filter((r) => r.id !== pendingDelete.id));
-      notify.success('Resume deleted');
-      setPendingDelete(null);
-    } catch (err) {
-      notify.error(err, 'Could not delete the resume');
-    } finally {
-      setBusy(false);
-    }
+  async function remove(r: StoredResume) {
+    const rest = resumes.filter((x) => x.id !== r.id);
+    const result: { saved?: Record<string, unknown> } = {};
+    const ok = await confirm({
+      title: 'Delete resume?',
+      body: <p>"{r.filename}" will be removed from this profile. Past Auto apply runs keep their scores.</p>,
+      confirmLabel: 'Delete resume',
+      action: async () => {
+        result.saved = await api.updateAccount(accountId, {
+          resumes: rest.map((x) => ({ ...(x.id ? { id: x.id } : {}), filename: x.filename, markdown: x.markdown })),
+        });
+      },
+    });
+    const saved = result.saved;
+    if (!ok || !saved) return;
+    // Let the dialog close (and hand the focus back to this row) before the row leaves the list; the effect above
+    // then moves the focus to the next resume.
+    await new Promise((resolve) => setTimeout(resolve));
+    const ids = resumes.map((x) => x.id);
+    const at = ids.indexOf(r.id);
+    focusAfterDelete.current = { removed: r.id, next: ids[at + 1] ?? ids[at - 1] };
+    onSaved(saved);
+    notify.success('Resume deleted');
   }
 
   const full = resumes.length >= MAX_RESUMES;
-  const upload = (
-    <>
-      <label
-        htmlFor={inputId}
-        className={`btn btn-sm shrink-0 ${busy || full ? 'pointer-events-none opacity-60' : 'cursor-pointer'}`}
-        aria-disabled={busy || full}
-      >
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Upload className="h-4 w-4" aria-hidden />}
-        Upload PDFs
-      </label>
+  const uploadDisabled = uploading || full;
+  // The file input sits inside the button-styled label, so the label shows its keyboard focus.
+  const uploadControl = (
+    <label
+      className={`btn btn-sm relative shrink-0 [&:has(:focus-visible)]:ring-2 [&:has(:focus-visible)]:ring-sky-600 [&:has(:focus-visible)]:ring-offset-2 dark:[&:has(:focus-visible)]:ring-sky-400 dark:[&:has(:focus-visible)]:ring-offset-zinc-950 ${
+        uploadDisabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
+      }`}
+      aria-busy={uploading || undefined}
+      title={full ? `A profile can hold at most ${MAX_RESUMES} resumes` : undefined}
+    >
+      {uploading ? <Spinner size="xs" /> : <Upload className="h-4 w-4" aria-hidden />}
+      {progress ? `Uploading ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…` : 'Upload PDFs'}
       <input
         id={inputId}
         type="file"
         accept={ACCEPT}
         multiple
-        disabled={busy || full}
+        disabled={uploadDisabled}
         className="sr-only"
         onChange={(e) => {
-          void onFiles(e.target.files);
+          const files = Array.from(e.target.files ?? []);
           e.target.value = '';
+          if (files.length) void upload(files);
         }}
       />
-    </>
+    </label>
   );
   const problemList = problems.length > 0 && (
-    <ul role="alert" className="space-y-1 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
+    <ul role="alert" className="alert-error space-y-1 [overflow-wrap:anywhere]">
       {problems.map((p) => (
         <li key={p}>{p}</li>
       ))}
@@ -171,11 +222,12 @@ export default function ResumesSection({ accountId, initial, onSaved }: {
     return (
       <section className="panel space-y-3 px-6 py-4" aria-labelledby={`${inputId}-title`}>
         <div className="flex flex-wrap items-center gap-3">
-          <h2 id={`${inputId}-title`} className="card-title">Fixed resumes</h2>
+          <h2 id={`${inputId}-title`} ref={titleRef} tabIndex={-1} className="card-title focus:outline-none">Fixed resumes</h2>
           <span className="text-sm text-muted">No fixed resumes.</span>
-          {upload}
+          {uploadControl}
         </div>
         {problemList}
+        {confirmDialog}
       </section>
     );
   }
@@ -184,10 +236,10 @@ export default function ResumesSection({ accountId, initial, onSaved }: {
     <section className="panel space-y-3 p-6" aria-labelledby={`${inputId}-title`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id={`${inputId}-title`} className="card-title">Fixed resumes</h2>
+          <h2 id={`${inputId}-title`} ref={titleRef} tabIndex={-1} className="card-title focus:outline-none">Fixed resumes</h2>
           <p className="text-xs text-muted">Sent as is when one scores above the Auto apply run's minimum.</p>
         </div>
-        {upload}
+        {uploadControl}
       </div>
       <p className="hint">
         PDF (text, not scanned), TXT or MD · up to {MAX_RESUMES} per profile, {Math.round(MAX_RESUME_BYTES / 1000)} KB of text each.
@@ -196,38 +248,40 @@ export default function ResumesSection({ accountId, initial, onSaved }: {
 
       {problemList}
 
-      <ul className="row-divider rounded-xl border border-zinc-200/80 dark:border-zinc-700/30">
+      <ul ref={listRef} className="row-divider rounded-xl border border-zinc-200/80 dark:border-zinc-700/30">
         {resumes.map((r) => (
-          <li key={r.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
+          <li key={r.id} data-resume-id={r.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
             <FileText className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden />
-            <span className="min-w-0 flex-1 truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">{r.filename}</span>
+            <span className="min-w-0 flex-1 truncate text-sm font-medium text-zinc-800 dark:text-zinc-100" title={r.filename}>
+              {r.filename}
+            </span>
             <span className="hint tabular-nums">{wordCount(r.markdown).toLocaleString()} words</span>
             {r.uploadedAt && <span className="hint">{formatUploaded(r.uploadedAt)}</span>}
             <button
               type="button"
               className="btn-icon"
-              onClick={() => openResumeInNewTab(r.filename, r.markdown)}
+              onClick={() => view(r)}
               aria-label={`View text of ${r.filename}`}
               title="View extracted text"
             >
               <Eye className="h-4 w-4" aria-hidden />
             </button>
             {r.s3Key && (
-              <button
-                type="button"
-                className="btn-icon"
+              <Button
+                variant="icon"
+                icon={<Download className="h-4 w-4" aria-hidden />}
+                busy={downloadingId === r.id}
                 onClick={() => void download(r)}
                 aria-label={`Download original ${r.filename}`}
                 title="Download the original file"
-              >
-                <Download className="h-4 w-4" aria-hidden />
-              </button>
+              />
             )}
             <button
               type="button"
               className="btn-icon"
-              onClick={() => setPendingDelete(r)}
-              disabled={busy}
+              data-row-delete=""
+              onClick={() => void remove(r)}
+              disabled={uploading}
               aria-label={`Delete ${r.filename}`}
               title="Delete resume"
             >
@@ -236,17 +290,7 @@ export default function ResumesSection({ accountId, initial, onSaved }: {
           </li>
         ))}
       </ul>
-
-      <ConfirmDialog
-        open={!!pendingDelete}
-        title="Delete resume?"
-        body={<p>"{pendingDelete?.filename}" will be removed from this profile. Past Auto apply runs keep their scores.</p>}
-        confirmLabel="Delete"
-        tone="danger"
-        busy={busy}
-        onConfirm={confirmDelete}
-        onCancel={() => setPendingDelete(null)}
-      />
+      {confirmDialog}
     </section>
   );
 }

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import Select from '../Select';
 import type { RoundInterviewer } from '../../api/endpoints';
@@ -20,13 +21,17 @@ export default function RoundDetailsFields({
   const rows = round.interviewers;
   const setRow = (rowId: string, patch: Partial<RoundInterviewer>) =>
     onChange({ interviewers: rows.map((r) => (r.id === rowId ? { ...r, ...patch } : r)) });
+  // Said once the user has left the field (not after the first letter typed); cleared as soon as it is fixed.
+  const [meetingLeft, setMeetingLeft] = useState(false);
   const meetingBad = !!round.meetingUrl.trim() && !isHttpUrl(round.meetingUrl);
+  const meetingError = meetingLeft && meetingBad;
+  const meetingErrorId = id('meeting-error');
 
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label htmlFor={id('type')} className="block text-sm font-medium mb-1">Interview type</label>
+          <label htmlFor={id('type')} className="form-label mb-1 block">Interview type</label>
           <Select
             id={id('type')}
             value={round.interviewType}
@@ -36,16 +41,18 @@ export default function RoundDetailsFields({
           />
         </div>
         <div>
-          <label htmlFor={id('meeting')} className="block text-sm font-medium mb-1">Meeting link</label>
+          <label htmlFor={id('meeting')} className="form-label mb-1 block">Meeting link</label>
           <input id={id('meeting')} className="input" type="url" value={round.meetingUrl} disabled={disabled} maxLength={512}
-            placeholder="https://…" aria-invalid={meetingBad || undefined}
+            placeholder="https://…" inputMode="url" autoComplete="off" spellCheck={false}
+            aria-invalid={meetingError || undefined} aria-describedby={meetingError ? meetingErrorId : undefined}
+            onBlur={() => setMeetingLeft(true)}
             onChange={(e) => onChange({ meetingUrl: e.target.value })} />
-          {meetingBad && <p className="mt-1 text-xs text-red-700 dark:text-red-400">Must start with http:// or https://</p>}
+          {meetingError && <p id={meetingErrorId} className="mt-1 text-xs text-red-700 dark:text-red-400">Must start with http:// or https://</p>}
         </div>
       </div>
       <div>
         <div className="mb-1 flex items-center justify-between gap-2">
-          <span className="text-sm font-medium">Interviewers</span>
+          <span className="form-label">Interviewers</span>
           <button type="button" className="btn-outline btn-sm" disabled={disabled || rows.length >= MAX_INTERVIEWERS}
             onClick={() => onChange({ interviewers: [...rows, blankInterviewer()] })}>
             <Plus size={13} aria-hidden /> Add interviewer
@@ -59,12 +66,12 @@ export default function RoundDetailsFields({
               <li key={r.id} className="space-y-2 rounded-lg border border-zinc-200 p-2.5 dark:border-zinc-800">
                 <div className="flex items-end gap-2">
                   <div className="min-w-0 flex-1">
-                    <label htmlFor={rid('name')} className="block text-xs font-medium mb-1">Name</label>
+                    <label htmlFor={rid('name')} className="form-label mb-1 block">Name</label>
                     <input id={rid('name')} className="input" value={r.name} disabled={disabled} maxLength={120}
                       onChange={(e) => setRow(r.id, { name: e.target.value })} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <label htmlFor={rid('role')} className="block text-xs font-medium mb-1">Role</label>
+                    <label htmlFor={rid('role')} className="form-label mb-1 block">Role</label>
                     <input id={rid('role')} className="input" value={r.roleTitle} disabled={disabled} maxLength={120}
                       placeholder="e.g. Engineering Manager"
                       onChange={(e) => setRow(r.id, { roleTitle: e.target.value })} />
@@ -76,19 +83,19 @@ export default function RoundDetailsFields({
                   </button>
                 </div>
                 <div>
-                  <label htmlFor={rid('linkedin')} className="block text-xs font-medium mb-1">LinkedIn</label>
+                  <label htmlFor={rid('linkedin')} className="form-label mb-1 block">LinkedIn</label>
                   <input id={rid('linkedin')} className="input" type="url" value={r.linkedinUrl} disabled={disabled}
                     maxLength={512} placeholder="https://linkedin.com/in/…"
                     onChange={(e) => setRow(r.id, { linkedinUrl: e.target.value })} />
                 </div>
                 <div>
-                  <label htmlFor={rid('notes')} className="block text-xs font-medium mb-1">Prep notes</label>
-                  <textarea id={rid('notes')} className="input min-h-[56px]" value={r.notes} disabled={disabled} maxLength={5000}
+                  <label htmlFor={rid('notes')} className="form-label mb-1 block">Prep notes</label>
+                  <textarea id={rid('notes')} className="input min-h-[56px] max-h-64 [field-sizing:content]" value={r.notes} disabled={disabled} maxLength={5000}
                     onChange={(e) => setRow(r.id, { notes: e.target.value })} />
                 </div>
                 <div>
-                  <label htmlFor={rid('background')} className="block text-xs font-medium mb-1">Background</label>
-                  <textarea id={rid('background')} className="input min-h-[56px]" value={r.background} disabled={disabled}
+                  <label htmlFor={rid('background')} className="form-label mb-1 block">Background</label>
+                  <textarea id={rid('background')} className="input min-h-[56px] max-h-64 [field-sizing:content]" value={r.background} disabled={disabled}
                     maxLength={5000} onChange={(e) => setRow(r.id, { background: e.target.value })} />
                 </div>
               </li>

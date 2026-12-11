@@ -1,7 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { useParams } from 'react-router-dom';
-import toast from 'react-hot-toast';
 import { CheckCheck, ChevronDown, ChevronRight, Copy, Download, ExternalLink, FileText, Keyboard, Loader2, Sparkles, Square, X } from 'lucide-react';
 import * as api from '../api/endpoints';
 import type { JobApplyAppliedFilter, JobApplyMarkRef, JobApplyRow, JobApplySuggestion, JobApplyView } from '../api/endpoints';
@@ -37,6 +36,7 @@ import {
   locationLabel,
 } from '../components/jobApplies/format';
 import { notify } from '../lib/notify';
+import { ErrorState } from '../components/states';
 import { formatUsd } from '../lib/modelCost';
 import { useModelChoice, type ModelChoice } from '../lib/useModelChoice';
 import { safeHref } from '../lib/safeHref';
@@ -142,7 +142,7 @@ function Flags({ row, profileNames }: { row: JobApplyRow; profileNames: Record<s
   );
 }
 
-type RowsPage = Awaited<ReturnType<typeof api.listJobApplyRows>>;
+type RowsPage = Awaited<ReturnType<typeof api.listJobApplyRows>> & { _key?: string };
 
 export default function JobApplyRun() {
   const { runId = '' } = useParams();
@@ -185,7 +185,7 @@ export default function JobApplyRun() {
   const rowRefs = useRef(new Map<string, HTMLTableSectionElement>());
 
   const tailoringPending = (r?: api.JobApplyRun) => !!r?.tailoring && r.tailoring.queued + r.tailoring.inProgress > 0;
-  const { data: run, mutate: mutateRun } = useSWR(
+  const { data: run, error: runError, isValidating: runLoading, mutate: mutateRun } = useSWR(
     ['job-apply-run', runId, since],
     () => api.getJobApplyRun(runId, since),
     { refreshInterval: (latest) => (latest && (isActive(latest.status) || tailoringPending(latest)) ? 3000 : 0) },
@@ -211,11 +211,17 @@ export default function JobApplyRun() {
   }, [run, active, runId, refreshRun]);
   const polling = active || tailoringPending(run);
 
-  const { data: rowsData, isLoading: rowsLoading, mutate: mutateRows } = useSWR(
-    run ? ['job-apply-rows', runId, view, appliedFilter, accountId, maxEmployees, page, pageSize, run.threshold] : null,
-    () => api.listJobApplyRows(runId, { view, applied: appliedFilter, accountId, maxEmployees, page, limit: pageSize }),
+  // The response carries the key it answers, so a failed filter or page change is not shown as the previous key's rows.
+  const rowsKey = run ? JSON.stringify(['job-apply-rows', runId, view, appliedFilter, accountId, maxEmployees, page, pageSize, run.threshold]) : null;
+  const { data: rowsRaw, error: rowsError, isLoading: rowsLoading, isValidating: rowsValidating, mutate: mutateRows } = useSWR<RowsPage>(
+    rowsKey,
+    () => api.listJobApplyRows(runId, { view, applied: appliedFilter, accountId, maxEmployees, page, limit: pageSize }).then((r) => ({ ...r, _key: rowsKey ?? '' })),
     { refreshInterval: polling ? 3000 : 0, keepPreviousData: true },
   );
+  const rowsStale = !!rowsRaw && rowsRaw._key !== rowsKey;
+  // Failed for this key with nothing of this key to show: error state, no rows, no pager.
+  const rowsFailed = !!rowsError && (!rowsRaw || rowsStale);
+  const rowsData = rowsFailed ? undefined : rowsRaw;
   const rows = useMemo(() => rowsData?.rows ?? [], [rowsData]);
   const pagination = rowsData?.pagination;
 
@@ -325,25 +331,11 @@ export default function JobApplyRun() {
         await api.setJobApplyResumeApplied(row._id, { ...file, applied });
         void mutateRun();
         if (applied && undo) {
-          toast(
-            (t) => (
-              <span className="flex items-center gap-3">
-                <span>
-                  Applied: {row.title || 'job'} · {label}
-                </span>
-                <button
-                  type="button"
-                  className="font-semibold text-sky-700 underline dark:text-sky-400"
-                  onClick={() => {
-                    toast.dismiss(t.id);
-                    void toggleFile({ ...row, appliedResumes: [...row.appliedResumes, { ...file, at: null }] }, file, false, label, { undo: false });
-                  }}
-                >
-                  Undo
-                </button>
-              </span>
-            ),
-            { duration: 4000, style: { fontSize: '0.875rem' } },
+          notify.action(
+            `Applied: ${row.title || 'job'} · ${label}`,
+            'Undo',
+            () => void toggleFile({ ...row, appliedResumes: [...row.appliedResumes, { ...file, at: null }] }, file, false, label, { undo: false }),
+            { duration: 4000 },
           );
         }
       } catch (err) {
@@ -466,28 +458,18 @@ export default function JobApplyRun() {
     });
 
   const undoToast = (text: string, marks: JobApplyMarkRef[]) =>
-    toast(
-      (t) => (
-        <span className="flex items-center gap-3">
-          <span>{text}</span>
-          <button
-            type="button"
-            className="font-semibold text-sky-700 underline dark:text-sky-400"
-            onClick={async () => {
-              toast.dismiss(t.id);
-              try {
-                await api.unmarkJobApplied(runId, marks);
-                await Promise.all([mutateRows(), mutateRun()]);
-              } catch (err) {
-                notify.error(err, 'Could not undo');
-              }
-            }}
-          >
-            Undo
-          </button>
-        </span>
-      ),
-      { duration: 8000, style: { fontSize: '0.875rem' } },
+    notify.action(
+      text,
+      'Undo',
+      async () => {
+        try {
+          await api.unmarkJobApplied(runId, marks);
+          await Promise.all([mutateRows(), mutateRun()]);
+        } catch (err) {
+          notify.error(err, 'Could not undo');
+        }
+      },
+      { duration: 8000 },
     );
 
   const applicationsText = (n: number) => `${n} application${n === 1 ? '' : 's'}`;
@@ -551,7 +533,7 @@ export default function JobApplyRun() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (stepView !== null) return; // an earlier step is shown: the shortcuts act on step 3's table
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTyping(e.target)) return;
+      if (e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTyping(e.target)) return;
       if (e.key === '?') {
         e.preventDefault();
         setShowHelp((v) => !v);
@@ -728,9 +710,13 @@ export default function JobApplyRun() {
     return (
       <div>
         <PageHeader title="Auto apply" backTo="/job-applies" />
-        <p role="status" className="flex items-center gap-2 text-sm text-muted">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading run…
-        </p>
+        {runError ? (
+          <ErrorState title="Couldn't load this run" error={runError} onRetry={() => void mutateRun()} retrying={runLoading} />
+        ) : (
+          <p role="status" className="flex items-center gap-2 text-sm text-muted">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading run…
+          </p>
+        )}
       </div>
     );
   }
@@ -1050,11 +1036,13 @@ export default function JobApplyRun() {
                 {appliedFilter === 'no' ? ' to apply to' : appliedFilter === 'yes' ? ' applied' : ''}
               </p>
             )}
-            <Pagination info={pagination} onPage={goToPage} label="Pages (top)" />
+            <Pagination info={pagination} onPage={goToPage} label="Pages (top)" loading={rowsLoading || rowsValidating} />
           </div>
 
           <div className="table-wrap">
-            {rowsLoading && rows.length === 0 ? (
+            {rowsFailed ? (
+              <ErrorState compact title="Couldn't load the jobs" error={rowsError} onRetry={() => void mutateRows()} retrying={rowsValidating} />
+            ) : (rowsLoading || rowsStale) && rows.length === 0 ? (
               <p role="status" className="flex items-center gap-2 p-6 text-sm text-muted">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading jobs…
               </p>
@@ -1252,7 +1240,7 @@ export default function JobApplyRun() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Pagination info={pagination} onPage={goToPage} pageSize={pageSize} onPageSize={changePageSize} sizes={PAGE_SIZES} label="Pages (bottom)" />
+            <Pagination info={pagination} onPage={goToPage} pageSize={pageSize} onPageSize={changePageSize} sizes={PAGE_SIZES} label="Pages (bottom)" loading={rowsLoading || rowsValidating} />
             <button type="button" className="hint hover:text-zinc-800 dark:hover:text-zinc-200" onClick={() => setShowHelp(true)}>
               Press <kbd className="rounded border border-zinc-300 px-1 font-mono dark:border-zinc-600">?</kbd> for keyboard shortcuts
             </button>

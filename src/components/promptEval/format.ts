@@ -6,7 +6,20 @@ import type {
   PromptEvalRunStatus,
   UnitPick,
 } from '../../api/endpoints';
-import { formatDateTime } from '../jobApplies/format';
+import { formatDate, formatDateTime } from '../../lib/dates';
+
+/** Run timestamps are naive UTC ("2026-12-11T10:54:26.232"): read them as UTC, not as local time. */
+export function utcDate(iso: string | null | undefined): Date | null {
+  if (!iso) return null;
+  const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** "Dec 11, 2026, 10:54 AM" for a run timestamp ("—" when missing). */
+export const runDateTime = (iso: string | null | undefined): string => formatDateTime(utcDate(iso));
+
+/** "Dec 11, 2026" for a run timestamp ("—" when missing). */
+export const runDate = (iso: string | null | undefined): string => formatDate(utcDate(iso));
 
 export const ROLE_LABEL: Record<EvalRole, string> = {
   fullstack: 'Fullstack',
@@ -109,7 +122,7 @@ export function formatScore(n: number | null | undefined): string {
 
 /** How a run is named in headers and legends: its label, else when it ran. */
 export function runTitle(run: PromptEvalRun): string {
-  return run.label?.trim() || formatDateTime(run.createdAt);
+  return run.label?.trim() || runDateTime(run.createdAt);
 }
 
 /**

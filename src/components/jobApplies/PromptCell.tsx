@@ -114,7 +114,7 @@ export function UnitDetails({ unit }: { unit: JobApplyPromptOption }) {
           {roles.map((r) => (
             <li
               key={r}
-              className="rounded-md bg-violet-100 px-1.5 py-0.5 text-[11px] font-semibold text-violet-800 dark:bg-violet-950/60 dark:text-violet-200"
+              className="badge-role px-1.5 text-[11px] font-semibold"
             >
               {PROMPT_ROLE_LABEL[r]}
             </li>

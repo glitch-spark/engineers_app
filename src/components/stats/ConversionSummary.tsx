@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import type { ConversionSummary } from '../../api/endpoints';
 
-const n = (v: number) => v.toLocaleString();
-const GOOD = 'text-green-600 dark:text-green-400';
+const n = (v: number) => v.toLocaleString('en-US');
+const GOOD = 'text-emerald-700 dark:text-emerald-400';
 const BAD = 'text-red-600 dark:text-red-400';
 
 export function Card({ title, value, rank, children }: { title: string; value: string; rank?: string | null; children: ReactNode }) {
@@ -83,7 +83,7 @@ export function EveryoneList<R extends PersonRow = ConversionPerson>({ rows, onP
   const metrics = given ?? (CONVERSION_METRICS as unknown as EveryoneMetric<R>[]);
   const [metric, setMetric] = useState(initial);
   const by = metrics.find((m) => m.key === metric) ?? metrics[0];
-  const sorted = [...rows].sort((a, b) => (a.ranks[metric] ?? Infinity) - (b.ranks[metric] ?? Infinity));
+  const sorted = rows.toSorted((a, b) => (a.ranks[metric] ?? Infinity) - (b.ranks[metric] ?? Infinity));
   const max = Math.max(0, ...rows.map((r) => by.value(r) ?? 0)) || 1;
   const cell = 'py-1 pr-3 tabular-nums';
   return (
@@ -111,14 +111,14 @@ export function EveryoneList<R extends PersonRow = ConversionPerson>({ rows, onP
               const v = by.value(r);
               return (
                 <tr key={r.userId} aria-current={r.isSubject || undefined}
-                  className={`border-t border-zinc-200 dark:border-zinc-800${r.isSubject ? ' bg-blue-50 font-semibold dark:bg-blue-950/40' : ''}${by.muted?.(r) ? ' text-muted' : ''}`}>
+                  className={`border-t border-zinc-200 dark:border-zinc-800${r.isSubject ? ' table-row-me font-semibold' : ''}${by.muted?.(r) ? ' text-muted' : ''}`}>
                   <td className={cell}>{r.ranks[metric] ?? '—'}</td>
                   <td className="py-1 pr-3">
                     {onPick ? <button type="button" className="text-left hover:underline" onClick={() => onPick(r.userId)}>{r.name}</button> : r.name}
                   </td>
                   <td className="w-1/3 min-w-16 py-1 pr-3">
                     {v != null && (
-                      <span aria-hidden className={`block h-2 rounded ${r.isSubject ? 'bg-blue-600 dark:bg-blue-400' : 'bg-zinc-400 dark:bg-zinc-600'}`}
+                      <span aria-hidden className={`block h-2 rounded ${r.isSubject ? 'bg-sky-600 dark:bg-sky-400' : 'bg-zinc-400 dark:bg-zinc-600'}`}
                         style={{ width: `${(v / max) * 100}%` }} />
                     )}
                   </td>
@@ -135,8 +135,8 @@ export function EveryoneList<R extends PersonRow = ConversionPerson>({ rows, onP
 }
 
 const ICON: Record<string, ReactNode> = {
-  best: <span role="img" aria-label="Works" className="text-yellow-600 dark:text-yellow-400">★</span>,
-  weak: <span role="img" aria-label="Doesn't work" className="text-amber-600 dark:text-amber-400">⚠</span>,
+  best: <span role="img" aria-label="Works" className="text-emerald-700 dark:text-emerald-400">★</span>,
+  weak: <span role="img" aria-label="Doesn't work" className="text-amber-700 dark:text-amber-300">⚠</span>,
 };
 // every other kind that names a problem (gap, reason, no_answer) reads as ⚠
 const iconOf = (kind: string) => ICON[kind] ?? ICON.weak;

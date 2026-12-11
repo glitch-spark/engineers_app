@@ -14,6 +14,7 @@ import {
 import * as api from '../../api/endpoints';
 import { todayInputValue } from '../../lib/week';
 import { useChartTheme } from '../../theme/useChartTheme';
+import { EmptyState, ErrorState } from '../states';
 
 const currency = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -33,7 +34,7 @@ type MonthRow = api.DashboardNetMonthly['months'][number] & { label: string };
 export default function NetIncomeCard({ userId, who }: { userId?: string; /** Whose chart, shown in the title ("everyone", a name). */ who?: string }) {
   const chart = useChartTheme();
   const today = todayInputValue();
-  const { data, error, isLoading, mutate } = useSWR(
+  const { data, error, isLoading, isValidating, mutate } = useSWR(
     ['dashboard-net', userId ?? 'me', today],
     () => api.getDashboardNetMonthly({ userId, today }),
   );
@@ -42,19 +43,21 @@ export default function NetIncomeCard({ userId, who }: { userId?: string; /** Wh
     return (
       <section className="panel p-4">
         <h2 className="card-title mb-3">Net income · last 12 months{who ? ` · ${who}` : ''}</h2>
-        <p className="text-sm text-muted mb-3">Couldn&rsquo;t load transactions.</p>
-        <button type="button" className="btn-outline" onClick={() => mutate()}>
-          Retry
-        </button>
+        <ErrorState compact title="Couldn't load transactions" error={error} onRetry={() => void mutate()} retrying={isValidating} />
       </section>
     );
   }
 
   if (isLoading || !data) {
     return (
-      <section className="panel p-4 space-y-3">
-        <div className="skeleton h-5 w-64" />
-        <div className="skeleton h-[260px] w-full" />
+      <section className="panel p-4" aria-busy="true">
+        <span role="status" className="sr-only">Loading net income…</span>
+        {/* Same blocks as the loaded card (title, totals line, 260 px chart), so the page below doesn't jump. */}
+        <div aria-hidden="true" className="mb-3">
+          <div className="skeleton h-5 w-64 animate-pulse" />
+          <div className="skeleton mt-1 h-5 w-80 max-w-full animate-pulse" />
+        </div>
+        <div aria-hidden="true" className="skeleton h-[260px] w-full animate-pulse" />
       </section>
     );
   }
@@ -71,6 +74,10 @@ export default function NetIncomeCard({ userId, who }: { userId?: string; /** Wh
         </p>
       </header>
 
+      {/* No money moved in the whole year: say so instead of drawing empty axes (kept the chart's height). */}
+      {rows.every((r) => !r.income && !r.outcome && !r.net) ? (
+        <EmptyState compact className="h-[260px]" title="No transactions in the last 12 months" description="Approved income and costs show here month by month." />
+      ) : (
       <div role="img" aria-label="Bar chart of monthly net income over the last 12 months">
         <ResponsiveContainer width="100%" height={260}>
           <BarChart data={rows} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
@@ -95,6 +102,7 @@ export default function NetIncomeCard({ userId, who }: { userId?: string; /** Wh
           </BarChart>
         </ResponsiveContainer>
       </div>
+      )}
     </section>
   );
 }

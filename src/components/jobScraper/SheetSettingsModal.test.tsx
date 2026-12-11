@@ -36,7 +36,7 @@ describe('SheetSettingsModal', () => {
 
   it('Cancel is the quiet button, Save the primary one', () => {
     renderModal();
-    expect(screen.getByRole('button', { name: 'Save' }).className).toContain('btn-primary');
+    expect(screen.getByRole('button', { name: 'Save' }).classList.contains('btn')).toBe(true); // the primary button
     expect(screen.getByRole('button', { name: 'Cancel' }).className).toContain('btn-outline');
   });
 

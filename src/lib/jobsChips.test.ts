@@ -12,6 +12,12 @@ describe('profile status', () => {
     expect(new Set(Object.values(TONE_CLASS)).size).toBe(Object.keys(TONE_CLASS).length);
   });
 
+  it('a failed tailoring is red (an error), not the "to tailor" tone', () => {
+    expect(chipTone(p('failed'))).toBe('failed');
+    expect(chipTone(p('needs_tailor'))).toBe('todo');
+    expect(TONE_CLASS.failed).toContain('red');
+  });
+
   it('labels: the panel pill and the chip say the same thing', () => {
     expect(statusLabel(p('tailored', { readyAt: 'x' }), 80)).toBe('To apply');
     expect(chipText(p('tailored', { readyAt: 'x' }), 80)).toBe('Ana · to apply');

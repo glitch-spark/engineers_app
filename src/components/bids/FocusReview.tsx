@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import useSWR, { mutate as globalMutate, preload } from 'swr';
 import toast from 'react-hot-toast';
 import { CheckCircle2 } from 'lucide-react';
 import * as api from '../../api/endpoints';
-import { messageOf, notify } from '../../lib/notify';
-import LoadingSpinner from '../LoadingSpinner';
+import { notify } from '../../lib/notify';
+import { useDialog } from '../../lib/useDialog';
+import Button from '../Button';
+import { ErrorState, LoadingState } from '../states';
 import BidEvidence from './BidEvidence';
 import FocusToolbar from './FocusToolbar';
 import Kbd from './Kbd';
-import ReviewActions from './ReviewActions';
+import ReviewActions, { type ReviewAction } from './ReviewActions';
 import StepViewer, { defaultStep } from './StepViewer';
 import { dayParts } from '../bidders/weekDates';
 import { byFirstAt, dialogIsOpen, isTypingTarget, reasonLabel } from './util';
@@ -146,7 +148,7 @@ export default function FocusReview({
   const error = swr.error ?? (ready ? undefined : report.error);
   const retry = () => (ready ? void mutate() : report.retry());
 
-  const all = useMemo(() => [...(data?.bids ?? [])].sort(byFirstAt), [data]);
+  const all = useMemo(() => (data?.bids ?? []).toSorted(byFirstAt), [data]);
   const pending = useMemo(() => all.filter((b) => b.status === 'pending'), [all]);
   const approved = all.filter((b) => b.status === 'approved').length;
   const rejected = all.filter((b) => b.status === 'rejected').length;
@@ -174,16 +176,6 @@ export default function FocusReview({
   const after = (bids: Bid[], from: Bid) => (ids ? nextInList(ids, bids, from) : nextPending(bids, from));
   const nextId = current ? after(all, current) : null;
 
-  // The overlay covers the page: lock its scroll while open.
-  useEffect(() => {
-    const root = document.documentElement;
-    const prev = root.style.overflow;
-    root.style.overflow = 'hidden';
-    return () => {
-      root.style.overflow = prev;
-    };
-  }, []);
-
   const [notice, setNotice] = useState<Notice | null>(null);
   const noticeRef = useRef<Notice | null>(null);
   const [rejectFor, setRejectFor] = useState<string | null>(null);
@@ -192,6 +184,8 @@ export default function FocusReview({
   const [step, setStep] = useState<{ bidId: string; index: number } | null>(null);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
   const [busy, setBusy] = useState(false);
+  // The decision being saved, for its button's spinner (null for Undo, which has its own toolbar button).
+  const [running, setRunning] = useState<ReviewAction | null>(null);
   const busyRef = useRef(false);
   const noteRef = useRef<HTMLInputElement>(null);
 
@@ -289,15 +283,17 @@ export default function FocusReview({
     [mutate],
   );
 
-  const run = async (work: () => Promise<void>) => {
+  const run = async (work: () => Promise<void>, action: ReviewAction | null = null) => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    setRunning(action);
     try {
       await work();
     } finally {
       busyRef.current = false;
       setBusy(false);
+      setRunning(null);
     }
   };
 
@@ -334,30 +330,19 @@ export default function FocusReview({
         };
         setUndoStack((s) => [...s.slice(1 - UNDO_MAX), entry]);
         const label = next === 'approved' ? 'Approved' : `Rejected · ${reasonLabel(rejection?.reason ?? null) ?? 'no reason'}`;
-        toast(
-          () => (
-            <span className="flex items-center gap-3">
-              <span className="min-w-0">
-                {label} · <span className="inline-block max-w-[14rem] truncate align-bottom font-medium">{entry.title}</span>
-              </span>
-              <button
-                type="button"
-                className="font-semibold text-sky-700 underline dark:text-sky-400"
-                // undo dismisses this toast once it runs (not while another decision is still saving).
-                onClick={() => undoRef.current(entry)}
-              >
-                Undo
-              </button>
-            </span>
-          ),
-          { id: entry.toastId, duration: 6000, style: { fontSize: '0.875rem' } },
+        notify.action(
+          `${label} · ${entry.title}`,
+          'Undo',
+          // undo dismisses this toast once it runs (not while another decision is still saving).
+          () => undoRef.current(entry),
+          { id: entry.toastId, duration: 6000 },
         );
         // From the latest data, so a bid decided elsewhere in the meantime is skipped.
         go(after(latest?.bids ?? [], bid));
       } catch (err) {
         notify.error(err, `Failed to ${next === 'approved' ? 'approve' : 'reject'} bid`);
       }
-    });
+    }, next === 'approved' ? 'approve' : rejection?.reason ?? null);
   };
 
   const undo = (entry?: UndoEntry) => {
@@ -432,18 +417,22 @@ export default function FocusReview({
     else if (shot) notify.warn("This screenshot didn't upload");
   };
 
-  // One listener; it reads this render's state through the ref.
-  const onKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
-  onKeyRef.current = (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target) || dialogIsOpen()) return;
+  // The overlay is a modal dialog (useDialog: focus moves in and stays, the page behind is out of reach, focus goes
+  // back to whatever opened it). Escape closes an open Reject first, then the overlay.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const onEscapeRef = useRef(() => {});
+  onEscapeRef.current = () => (rejectOpen ? toggleReject() : onExit());
+  useDialog(true, dialogRef, () => onEscapeRef.current());
+
+  // The shortcuts listen on the dialog, so they work only while it has focus (WCAG 2.1.4) and never under another
+  // dialog opened over it; a key another control already handled (a radio group's arrows) is left alone.
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target) || dialogIsOpen(dialogRef.current)) return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const stepKey = key === 'ArrowUp' || key === 'ArrowDown';
     if (e.repeat && !stepKey) return;
     const reason = api.REJECT_REASONS.find((r) => r.key === key);
-    if (key === 'Escape') {
-      if (rejectOpen) toggleReject();
-      else onExit();
-    } else if (key === 'u') void undo();
+    if (key === 'u') void undo();
     else if (!current) return;
     else if (stepKey) showStep(key === 'ArrowDown' ? 1 : -1);
     else if (key === 'ArrowRight' || key === 'j') move(1);
@@ -455,17 +444,30 @@ export default function FocusReview({
     else return;
     e.preventDefault();
   };
+
+  // Focus can fall to <body> while the overlay stays open (the focused step view remounts on a step key, Escape leaves
+  // the reject note, a toast's Undo is dismissed): keys pressed then still reach the review, since nothing else on the
+  // page can take them. A key aimed at any other element is left alone.
+  const onKeyRef = useRef(onKey);
+  onKeyRef.current = onKey;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => onKeyRef.current(e);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const onDocKey = (e: KeyboardEvent) => {
+      if (e.target !== document.body && e.target !== document.documentElement) return;
+      onKeyRef.current(e as unknown as ReactKeyboardEvent<HTMLDivElement>);
+    };
+    document.addEventListener('keydown', onDocKey);
+    return () => document.removeEventListener('keydown', onDocKey);
   }, []);
 
   const overlay = (body: React.ReactNode) => (
     <div
-      role="region"
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
       aria-label="Bid review"
-      className="fixed inset-0 z-[70] overflow-y-auto bg-zinc-950/90 p-3 backdrop-blur-sm sm:p-5"
+      tabIndex={-1}
+      onKeyDown={onKey}
+      className="fixed inset-0 z-[70] overflow-y-auto overscroll-contain bg-zinc-950/90 p-3 outline-none backdrop-blur-sm sm:p-5"
     >
       <div className="mx-auto max-w-[1600px]">{body}</div>
     </div>
@@ -473,17 +475,15 @@ export default function FocusReview({
 
   if (!data) {
     return overlay(error ? (
-      <div role="alert" className="panel flex flex-col items-center gap-3 px-6 py-12 text-center text-sm">
-        <p className="text-red-600">{messageOf(error, 'Failed to load bids')}</p>
-        <div className="flex gap-2">
-          <button type="button" className="btn-outline btn-sm" onClick={onExit}>Back</button>
-          <button type="button" className="btn btn-sm" onClick={retry}>Try again</button>
-        </div>
-      </div>
+      <ErrorState
+        title="Couldn't load the bids"
+        error={error}
+        onRetry={retry}
+        retrying={swr.isValidating}
+        action={<Button variant="outline" size="sm" onClick={onExit}>Back</Button>}
+      />
     ) : (
-      <div role="status" className="panel flex items-center justify-center gap-3 py-10 text-muted">
-        <LoadingSpinner size="md" /> Loading bids...
-      </div>
+      <LoadingState className="panel" label="Loading bids…" />
     ));
   }
 
@@ -521,7 +521,7 @@ export default function FocusReview({
             {'queue' in scope ? `No pending bids left · ${label}` : `All bids for ${label} reviewed`}
           </p>
           <p className="text-sm text-muted">{approved} approved · {rejected} rejected</p>
-          <button type="button" className="btn" onClick={onExit}>Back</button>
+          <Button onClick={onExit}>Back</Button>
         </div>
       </div>,
     );
@@ -559,6 +559,7 @@ export default function FocusReview({
           <BidEvidence bid={current} shots={shots} />
           <ReviewActions
             busy={busy}
+            running={running}
             rejectOpen={rejectOpen}
             otherChosen={otherChosen}
             note={note}

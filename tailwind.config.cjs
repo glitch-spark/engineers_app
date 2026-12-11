@@ -2,6 +2,10 @@
 module.exports = {
   darkMode: 'class',
   content: ['./index.html', './src/**/*.{ts,tsx}'],
+  // Component classes live in `@layer components`, so Tailwind only keeps the ones it finds as whole words in
+  // `content`. The badges are also built at runtime (`badge-${tone}` in bidders/DayRow.tsx and
+  // interviews/CallersDirectory.tsx); `refresh-region` is a shared state class that ships before its first use.
+  safelist: [{ pattern: /^badge-(neutral|success|warning|danger|info)$/ }, 'refresh-region'],
   theme: {
     extend: {
       colors: {
@@ -117,10 +121,8 @@ module.exports = {
       fontSize: {
         title: ['22px', { lineHeight: '1.3', letterSpacing: '-0.01em' }],
         heading: ['16px', { lineHeight: '1.4' }],
-        subheading: ['13px', { lineHeight: '1.5' }],
         body: ['14px', { lineHeight: '1.55' }],
-        label: ['13px', { lineHeight: '1.4' }],
-        caption: ['12px', { lineHeight: '1.4' }],
+        // The one size below `text-xs`; use it instead of `text-[11px]`.
         micro: ['11px', { lineHeight: '1.3' }],
         xs: ['12px', { lineHeight: '1.4' }],
         sm: ['13px', { lineHeight: '1.5' }],
@@ -141,25 +143,17 @@ module.exports = {
       animation: {
         'fade-in': 'fadeIn 0.3s ease-out',
         'fade-in-up': 'fadeInUp 0.3s ease-out',
-        'slide-in': 'slideIn 0.3s ease-out',
-        'bounce-gentle': 'bounceGentle 2s infinite',
       },
       keyframes: {
         fadeIn: {
           '0%': { opacity: '0' },
           '100%': { opacity: '1' },
         },
+        // The rise only happens when motion is allowed: --enter-rise is set under
+        // (prefers-reduced-motion: no-preference) in index.css; otherwise this is a plain fade.
         fadeInUp: {
-          '0%': { opacity: '0', transform: 'translateY(20px)' },
+          '0%': { opacity: '0', transform: 'translateY(var(--enter-rise, 0))' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
-        },
-        slideIn: {
-          '0%': { transform: 'translateX(-100%)' },
-          '100%': { transform: 'translateX(0)' },
-        },
-        bounceGentle: {
-          '0%, 100%': { transform: 'translateY(0)' },
-          '50%': { transform: 'translateY(-5px)' },
         },
       },
       backdropBlur: {

@@ -8,7 +8,7 @@ import SharedPrompts from './SharedPrompts';
 const api = vi.hoisted(() => ({ getProfile: vi.fn(), updateProfile: vi.fn(), getResumeLimits: vi.fn() }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 
-const user = { username: 'ana', email: 'ana@x', resumePromptBody: 'R', screeningPromptBody: 'S', coverLetterPromptBody: '' };
+const user = { username: 'ana', email: 'ana@x', image: 'data:image/jpeg;base64,AAA', resumePromptBody: 'R', screeningPromptBody: 'S', coverLetterPromptBody: '' };
 const renderPage = () => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
     <MemoryRouter initialEntries={['/accounts/shared-prompts']}><SharedPrompts /></MemoryRouter>
@@ -31,8 +31,37 @@ describe('Shared prompts page', () => {
     expect((screen.getByLabelText('Global resume content prompt') as HTMLTextAreaElement).value).toBe('R');
     fireEvent.change(screen.getByLabelText('Global cover letter prompt'), { target: { value: 'Short and warm' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save prompts' }));
+    // The server's PUT /profile also writes the name, email and picture: they are sent as stored now (read again
+    // just before saving), so a rename elsewhere isn't undone and the profile picture isn't wiped.
     await waitFor(() => expect(api.updateProfile).toHaveBeenCalledWith({
-      username: 'ana', email: 'ana@x', resumePromptBody: 'R', screeningPromptBody: 'S', coverLetterPromptBody: 'Short and warm',
+      username: 'ana', email: 'ana@x', image: 'data:image/jpeg;base64,AAA',
+      resumePromptBody: 'R', screeningPromptBody: 'S', coverLetterPromptBody: 'Short and warm',
     }));
+    expect(api.getProfile).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows no editable prompts while they load, so nothing typed is lost', async () => {
+    let release: () => void = () => {};
+    api.getProfile.mockImplementation(() => new Promise((resolve) => {
+      release = () => resolve({ user });
+    }));
+    renderPage();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText(/Loading shared prompts/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save prompts' }) as HTMLButtonElement).disabled).toBe(true);
+    release();
+    const screening = await screen.findByLabelText('Global screening prompt');
+    expect((screening as HTMLTextAreaElement).value).toBe('S');
+  });
+
+  it('a failed load shows the error with Retry, not empty prompts', async () => {
+    api.getProfile.mockReset();
+    api.getProfile.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ user });
+    renderPage();
+    expect(await screen.findByText("Couldn't load your shared prompts")).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    const screening = await screen.findByLabelText('Global screening prompt');
+    expect((screening as HTMLTextAreaElement).value).toBe('S');
   });
 });

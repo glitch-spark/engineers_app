@@ -3,6 +3,7 @@ import * as api from '../../api/endpoints';
 import type { InterviewResumeLink } from '../../api/endpoints';
 import { useAuth } from '../../auth/useAuth';
 import Modal from '../Modal';
+import Button from '../Button';
 import { notify } from '../../lib/notify';
 import { saveInterviewBrief } from '../../lib/interviewBriefPdf';
 import type { Interview } from './types';
@@ -96,7 +97,7 @@ export function useBriefDownload(tz: string): { start: (iv: Interview, roundId: 
   };
 
   const download = async () => {
-    if (!pick) return;
+    if (!pick || saving) return;
     setSaving(true);
     try {
       await saveResumeFile(pick.accountId, pick.chosen, pick.interviewId);
@@ -109,7 +110,7 @@ export function useBriefDownload(tz: string): { start: (iv: Interview, roundId: 
   };
 
   const pickDialog = pick && (
-    <Modal open onClose={() => setPick(null)} title="Resume to send with the brief">
+    <Modal open onClose={() => setPick(null)} busy={saving} title="Resume to send with the brief">
       <div className="space-y-4">
         <p className="text-sm text-muted">
           The brief is saved. This interview has no linked resume: pick one of the profile&apos;s resumes to download with it.
@@ -120,10 +121,8 @@ export function useBriefDownload(tz: string): { start: (iv: Interview, roundId: 
             onChange={(id) => setPick({ ...pick, chosen: id })} />
         </fieldset>
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn-outline" onClick={() => setPick(null)}>Skip</button>
-          <button type="button" className="btn" onClick={() => void download()} disabled={saving}>
-            {saving ? 'Downloading…' : 'Download resume'}
-          </button>
+          <Button variant="outline" onClick={() => setPick(null)} disabled={saving}>Skip</Button>
+          <Button onClick={() => void download()} busy={saving} busyLabel="Downloading…">Download resume</Button>
         </div>
       </div>
     </Modal>

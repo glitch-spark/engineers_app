@@ -148,11 +148,15 @@ describe('InterviewStatsTab', () => {
   });
 
   describe('states', () => {
-    it('loading, then an error message when the request fails', async () => {
+    it('loading, then an error with a Retry button (not just "Try again" text) when the request fails', async () => {
       getInterviewsReport.mockRejectedValue(new Error('boom'));
       show();
       expect(screen.getByText('Loading statistics…')).toBeTruthy();
-      expect(await screen.findByText('Couldn’t load the statistics. Try again.')).toBeTruthy();
+      const alert = (await screen.findByText('Couldn’t load the statistics')).closest('[role="alert"]') as HTMLElement;
+      expect(alert).toBeTruthy();
+      const calls = getInterviewsReport.mock.calls.length;
+      fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(getInterviewsReport.mock.calls.length).toBeGreaterThan(calls));
     });
 
     it('a range before Oct 6 with no rounds says where the data starts', async () => {

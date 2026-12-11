@@ -178,7 +178,7 @@ export function regionWeeks(perDay: Partial<Record<SelfRegionField, number>>, p:
     const rounded = { ...out };
     const fill = (f: SelfRegionField) => ({ ...rounded, [f]: total - typed.filter((g) => g !== f).reduce((s, g) => s + rounded[g], 0) });
     const asTyped = (w: Record<SelfRegionField, number>) => typed.every((f) => regionPerDay(w[f], p) === perDay[f]);
-    return [...typed].reverse().map(fill).find(asTyped) ?? fill(typed[typed.length - 1]);
+    return typed.map(fill).findLast(asTyped) ?? fill(typed[typed.length - 1]);
   }
   return out;
 }

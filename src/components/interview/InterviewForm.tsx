@@ -1,7 +1,6 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import * as api from '../../api/endpoints';
-import { ApiError } from '../../api/client';
-import { messageOf, notify } from '../../lib/notify';
+import { notify, friendlyMessage } from '../../lib/notify';
 import {
   SELF,
   appliedByPayload,
@@ -23,6 +22,7 @@ import {
 import {
   STATUS_NOTE_MAX, interviewStatusBadgeClass, interviewStatusLabel, normalizeInterviewStatus, stageBadgeClass, stageLabel,
 } from '../../lib/stageBadge';
+import Button from '../Button';
 import ApplicationFields from './ApplicationFields';
 import RoundFields from './RoundFields';
 import type { Interview } from './types';
@@ -32,6 +32,12 @@ import { useAuth } from '../../auth/useAuth';
 
 /** `caller`: start with "Request a caller" on (new interview from the Caller interviews calendar). */
 export type RoundPrefill = { date?: string; time?: string; stage?: string; caller?: boolean };
+
+/** What the panel around the form needs to know: unsaved changes (ask before closing), a save running (don't close),
+ *  and what is still missing (named next to the Save button). */
+export type InterviewFormState = { dirty: boolean; saving: boolean; missing: string[] };
+
+export const CLEAN_FORM: InterviewFormState = { dirty: false, saving: false, missing: [] };
 
 function applicationFromInterview(iv: Interview): ApplicationFormState {
   return {
@@ -55,6 +61,13 @@ function formatWhen(iso: string | null | undefined, tz: string): string {
   return formatInZone(d, tz, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+/** The form as the user sees it, for "has anything changed?". "Applied by" filled in by the app (the profile's default)
+ *  is not a change the user made. */
+function snapshot(app: ApplicationFormState, round: RoundFormState, markPrevious: boolean, previousFeedback: string): string {
+  const { appliedBy, appliedByTouched, ...rest } = app;
+  return JSON.stringify({ app: rest, appliedBy: appliedByTouched ? appliedBy : '', round, markPrevious, previousFeedback });
+}
+
 const SAVED_MESSAGE: Record<InterviewFormMode, string> = {
   new: 'Interview created',
   editDetails: 'Details saved',
@@ -62,7 +75,48 @@ const SAVED_MESSAGE: Record<InterviewFormMode, string> = {
   editRound: 'Round saved',
 };
 
-/** The one interview form: application details, a round, or both. */
+const SUBMIT: Record<InterviewFormMode, { label: string; busy: string }> = {
+  new: { label: 'Create interview', busy: 'Creating…' },
+  addRound: { label: 'Add round', busy: 'Adding…' },
+  editDetails: { label: 'Save', busy: 'Saving…' },
+  editRound: { label: 'Save', busy: 'Saving…' },
+};
+
+/** Cancel and the submit button of an interview form; the panel shows it in its footer (`form` ties the button to the
+ *  form, which lives in the panel's scrolling body). */
+export function InterviewFormFooter({
+  formId, mode, saving, missing, onCancel,
+}: {
+  formId: string;
+  mode: InterviewFormMode;
+  saving: boolean;
+  missing: string[];
+  onCancel: () => void;
+}) {
+  const hintId = `${formId}-missing`;
+  return (
+    <>
+      {missing.length > 0 && (
+        <p id={hintId} className="mr-auto min-w-0 break-words text-xs text-muted">Required: {missing.join(', ')}</p>
+      )}
+      <Button variant="outline" size="sm" onClick={onCancel} disabled={saving}>Cancel</Button>
+      <Button
+        type="submit"
+        size="sm"
+        form={formId}
+        disabled={missing.length > 0}
+        busy={saving}
+        busyLabel={SUBMIT[mode].busy}
+        aria-describedby={missing.length ? hintId : undefined}
+      >
+        {SUBMIT[mode].label}
+      </Button>
+    </>
+  );
+}
+
+/** The one interview form: application details, a round, or both. With `onStateChange` the panel around it shows the
+ *  footer (`hideFooter`) and asks before discarding typed changes. */
 export default function InterviewForm({
   mode,
   interview,
@@ -71,6 +125,9 @@ export default function InterviewForm({
   onSaved,
   onCancel,
   onResearched,
+  formId: givenFormId,
+  hideFooter = false,
+  onStateChange,
 }: {
   mode: InterviewFormMode;
   interview?: Interview | null;
@@ -80,9 +137,18 @@ export default function InterviewForm({
   onCancel: () => void;
   /** Company research was saved on the interview (outside the form's own Save). */
   onResearched?: (res: { companyUrl: string; companyResearch: string }) => void;
+  /** Id of the `<form>`, for a submit button outside it. */
+  formId?: string;
+  /** The panel renders `InterviewFormFooter` itself. */
+  hideFooter?: boolean;
+  onStateChange?: (state: InterviewFormState) => void;
 }) {
   const idPrefix = useId();
-  const { tz } = useInterviewTimezone();
+  const formId = givenFormId ?? `${idPrefix}-form`;
+  // The zone the date and time are typed in stays the one the form opened with: changing the page's zone while the
+  // form is open must not move the round (10:00 Eastern saved as 10:00 Pacific).
+  const { tz: openedTz } = useInterviewTimezone();
+  const [tz] = useState(openedTz);
   const { user } = useAuth();
   // A new interview is owned by whoever creates it.
   const ownerId = interview
@@ -114,6 +180,7 @@ export default function InterviewForm({
   const [previousFeedback, setPreviousFeedback] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const errorRef = useRef<HTMLDivElement>(null);
   // Asked once: an interview with no job link and no resume can't be counted in Statistics → Conversion.
   const [linkWarned, setLinkWarned] = useState(false);
   const asksJobLink = (mode === 'new' || mode === 'editDetails')
@@ -126,7 +193,19 @@ export default function InterviewForm({
   const reschedule = asksReschedule(entry, round, tz);
   const missing = missingFields(mode, showApp ? app : null, showRound ? round : null);
   if (reschedule && !round.rescheduleReason) missing.push('Reason it was rescheduled');
-  const hintId = `${idPrefix}-missing`;
+
+  // "Unsaved changes": anything differs from the form as it opened (research saved on its own moves the baseline).
+  const [baseline, setBaseline] = useState(() => snapshot(app, round, markPrevious, previousFeedback));
+  const dirty = snapshot(app, round, markPrevious, previousFeedback) !== baseline;
+
+  const missingKey = missing.join('\n');
+  const report = useRef(onStateChange);
+  report.current = onStateChange;
+  useLayoutEffect(() => {
+    report.current?.({ dirty, saving, missing: missingKey ? missingKey.split('\n') : [] });
+  }, [dirty, saving, missingKey]);
+  // Gone (saved, or switched to another form): nothing of it is unsaved any more.
+  useLayoutEffect(() => () => report.current?.(CLEAN_FORM), []);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -172,97 +251,95 @@ export default function InterviewForm({
         saved = await api.updateInterviewStage(interview._id, roundId, body);
       }
       notify.success(SAVED_MESSAGE[mode]);
+      setBaseline(snapshot(app, round, markPrevious, previousFeedback));
       onSaved(saved as Interview);
     } catch (err) {
-      setError(err instanceof ApiError ? messageOf(err, 'Failed to save') : 'Failed to save');
-      notify.error(err, 'Failed to save interview');
+      // Shown once, at the top of the form, which scrolls to it (no second copy in a toast).
+      setError(friendlyMessage(err, "Couldn't save the interview. Try again."));
+      requestAnimationFrame(() => errorRef.current?.scrollIntoView?.({ block: 'nearest' }));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div className="flex-1 space-y-5 overflow-y-auto p-4">
-        {error && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>}
-        {linkWarned && asksJobLink && (
-          <p role="status" className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
-            No job link or resume — this interview can't be counted in Statistics → Conversion. Add the job link or pick
-            the resume below, or press Save again to save anyway.
-          </p>
-        )}
-        {showApp && (
-          <ApplicationFields
-            app={app}
-            onChange={(p) => setApp((a) => ({ ...a, ...p }))}
-            idPrefix={idPrefix}
-            savedLink={interview?.resumeLink}
-            interviewId={interview?._id}
-            onResearched={onResearched}
-            savedAppliedBy={interview?.appliedBy}
-            autoAppliedBy={mode === 'new'}
-          />
-        )}
-        {mode === 'editDetails' && history.length > 0 && (
-          <section aria-label="Rounds">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted mb-2">Rounds</h3>
-            <ul className="space-y-1 text-sm">
-              {[...history].reverse().map((e) => (
-                <li key={e.id} className="flex items-center gap-2">
-                  <span className={`badge ${stageBadgeClass(e.stage)}`}>{stageLabel(e.stage)}</span>
-                  <span className="text-muted tabular-nums">{formatWhen(e.scheduledAt, tz)}</span>
-                  <span className={`badge ${interviewStatusBadgeClass(e.status)}`}>{interviewStatusLabel(e.status)}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {showRound && (
-          <RoundFields
-            round={round}
-            onChange={updateRound}
-            idPrefix={idPrefix}
-            tz={tz}
-            legend={mode === 'new' ? 'First round' : mode === 'addRound' ? 'Next round' : 'Round'}
-            callerEditable={callerEditable}
-            ownerId={ownerId}
-            reschedule={reschedule}
-            details={detailsEditable}
-          />
-        )}
-        {previousOpen && previous && (
-          <div className="space-y-2">
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={markPrevious} onChange={(e) => setMarkPrevious(e.target.checked)} />
-              Mark {stageLabel(previous.stage)} as Passed
-            </label>
-            {markPrevious && (
-              <div>
-                <label htmlFor={`${idPrefix}-previous-feedback`} className="block text-sm font-medium mb-1">
-                  Caller&apos;s feedback on {stageLabel(previous.stage)}
-                </label>
-                <textarea id={`${idPrefix}-previous-feedback`} className="input min-h-[72px]" value={previousFeedback}
-                  maxLength={STATUS_NOTE_MAX} placeholder="How did it go? Feedback from the caller or the recruiter"
-                  onChange={(e) => setPreviousFeedback(e.target.value)} />
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-zinc-200 bg-zinc-50/80 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900/80">
-        {missing.length > 0 && (
-          <p id={hintId} className="mr-auto text-xs text-muted">Required: {missing.join(', ')}</p>
-        )}
-        <button type="button" className="btn-outline text-sm" onClick={onCancel} disabled={saving}>Cancel</button>
-        <button
-          type="submit"
-          className="btn text-sm"
-          disabled={saving || missing.length > 0}
-          aria-describedby={missing.length ? hintId : undefined}
-        >
-          {saving ? 'Saving…' : mode === 'new' ? 'Create interview' : mode === 'addRound' ? 'Add round' : 'Save'}
-        </button>
-      </footer>
+    <form id={formId} onSubmit={submit} className="space-y-5" noValidate>
+      {error && <div ref={errorRef} role="alert" className="alert-error break-words">{error}</div>}
+      {linkWarned && asksJobLink && (
+        <p role="status" className="banner-warning p-3 text-sm">
+          No job link or resume — this interview can't be counted in Statistics → Conversion. Add the job link or pick
+          the resume below, or press {SUBMIT[mode].label} again to save anyway.
+        </p>
+      )}
+      {showApp && (
+        <ApplicationFields
+          app={app}
+          onChange={(p) => setApp((a) => ({ ...a, ...p }))}
+          idPrefix={idPrefix}
+          savedLink={interview?.resumeLink}
+          interviewId={interview?._id}
+          onResearched={(res) => {
+            // Research is saved on the interview by itself: it is not an unsaved change of this form.
+            setBaseline((b) => {
+              const parsed = JSON.parse(b) as { app: Record<string, unknown> };
+              return JSON.stringify({ ...parsed, app: { ...parsed.app, companyUrl: res.companyUrl, companyResearch: res.companyResearch } });
+            });
+            onResearched?.(res);
+          }}
+          savedAppliedBy={interview?.appliedBy}
+          autoAppliedBy={mode === 'new'}
+        />
+      )}
+      {mode === 'editDetails' && history.length > 0 && (
+        <section aria-label="Rounds">
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Rounds</h3>
+          <ul className="space-y-1 text-sm">
+            {history.toReversed().map((e) => (
+              <li key={e.id} className="flex flex-wrap items-center gap-2">
+                <span className={`badge ${stageBadgeClass(e.stage)}`}>{stageLabel(e.stage)}</span>
+                <span className="text-muted tabular-nums">{formatWhen(e.scheduledAt, tz)}</span>
+                <span className={`badge ${interviewStatusBadgeClass(e.status)}`}>{interviewStatusLabel(e.status)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {showRound && (
+        <RoundFields
+          round={round}
+          onChange={updateRound}
+          idPrefix={idPrefix}
+          tz={tz}
+          legend={mode === 'new' ? 'First round' : mode === 'addRound' ? 'Next round' : 'Round'}
+          callerEditable={callerEditable}
+          ownerId={ownerId}
+          reschedule={reschedule}
+          details={detailsEditable}
+        />
+      )}
+      {previousOpen && previous && (
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={markPrevious} onChange={(e) => setMarkPrevious(e.target.checked)} />
+            Mark {stageLabel(previous.stage)} as Passed
+          </label>
+          {markPrevious && (
+            <div>
+              <label htmlFor={`${idPrefix}-previous-feedback`} className="form-label mb-1 block">
+                Caller&apos;s feedback on {stageLabel(previous.stage)}
+              </label>
+              <textarea id={`${idPrefix}-previous-feedback`} className="input min-h-[72px] max-h-72 [field-sizing:content]" value={previousFeedback}
+                maxLength={STATUS_NOTE_MAX} placeholder="How did it go? Feedback from the caller or the recruiter"
+                onChange={(e) => setPreviousFeedback(e.target.value)} />
+            </div>
+          )}
+        </div>
+      )}
+      {!hideFooter && (
+        <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+          <InterviewFormFooter formId={formId} mode={mode} saving={saving} missing={missing} onCancel={onCancel} />
+        </footer>
+      )}
     </form>
   );
 }
