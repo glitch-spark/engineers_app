@@ -3,6 +3,7 @@ import {
   GENERATED_CLEAR_KEYS,
   GENERATED_URL_DEFAULTS,
   generatedCanClear,
+  generatedFetchPriority,
   generatedListParams,
   generatedRefreshMs,
   POLL_ACTIVE_MS,
@@ -64,5 +65,11 @@ describe('Generated filters', () => {
     expect(generatedRefreshMs(undefined)).toBe(POLL_IDLE_MS);
     expect(POLL_ACTIVE_MS).toBe(3000);
     expect(POLL_IDLE_MS).toBeGreaterThanOrEqual(30000); // a search pass reads every resume of the user: keep it rare
+  });
+
+  it('sends the timed refresh of an unchanged list at low priority, anything the user changed at normal', () => {
+    expect(generatedFetchPriority(null, 'a|1')).toBe('auto'); // first load
+    expect(generatedFetchPriority('a|1', 'a|1')).toBe('low'); // same filters and page again: a background refresh
+    expect(generatedFetchPriority('a|1', 'a|2')).toBe('auto'); // another page or filter: the user is waiting
   });
 });

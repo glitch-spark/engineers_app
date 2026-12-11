@@ -2119,17 +2119,21 @@ export function enqueueResumeJob(body: {
   return postJSON<{ jobId: string; status: ResumeJobStatus }>('/resume/generate', body);
 }
 
-export function listResumeJobs(params?: {
-  /** Only resumes not tied to a Jobs-page run. */
-  older?: boolean;
-  accountId?: string;
-  company?: string;
-  q?: string;
-  page?: number;
-  limit?: number;
-}) {
+export function listResumeJobs(
+  params?: {
+    /** Only resumes not tied to a Jobs-page run. */
+    older?: boolean;
+    accountId?: string;
+    company?: string;
+    q?: string;
+    page?: number;
+    limit?: number;
+  },
+  options?: Pick<ApiFetchOptions, 'priority'>,
+) {
   return apiFetch<{ jobs: ResumeJob[]; pagination: Pagination }>(
-    `/resume/jobs${qs(params)}`
+    `/resume/jobs${qs(params)}`,
+    options,
   );
 }
 

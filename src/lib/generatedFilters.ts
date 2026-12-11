@@ -73,3 +73,12 @@ export const POLL_IDLE_MS = 30_000;
 export function generatedRefreshMs(jobs: ReadonlyArray<{ status: string }> | undefined): number {
   return jobs?.some((j) => j.status === 'queued' || j.status === 'in_progress') ? POLL_ACTIVE_MS : POLL_IDLE_MS;
 }
+
+/**
+ * Fetch priority for a list request (Modern Web Guidance: deprioritize background fetches). `lastKey` is the key of the
+ * previous request: the same key again is a timed or focus refresh nobody is waiting on, so it yields to what the user
+ * just asked for (opening a drawer, a download, a new page or search). Browsers without fetch priority ignore it.
+ */
+export function generatedFetchPriority(lastKey: string | null, key: string): 'low' | 'auto' {
+  return lastKey === key ? 'low' : 'auto';
+}

@@ -17,7 +17,7 @@ import { archivedLabel, filterProfiles } from '../lib/profileArchive';
 import { useDialog } from '../lib/useDialog';
 import { useUrlFilters } from '../lib/useUrlFilters';
 import {
-  GENERATED_CLEAR_KEYS, GENERATED_URL_DEFAULTS, generatedCanClear, generatedListParams, generatedRefreshMs, parseGeneratedValues,
+  GENERATED_CLEAR_KEYS, GENERATED_URL_DEFAULTS, generatedCanClear, generatedFetchPriority, generatedListParams, generatedRefreshMs, parseGeneratedValues,
   type GeneratedKey,
 } from '../lib/generatedFilters';
 import ResumeTabs from '../components/ResumeTabs';
@@ -133,9 +133,17 @@ export default function GeneratedResumesPage() {
   const filters = useMemo(() => (profileKnown ? parsed : { ...parsed, profile: '' }), [parsed, profileKnown]);
   const canClear = generatedCanClear(filters);
 
+  const listKey = ['resume-jobs-page', filters.page, filters.size, filters.profile, filters.company.trim(), filters.q.trim()] as const;
+  const lastListKey = useRef<string | null>(null);
   const { data, mutate, isLoading } = useSWR(
-    ['resume-jobs-page', filters.page, filters.size, filters.profile, filters.company.trim(), filters.q.trim()] as const,
-    () => api.listResumeJobs(generatedListParams(filters)),
+    listKey,
+    () => {
+      // The same key again is a timed refresh: low priority, so it doesn't queue ahead of what the user just did.
+      const key = JSON.stringify(listKey);
+      const priority = generatedFetchPriority(lastListKey.current, key);
+      lastListKey.current = key;
+      return api.listResumeJobs(generatedListParams(filters), { priority });
+    },
     // 3 s while something is queued or running, 30 s when idle: each refresh re-runs the search over the user's resumes.
     { refreshInterval: (latest) => generatedRefreshMs(latest?.jobs) },
   );
