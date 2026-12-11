@@ -1,8 +1,19 @@
 import { createElement } from 'react';
 import toast, { type Toast } from 'react-hot-toast';
+import { AlertTriangle, Info, X } from 'lucide-react';
 import { ApiError } from '../api/client';
 
-const baseStyle = { fontSize: '0.875rem' };
+// Toast size, colours and font come from the <Toaster> options in App.tsx; 20 px matches its success/error icons.
+const INFO_ICON = createElement(Info, {
+  size: 20,
+  className: 'shrink-0 text-sky-600 dark:text-sky-400',
+  'aria-hidden': true,
+});
+const WARN_ICON = createElement(AlertTriangle, {
+  size: 20,
+  className: 'shrink-0 text-amber-700 dark:text-amber-300',
+  'aria-hidden': true,
+});
 
 /** Human-readable message for an unknown error — use it for inline (non-toast) error text too. */
 export function messageOf(input: unknown, fallback: string): string {
@@ -44,31 +55,61 @@ export function friendlyMessage(input: unknown, fallback: string): string {
 
 export const notify = {
   success(msg: string) {
-    return toast.success(msg, { duration: 3500, style: baseStyle });
+    return toast.success(msg, { duration: 3500 });
   },
   error(input: unknown, fallback = 'Something went wrong') {
-    return toast.error(friendlyMessage(input, fallback), { duration: 5000, style: baseStyle });
+    return toast.error(friendlyMessage(input, fallback), { duration: 5000 });
   },
   info(msg: string) {
-    return toast(msg, { duration: 3500, icon: 'i', style: baseStyle });
+    return toast(msg, { duration: 3500, icon: INFO_ICON });
   },
   warn(msg: string) {
-    return toast(msg, { duration: 4000, icon: '!', style: baseStyle });
+    return toast(msg, { duration: 4000, icon: WARN_ICON });
   },
-  /** A message with one action link (e.g. "Show manual jobs"); the action also dismisses the toast. */
+  /**
+   * A message with one action (e.g. "Show manual jobs"); the action also dismisses the toast. It stays until it is
+   * used or dismissed (no time limit, WCAG 2.2.1), so keyboard users can reach its buttons with Tab whenever they get
+   * there instead of racing a timer.
+   */
   action(msg: string, label: string, onAction: () => void) {
-    return toast((t) => createElement('span', { className: 'flex items-center gap-3' },
-      createElement('span', null, msg),
-      createElement('button', {
-        type: 'button', className: 'font-semibold text-sky-700 underline dark:text-sky-400',
-        onClick: () => { toast.dismiss(t.id); onAction(); },
-      }, label)), { duration: 8000, style: baseStyle });
+    return toast(
+      (t: Toast) =>
+        createElement(
+          'span',
+          { className: 'flex items-center gap-3' },
+          createElement('span', null, msg),
+          createElement(
+            'button',
+            {
+              type: 'button',
+              className: 'shrink-0 rounded font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-800 dark:text-sky-400 dark:hover:text-sky-300',
+              onClick: () => {
+                toast.dismiss(t.id);
+                onAction();
+              },
+            },
+            label,
+          ),
+          createElement(
+            'button',
+            {
+              type: 'button',
+              className: 'btn-icon -my-1 -mr-1 shrink-0',
+              'aria-label': 'Dismiss',
+              title: 'Dismiss',
+              onClick: () => toast.dismiss(t.id),
+            },
+            createElement(X, { className: 'h-4 w-4', 'aria-hidden': true }),
+          ),
+        ),
+      { duration: Infinity },
+    );
   },
   promise<T>(
     p: Promise<T>,
     msgs: { loading: string; success: string | ((value: T) => string); error: string | ((err: unknown) => string) },
   ) {
-    return toast.promise(p, msgs, { style: baseStyle });
+    return toast.promise(p, msgs);
   },
   dismiss(t?: Toast | string) {
     return toast.dismiss(typeof t === 'string' ? t : t?.id);

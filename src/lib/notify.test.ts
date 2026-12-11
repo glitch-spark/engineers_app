@@ -1,6 +1,22 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { isValidElement, type ReactElement } from 'react';
+import type { Toast } from 'react-hot-toast';
+import { AlertTriangle, Info } from 'lucide-react';
 import { ApiError } from '../api/client';
-import { friendlyMessage } from './notify';
+import { friendlyMessage, notify } from './notify';
+
+type ToastOpts = { icon?: unknown; duration?: number; style?: unknown };
+const toast = vi.hoisted(() =>
+  Object.assign(vi.fn<(message: unknown, opts?: ToastOpts) => string>(() => 'toast-id'), {
+    success: vi.fn(),
+    error: vi.fn(),
+    promise: vi.fn(),
+    dismiss: vi.fn(),
+  }),
+);
+vi.mock('react-hot-toast', () => ({ default: toast }));
 
 const SERVER = 'The server had a problem. Try again in a moment.';
 const NETWORK = "Can't reach the server. Check your connection and try again.";
@@ -31,5 +47,49 @@ describe('friendlyMessage', () => {
     expect(friendlyMessage('Saved twice', 'x')).toBe('Saved twice');
     expect(friendlyMessage('HTTP 500', 'Fallback')).toBe('Fallback');
     expect(friendlyMessage(new Error('Pick a profile first'), 'x')).toBe('Pick a profile first');
+  });
+});
+
+describe('notify', () => {
+  beforeEach(() => {
+    toast.mockClear();
+    toast.dismiss.mockClear();
+  });
+  afterEach(cleanup);
+
+  it('info and warn show lucide icons, not "i" / "!" glyphs', () => {
+    notify.info('Draft saved');
+    notify.warn('Two profiles share this email');
+    const [infoMessage, infoOpts] = toast.mock.calls[0];
+    const [, warnOpts] = toast.mock.calls[1];
+    expect(infoMessage).toBe('Draft saved');
+    const infoIcon = infoOpts?.icon;
+    const warnIcon = warnOpts?.icon;
+    expect(isValidElement(infoIcon) && infoIcon.type).toBe(Info);
+    expect(isValidElement(warnIcon) && warnIcon.type).toBe(AlertTriangle);
+    expect(infoOpts?.style).toBeUndefined();
+  });
+
+  it('the action toast stays until it is used or dismissed, and its buttons are keyboard reachable', () => {
+    const onAction = vi.fn();
+    notify.action('Added 12 jobs', 'Show manual jobs', onAction);
+    const [message, opts] = toast.mock.calls[0];
+    expect(opts?.duration).toBe(Infinity);
+    render((message as (t: Toast) => ReactElement)({ id: 't1' } as Toast));
+    expect(screen.getByText('Added 12 jobs')).toBeTruthy();
+
+    const action = screen.getByRole('button', { name: 'Show manual jobs' });
+    action.focus();
+    expect(document.activeElement).toBe(action);
+    fireEvent.click(action);
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(toast.dismiss).toHaveBeenCalledWith('t1');
+
+    const dismiss = screen.getByRole('button', { name: 'Dismiss' });
+    dismiss.focus();
+    expect(document.activeElement).toBe(dismiss);
+    fireEvent.click(dismiss);
+    expect(toast.dismiss).toHaveBeenCalledTimes(2);
+    expect(onAction).toHaveBeenCalledTimes(1);
   });
 });

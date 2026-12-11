@@ -47,7 +47,7 @@ export function FilterField({
 }) {
   return (
     <div className={width}>
-      <label htmlFor={htmlFor} className="mb-1 block text-xs text-muted">
+      <label htmlFor={htmlFor} className="form-label mb-1 block">
         {label}
       </label>
       {children}

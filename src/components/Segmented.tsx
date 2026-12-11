@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useRef, type KeyboardEvent } from 'react';
 
 export interface SegmentOption<T extends string> {
   value: T;
@@ -6,50 +6,69 @@ export interface SegmentOption<T extends string> {
   count?: number;
 }
 
-/** A labelled group of mutually exclusive options that reads as one control (not loose pill buttons). */
+const NEXT: Record<string, 1 | -1> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+/**
+ * A labelled group of mutually exclusive options that reads as one control (not loose pill buttons), styled with
+ * the shared `.segmented*` classes. Keyboard: one Tab stop (the checked option, else the first); the arrow keys move
+ * the selection and the focus, wrapping at the ends (WAI-ARIA radio group pattern).
+ */
 export default function Segmented<T extends string>({
   label,
   value,
   options,
   onChange,
+  size = 'md',
 }: {
   label: string;
   /** null checks no option. */
   value: T | null;
   options: SegmentOption<T>[];
   onChange: (value: T) => void;
+  /** `sm` for dense toolbars and cards. */
+  size?: 'sm' | 'md';
 }) {
   const id = useId();
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const checked = options.findIndex((o) => o.value === value);
+  const tabStop = checked === -1 ? 0 : checked;
+
+  function onKeyDown(e: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const step = NEXT[e.key];
+    if (!step || options.length === 0) return;
+    e.preventDefault(); // the arrows would scroll the page
+    const next = (index + step + options.length) % options.length;
+    buttons.current[next]?.focus();
+    onChange(options[next].value);
+  }
+
   return (
     <div className="flex items-center gap-2">
       <span id={id} className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
         {label}
       </span>
-      <div
-        role="radiogroup"
-        aria-labelledby={id}
-        className="inline-flex rounded-xl border border-zinc-200 bg-zinc-100/70 p-0.5 dark:border-zinc-700 dark:bg-zinc-800/60"
-      >
-        {options.map((o) => {
-          const on = o.value === value;
+      <div role="radiogroup" aria-labelledby={id} className="segmented">
+        {options.map((o, i) => {
+          const on = i === checked;
           return (
             <button
               key={o.value}
+              ref={(el) => {
+                buttons.current[i] = el;
+              }}
               type="button"
               role="radio"
               aria-checked={on}
+              tabIndex={i === tabStop ? 0 : -1}
               onClick={() => onChange(o.value)}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 py-1 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 ${
-                on
-                  ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-950 dark:text-zinc-50'
-                  : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-              }`}
+              onKeyDown={(e) => onKeyDown(e, i)}
+              className={`segmented-btn ${size === 'md' ? 'px-3 text-sm' : ''} ${on ? 'segmented-btn-active' : ''}`}
             >
               {o.label}
               {o.count !== undefined && (
                 <span
                   className={`rounded-md px-1.5 text-xs tabular-nums ${
-                    on ? 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300' : 'text-zinc-500'
+                    on ? 'bg-zinc-100 text-zinc-700 dark:bg-zinc-600 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400'
                   }`}
                 >
                   {o.count}

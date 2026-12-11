@@ -30,7 +30,7 @@ export default function Select({
   options,
   placeholder,
   label,
-  labelClassName = 'block text-sm font-medium mb-2 text-body',
+  labelClassName = 'form-label mb-1.5 block',
   className = '',
   disabled = false,
   required = false,
@@ -46,7 +46,7 @@ export default function Select({
       {label && (
         <label htmlFor={selectId} className={labelClassName}>
           {label}
-          {required && <span className="text-red-600 ml-1" aria-hidden>*</span>}
+          {required && <span className="text-red-600 ml-1 dark:text-red-400" aria-hidden>*</span>}
         </label>
       )}
       <div className="select-wrapper">
