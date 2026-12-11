@@ -17,7 +17,7 @@ import JdLibrary from '../components/promptEval/JdLibrary';
 import NewEvalPanel, { type EvalPrefill } from '../components/promptEval/NewEvalPanel';
 import RunDetail from '../components/promptEval/RunDetail';
 import RunsTable from '../components/promptEval/RunsTable';
-import { MAX_COMPARE, isRunActive } from '../components/promptEval/format';
+import { MAX_COMPARE, STOP_RUN_QUESTION, isRunActive } from '../components/promptEval/format';
 import { notify } from '../lib/notify';
 import { useUrlFilters } from '../lib/useUrlFilters';
 import {
@@ -167,6 +167,36 @@ export default function ResumePromptEvalPage() {
     if (!next || document.activeElement !== next) tableRef.current?.focus();
   }, [runs]);
 
+  /** After a stop: the run whose Open link takes the focus once its Stop button has left the row. */
+  const focusAfterStop = useRef<string | null>(null);
+  useEffect(() => {
+    const id = focusAfterStop.current;
+    if (!id) return;
+    const run = runs.find((r) => r._id === id);
+    if (run && isRunActive(run.status)) return; // the list hasn't caught up yet
+    focusAfterStop.current = null;
+    const open = tableRef.current?.querySelector<HTMLElement>(`[data-run-id="${id}"] [data-row-open]`);
+    open?.focus();
+    if (!open || document.activeElement !== open) tableRef.current?.focus();
+  }, [runs]);
+
+  async function stopRun(run: PromptEvalRun) {
+    let stopped: PromptEvalRun | undefined;
+    const ok = await confirm({
+      ...STOP_RUN_QUESTION,
+      tone: 'default',
+      action: async () => {
+        stopped = await api.stopPromptEvalRun(run._id);
+      },
+    });
+    if (!ok) return;
+    focusAfterStop.current = run._id;
+    // A run that ended on its own while the question was open comes back unchanged: say so instead of "stopped".
+    if (stopped?.status === 'stopped') notify.success('Run stopped');
+    else notify.info('That run had already finished');
+    await mutate();
+  }
+
   async function deleteRun(run: PromptEvalRun) {
     const ok = await confirm({
       title: 'Delete this run?',
@@ -271,6 +301,7 @@ export default function ResumePromptEvalPage() {
               selected={selected}
               onToggle={toggleSelected}
               onDelete={(run) => void deleteRun(run)}
+              onStop={(run) => void stopRun(run)}
             />
           </div>
         ) : (

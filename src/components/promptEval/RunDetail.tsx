@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { Link, useNavigate } from 'react-router-dom';
-import { GitCompareArrows, RotateCcw, Trash2 } from 'lucide-react';
+import { GitCompareArrows, RotateCcw, Square, Trash2 } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import { ApiError } from '../../api/client';
 import type { PromptEvalRow, PromptEvalRun } from '../../api/endpoints';
@@ -19,6 +19,7 @@ import {
   ROW_STATUS_LABEL,
   RUN_STATUS_BADGE,
   RUN_STATUS_LABEL,
+  STOP_RUN_QUESTION,
   formatDuration,
   formatScore,
   UNIT_PICK_LABEL,
@@ -126,7 +127,9 @@ function useRunAnnouncement(run: PromptEvalRun | undefined): string {
       setText(
         run.status === 'failed'
           ? 'Run failed.'
-          : `Run finished: average match ${formatScore(run.avgMatch)}, believability ${formatScore(run.avgBelievability)}.`,
+          : run.status === 'stopped'
+            ? `Run stopped: ${run.counts.done} of ${run.counts.total} done.`
+            : `Run finished: average match ${formatScore(run.avgMatch)}, believability ${formatScore(run.avgBelievability)}.`,
       );
     }
   }, [run]);
@@ -143,6 +146,8 @@ export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: 
   const [openRow, setOpenRow] = useState<PromptEvalRow | null>(null);
   const [confirm, confirmDialog] = useConfirmDialog();
   const announcement = useRunAnnouncement(run);
+  /** Takes the focus when Stop leaves the page (the run is over): the next action in the same group. */
+  const rerunRef = useRef<HTMLButtonElement>(null);
 
   // The status line is the second child in every branch, so it stays mounted from the first load to the end of the
   // run: both the progress and the finish are announced.
@@ -182,6 +187,25 @@ export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: 
   // Keep the panel's row fresh while polling.
   const currentRow = openRow ? run.rows.find((r) => r.jdId === openRow.jdId) ?? openRow : null;
 
+  async function stopRun() {
+    let stopped: PromptEvalRun | undefined;
+    const ok = await confirm({
+      ...STOP_RUN_QUESTION,
+      tone: 'default',
+      // The Stop button leaves the page once the run is over: the dialog hands the focus to the next action instead.
+      fallbackFocus: rerunRef,
+      action: async () => {
+        stopped = await api.stopPromptEvalRun(run!._id);
+      },
+    });
+    if (!ok) return;
+    // A run that ended on its own while the question was open comes back unchanged: say so instead of "stopped".
+    if (stopped?.status === 'stopped') notify.success('Run stopped');
+    else notify.info('This run had already finished');
+    if (stopped) await mutate(stopped, { revalidate: false });
+    else await mutate();
+  }
+
   async function deleteRun() {
     const ok = await confirm({
       title: 'Delete this run?',
@@ -218,10 +242,20 @@ export default function RunDetail({ runId, onRerun }: { runId: string; onRerun: 
             {' · '}
             {promptModeLabel(run)}
           </p>
-          {run.error && <p className="mt-1 text-sm text-red-700 [overflow-wrap:anywhere] dark:text-red-400">{run.error}</p>}
+          {run.error && (
+            // A stop is something you chose, not a failure: no red.
+            <p className={`mt-1 text-sm [overflow-wrap:anywhere] ${run.status === 'stopped' ? 'text-muted' : 'text-red-700 dark:text-red-400'}`}>
+              {run.error}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" icon={<RotateCcw className="h-4 w-4" aria-hidden />} onClick={() => onRerun(run)}>
+          {active && (
+            <Button variant="outline" size="sm" icon={<Square className="h-4 w-4" aria-hidden />} onClick={() => void stopRun()}>
+              Stop run
+            </Button>
+          )}
+          <Button ref={rerunRef} variant="outline" size="sm" icon={<RotateCcw className="h-4 w-4" aria-hidden />} onClick={() => onRerun(run)}>
             Re-run with same settings
           </Button>
           <Link to={`/resume/eval?with=${run._id}`} className="btn-outline btn-sm">

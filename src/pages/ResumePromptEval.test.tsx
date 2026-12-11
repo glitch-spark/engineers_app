@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   lookupAccounts: vi.fn(),
   lookupUsers: vi.fn(),
   deletePromptEvalRun: vi.fn(),
+  stopPromptEvalRun: vi.fn(),
 }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const auth = vi.hoisted(() => ({ user: { id: 'admin1', role: 'admin' } as { id: string; role: string } }));
@@ -115,5 +116,56 @@ describe('Prompt tests runs list', () => {
     expect(api.deletePromptEvalRun).toHaveBeenCalledWith('r1');
     expect(toast.success).toHaveBeenCalledWith('Run deleted');
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete run Shorter bullets' })));
+  });
+});
+
+describe('Stopping a run from the list', () => {
+  const live = (id: string, label: string) => ({ ...evalRun(id, 'a1', label), status: 'running', counts: { total: 5, done: 2, failed: 0 } });
+  const ended = (id: string, label: string) => ({ ...evalRun(id, 'a1', label), status: 'stopped', counts: { total: 5, done: 2, failed: 3 } });
+
+  beforeEach(() => {
+    auth.user = { id: 'admin1', role: 'staff' };
+  });
+
+  it('puts a Stop button on running rows only, next to Open', async () => {
+    api.listPromptEvalRuns.mockResolvedValue({ runs: [live('r1', 'Baseline'), evalRun('r2', 'a1', 'Shorter bullets')], pagination: {} });
+    renderPage();
+    const stop = await screen.findByRole('button', { name: 'Stop run Baseline' });
+    expect(within(stop.closest('tr')!).getByRole('link', { name: 'Open run Baseline' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Stop run Shorter bullets' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open run Shorter bullets' })).toBeTruthy();
+  });
+
+  it('asks, stops through the dialog, shows the row as stopped and moves the focus to its Open link', async () => {
+    let runs = [live('r1', 'Baseline'), evalRun('r2', 'a1', 'Shorter bullets')];
+    api.listPromptEvalRuns.mockImplementation(async () => ({ runs, pagination: {} }));
+    api.stopPromptEvalRun.mockImplementation(async () => {
+      runs = [ended('r1', 'Baseline'), runs[1]];
+      return runs[0];
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop run Baseline' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stop this run?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stop run' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop run Baseline' })).toBeNull());
+    expect(api.stopPromptEvalRun).toHaveBeenCalledTimes(1);
+    expect(api.stopPromptEvalRun).toHaveBeenCalledWith('r1');
+    expect(toast.success).toHaveBeenCalledWith('Run stopped');
+    expect(within(screen.getByRole('link', { name: 'Open run Baseline' }).closest('tr')!).getByText('Stopped')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Open run Baseline' })));
+  });
+
+  it('leaves the run running and says why when the stop fails', async () => {
+    api.listPromptEvalRuns.mockResolvedValue({ runs: [live('r1', 'Baseline')], pagination: {} });
+    api.stopPromptEvalRun.mockRejectedValue(new ApiError(500, null, 'HTTP 500'));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop run Baseline' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stop this run?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stop run' }));
+    expect(await within(dialog).findByRole('alert')).toBeTruthy();
+    expect(toast.success).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Stop this run?' })).toBeNull());
+    expect(screen.getByRole('button', { name: 'Stop run Baseline' })).toBeTruthy();
   });
 });

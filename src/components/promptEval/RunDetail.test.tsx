@@ -11,8 +11,13 @@ vi.hoisted(() => {
 import { ApiError } from '../../api/client';
 import type { PromptEvalRow, PromptEvalRun } from '../../api/endpoints';
 
-const api = vi.hoisted(() => ({ getPromptEvalRun: vi.fn(), deletePromptEvalRun: vi.fn() }));
+const api = vi.hoisted(() => ({ getPromptEvalRun: vi.fn(), deletePromptEvalRun: vi.fn(), stopPromptEvalRun: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }));
+vi.mock('../../lib/notify', async (orig) => {
+  const real = await orig<typeof import('../../lib/notify')>();
+  return { ...real, notify: { ...real.notify, ...toast } };
+});
 // The radar draws with recharts (needs a laid-out SVG); the rows and the status line are what is under test.
 vi.mock('./RoleRadar', () => ({ default: () => null, MetricToggle: () => null }));
 
@@ -116,5 +121,99 @@ describe('Run detail', () => {
     api.getPromptEvalRun.mockRejectedValueOnce(new ApiError(404, null, 'Not found'));
     renderRun();
     expect(await screen.findByText('Run not found')).toBeTruthy();
+  });
+});
+
+describe('Stopping a run', () => {
+  const running = () =>
+    run({
+      status: 'running',
+      counts: { total: 3, done: 1, failed: 0 },
+      avgMatch: null,
+      avgBelievability: null,
+      rows: [row(), row({ jdId: 'j2', jdTitle: 'Platform engineer', status: 'generating', verdict: null })],
+    });
+  const stopped = () =>
+    run({
+      status: 'stopped',
+      error: 'Stopped by user',
+      counts: { total: 3, done: 1, failed: 2 },
+      rows: [row(), row({ jdId: 'j2', jdTitle: 'Platform engineer', status: 'failed', error: 'Stopped by user', verdict: null })],
+    });
+
+  it('offers Stop run only while the run is running', async () => {
+    api.getPromptEvalRun.mockResolvedValue(running());
+    renderRun();
+    expect(await screen.findByRole('button', { name: 'Stop run' })).toBeTruthy();
+    cleanup();
+    api.getPromptEvalRun.mockResolvedValue(run());
+    renderRun();
+    await screen.findByRole('button', { name: 'Re-run with same settings' });
+    expect(screen.queryByRole('button', { name: 'Stop run' })).toBeNull();
+  });
+
+  it('asks first, stops through a busy dialog, then shows the run as stopped and puts the focus on the next action', async () => {
+    api.getPromptEvalRun.mockResolvedValue(running());
+    let finish!: (r: PromptEvalRun) => void;
+    api.stopPromptEvalRun.mockReturnValue(new Promise<PromptEvalRun>((r) => (finish = r)));
+    renderRun();
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop run' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stop this run?' });
+    expect(dialog.textContent).toContain('Rows that already finished keep their scores');
+    expect(api.stopPromptEvalRun).not.toHaveBeenCalled();
+
+    const confirmButton = within(dialog).getByRole('button', { name: 'Stop run' });
+    fireEvent.click(confirmButton);
+    fireEvent.click(confirmButton); // a second click is ignored
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Stopping…' }).getAttribute('aria-busy')).toBe('true'));
+    expect(api.stopPromptEvalRun).toHaveBeenCalledTimes(1);
+    expect(api.stopPromptEvalRun).toHaveBeenCalledWith('r1');
+
+    await act(async () => finish(stopped()));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Stop this run?' })).toBeNull());
+    expect(toast.success).toHaveBeenCalledWith('Run stopped');
+    expect(screen.getByText('Stopped')).toBeTruthy(); // the status badge
+    expect(screen.queryByRole('button', { name: 'Stop run' })).toBeNull();
+    expect(screen.getByText('Run stopped: 1 of 3 done.').getAttribute('role')).toBe('status');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Re-run with same settings' })));
+    // "Stopped by user" is a note, not a red error.
+    expect(screen.getByText('Stopped by user', { selector: 'p' }).className).not.toContain('text-red');
+  });
+
+  it('does nothing when the question is cancelled', async () => {
+    api.getPromptEvalRun.mockResolvedValue(running());
+    renderRun();
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop run' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stop this run?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Stop this run?' })).toBeNull());
+    expect(api.stopPromptEvalRun).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Stop run' })).toBeTruthy();
+  });
+
+  it('keeps the dialog open with the reason when the stop fails, and the run keeps running', async () => {
+    api.getPromptEvalRun.mockResolvedValue(running());
+    api.stopPromptEvalRun.mockRejectedValue(new ApiError(500, null, 'HTTP 500'));
+    renderRun();
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop run' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stop this run?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stop run' }));
+    expect(await within(dialog).findByRole('alert')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Stop this run?' })).toBeTruthy();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByText('Running')).toBeTruthy();
+  });
+
+  it('says so when the run ended on its own before the stop arrived', async () => {
+    api.getPromptEvalRun.mockResolvedValue(running());
+    api.stopPromptEvalRun.mockResolvedValue(run({ counts: { total: 3, done: 3, failed: 0 } })); // status "done", unchanged
+    renderRun();
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop run' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stop this run?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stop run' }));
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith('This run had already finished'));
+    expect(toast.success).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText('Running')).toBeNull()); // the badge now says Done
+    expect(screen.queryByRole('button', { name: 'Stop run' })).toBeNull();
   });
 });
