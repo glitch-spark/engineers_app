@@ -58,12 +58,12 @@ describe('ItemRow: a counted item', () => {
     const { unmount } = show(20);
     let bar = document.querySelector('[data-count-bar]') as HTMLElement;
     expect(bar.style.width).toBe('40%');
-    expect(bar.className).not.toContain('green');
+    expect(bar.className).not.toContain('emerald');
     unmount();
     show(60, true);
     bar = document.querySelector('[data-count-bar]') as HTMLElement;
     expect(bar.style.width).toBe('100%');
-    expect(bar.className).toContain('green');
+    expect(bar.className).toContain('emerald');
   });
 
 describe('ItemRow log', () => {

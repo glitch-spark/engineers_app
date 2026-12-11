@@ -121,7 +121,7 @@ describe('AiUsageCard breakdown', () => {
   it('keeps the table while a filter change loads: no skeleton, a busy region and a spinner in the bar', async () => {
     show();
     const tile = await screen.findByRole('button', { name: /OpenAI/, pressed: false });
-    getAiUsage.mockImplementation(() => new Promise(() => {})); // the filtered report never answers here
+    getAiUsage.mockImplementation(() => new Promise((r) => setTimeout(() => r(REPORT), 400))); // the filtered report is slow
     fireEvent.click(tile);
     await waitFor(() => expect(getAiUsage).toHaveBeenCalledTimes(2));
     const priya = screen.getByRole('button', { name: /Priya/ });
@@ -129,6 +129,8 @@ describe('AiUsageCard breakdown', () => {
     expect(document.querySelector('.skeleton')).toBeNull();
     const spinner = screen.getByText('Loading AI usage…').closest('[role="status"]')!;
     expect(screen.getByLabelText('Filters').contains(spinner)).toBe(true);
+    // Let the slow report land, so no request is left pending when the test ends.
+    await waitFor(() => expect(screen.queryByText('Loading AI usage…')).toBeNull());
   });
 
   it('a failed load shows ErrorState with Retry, not the empty text', async () => {
