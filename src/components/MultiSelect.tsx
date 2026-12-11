@@ -79,7 +79,7 @@ export default function MultiSelect({
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActive(Math.max(activeIndex - 1, 0));
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
       if (open && filtered[activeIndex]) {
         e.preventDefault();
         toggle(filtered[activeIndex].value);

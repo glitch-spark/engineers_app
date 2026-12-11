@@ -117,7 +117,7 @@ export default function CountrySelect({
     } else if (e.key === 'End' && open) {
       e.preventDefault();
       setActive(Math.max(options.length - 1, 0));
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
       if (open && options[activeIndex]) {
         e.preventDefault();
         pick(options[activeIndex].code);

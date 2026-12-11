@@ -24,9 +24,15 @@ function renderAt(entry: string | { pathname: string; search?: string; state?: u
   );
 }
 
-beforeEach(() => auth.login.mockReset());
+// jsdom's select() on an input hangs the test worker; browsers handle it, so the tests don't call it.
+let selectSpy: { mockRestore: () => void };
+beforeEach(() => {
+  auth.login.mockReset();
+  selectSpy = vi.spyOn(HTMLInputElement.prototype, 'select').mockImplementation(() => {});
+});
 afterEach(() => {
   cleanup();
+  selectSpy.mockRestore();
   toast.success.mockClear();
 });
 
