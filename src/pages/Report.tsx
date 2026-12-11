@@ -8,7 +8,7 @@ import SetupGrid from '../components/report/SetupGrid';
 import TeamTable from '../components/report/TeamTable';
 import WeekPanel from '../components/report/WeekPanel';
 import WeekGoalCard from '../components/report/WeekGoalCard';
-import WeekStepper from '../components/report/WeekStepper';
+import WeekStepper from '../components/WeekStepper';
 import { ErrorState } from '../components/states';
 import { useConfirmDialog } from '../components/useConfirmDialog';
 import { inertWhile } from '../lib/motion';

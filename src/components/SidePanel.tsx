@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, type ReactNode } from 'react';
+import Button from './Button';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useDialog } from '../lib/useDialog';
@@ -17,24 +18,33 @@ export default function SidePanel({
   dirty = false,
   wide = false,
   busy = false,
+  cancelLabel,
+  flushTop = false,
 }: {
   open: boolean;
   title: string;
   subtitle?: ReactNode;
   onClose: () => void;
   children: ReactNode;
-  footer?: ReactNode;
+  /** The footer buttons. A function receives the guarded Cancel button (see `cancelLabel`) to place itself. */
+  footer?: ReactNode | ((cancel: ReactNode) => ReactNode);
   dirty?: boolean;
   /** Room for two columns. */
   wide?: boolean;
   /** A save is running: Escape, the overlay and the X do nothing. */
   busy?: boolean;
+  /** Adds a footer Cancel with this label that closes through the same guard as the X: a dirty form asks first, a
+   *  running save keeps the panel open. Without a function `footer` it comes first, before the footer's own buttons. */
+  cancelLabel?: string;
+  /** The panel covers the whole viewport height (a page without the top bar, such as the interview page), instead of
+   *  starting under the top bar. */
+  flushTop?: boolean;
 }) {
   const panelRef = useRef<HTMLElement>(null);
   const titleId = useId();
   const { mounted, closing, phase } = usePresence(open, DRAWER_CLOSE_MS);
   // Slides out showing what it showed, even when the parent has already cleared the record.
-  const shown = useLastOpenValue(open, { title, subtitle, children, footer });
+  const shown = useLastOpenValue(open, { title, subtitle, children, footer, cancelLabel });
   const [confirm, discardDialog, dismissDiscard] = useConfirmDialog();
   const latest = useRef({ dirty, busy, onClose });
   latest.current = { dirty, busy, onClose };
@@ -63,18 +73,34 @@ export default function SidePanel({
 
   useDialog(open, panelRef, () => void requestClose());
 
+  const cancelButton = shown.cancelLabel ? (
+    <Button variant="outline" onClick={() => void requestClose()} disabled={busy}>
+      {shown.cancelLabel}
+    </Button>
+  ) : null;
+  const footerContent =
+    typeof shown.footer === 'function' ? (
+      shown.footer(cancelButton)
+    ) : shown.footer || cancelButton ? (
+      <>
+        {cancelButton}
+        {shown.footer}
+      </>
+    ) : null;
+  const top = flushTop ? 'top-0' : 'top-16';
+
   if (!mounted || typeof document === 'undefined') return null;
 
   return createPortal(
     <>
-      <div className={`drawer-overlay top-16 ${phase}`} aria-hidden="true" onClick={() => void requestClose()} {...inertWhile(closing)} />
+      <div className={`drawer-overlay ${top} ${phase}`} aria-hidden="true" onClick={() => void requestClose()} {...inertWhile(closing)} />
       <aside
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`drawer top-16 right-0 w-full ${wide ? 'sm:max-w-4xl' : 'sm:max-w-2xl'} ${phase}`}
+        className={`drawer ${top} right-0 w-full ${wide ? 'sm:max-w-4xl' : 'sm:max-w-2xl'} ${phase}`}
         {...inertWhile(closing)}
       >
         <header className="flex shrink-0 items-start justify-between gap-2 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
@@ -87,9 +113,9 @@ export default function SidePanel({
           </button>
         </header>
         <div className="flex-1 overflow-y-auto overscroll-contain p-4">{shown.children}</div>
-        {shown.footer && (
+        {footerContent && (
           <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-zinc-200 bg-zinc-50/80 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900/80">
-            {shown.footer}
+            {footerContent}
           </footer>
         )}
       </aside>

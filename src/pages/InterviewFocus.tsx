@@ -195,7 +195,7 @@ export default function InterviewFocusPage() {
   return (
     <div className="shell-content min-h-dvh">
       <header className="shell-surface sticky top-0 z-30 border-b">
-        {/* As tall as the side panel's top edge (no strip between them); on a phone the controls wrap to a second row. */}
+        {/* The side panel covers this header (it starts at the top of the page); on a phone the controls wrap to a second row. */}
         <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
           <Link
             to={`/interviews?panel=${iv._id}`}
@@ -205,16 +205,14 @@ export default function InterviewFocusPage() {
           </Link>
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
             {canEdit && (
-              // The interview's own actions, apart from the page settings. Off while the side panel is open: they would
-              // replace the form in it.
+              // The interview's own actions, apart from the page settings. The side panel covers this header while it is open.
               <div className="flex items-center gap-1.5 sm:border-r sm:border-zinc-200 sm:pr-2.5 dark:sm:border-zinc-700">
-                <Button variant="outline" size="sm" onClick={() => openPanel({ mode: 'editDetails' })} disabled={!!panel}>
+                <Button variant="outline" size="sm" onClick={() => openPanel({ mode: 'editDetails' })}>
                   Edit details
                 </Button>
                 <button
                   type="button"
                   onClick={() => void onDelete()}
-                  disabled={!!panel}
                   className="btn-icon text-red-700 hover:bg-red-50 hover:text-red-800 dark:text-red-400 dark:hover:bg-red-950/40 dark:hover:text-red-300"
                   title="Delete interview"
                   aria-label="Delete interview"
@@ -304,6 +302,7 @@ export default function InterviewFocusPage() {
           interview={iv}
           initialMode={shownPanel.mode}
           initialRoundId={shownPanel.roundId}
+          flushTop
           onClose={() => setPanelState(null)}
           onChanged={async (saved) => {
             if (!saved) {

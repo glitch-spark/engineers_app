@@ -12,7 +12,7 @@ import Pagination from '../Pagination';
 import { ErrorState, LoadingState } from '../states';
 import CompanyGroups from './CompanyGroups';
 import DayFilters from './DayFilters';
-import ConfirmDialog from '../ConfirmDialog';
+import { useConfirmDialog } from '../useConfirmDialog';
 import ExportModal from './ExportModal';
 import JobPanel, { stepJob } from './JobPanel';
 import ReviewTable, { BulkBar, ReviewRows, type ReviewRowProps } from './ReviewTable';
@@ -75,7 +75,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   useRememberedFilters(`jobs-review-filters:${me?.id ?? ''}`, REMEMBERED, values, DAY_URL_DEFAULTS, rawPatch);
   const { data: settings, error: settingsError, mutate: refreshSettings, isValidating: settingsLoading } = useSWR('job-scraper-settings', api.getScraperSettings);
   const dayScope = useMemo(() => ({ day, filters: dayReviewFilters(baseParams) }), [day, baseParams]);
-  const [confirmAll, setConfirmAll] = useState<api.ReviewStatus | null>(null);
+  const [confirmAll, confirmAllDialog] = useConfirmDialog();
   const jobs = failed ? [] : data?.jobs ?? [];
   const total = loaded ? data.pagination.total : 0;
 
@@ -115,24 +115,51 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   const mark = (ids: string[], status: api.ReviewStatus) =>
     setDecided((d) => ({ key: dataKey, map: { ...(d.key === dataKey ? d.map : {}), ...Object.fromEntries(ids.map((id) => [id, status])) } }));
 
-  async function review(status: api.ReviewStatus, ids: string[] | 'matching', key: string) {
+  function reviewed(status: api.ReviewStatus, ids: string[], r: { updated: number }) {
+    notify.success(`${n(r.updated)} ${r.updated === 1 ? 'job' : 'jobs'} ${DONE_LABEL[status]}`);
+    mark(ids, status);
+    setSel({ key: dataKey, ids: new Set() });
+    refreshDay();
+    if (status === 'approved') onApproved?.();
+  }
+
+  async function review(status: api.ReviewStatus, ids: string[], key: string) {
     if (busyRef.current) return;
     busyRef.current = key;
     setBusy(key);
     try {
-      const r = await api.reviewDayJobs(day, ids === 'matching' ? { status, filters: dayReviewFilters(params) } : { status, ids });
-      notify.success(`${n(r.updated)} ${r.updated === 1 ? 'job' : 'jobs'} ${DONE_LABEL[status]}`);
-      mark(ids === 'matching' ? jobs.map((j) => j.id) : ids, status);
-      setSel({ key: dataKey, ids: new Set() });
-      refreshDay();
-      if (status === 'approved') onApproved?.();
+      reviewed(status, ids, await api.reviewDayJobs(day, { status, ids }));
     } catch (e) {
       notify.error(e);
     } finally {
       busyRef.current = null;
       setBusy(null);
-      setConfirmAll(null);
     }
+  }
+
+  // Every job matching the tab and filters, not just this page: asked first, in the app's dialog, which keeps the
+  // request's progress and shows a failure with the button still there to try again.
+  async function reviewAll(status: api.ReviewStatus) {
+    if (busyRef.current) return;
+    const count = n(total);
+    const shown = jobs.map((j) => j.id);
+    await confirmAll({
+      title: status === 'approved' ? 'Approve every matching job?' : 'Skip every matching job?',
+      body: <p>This marks all {count} jobs matching the current tab and filters on {day}, not just this page. You can undo per job.</p>,
+      confirmLabel: `${status === 'approved' ? 'Approve' : 'Skip'} ${count} jobs`,
+      tone: 'default',
+      disabledReason: loaded ? undefined : 'Loading the matching jobs…',
+      action: async () => {
+        busyRef.current = 'matching';
+        setBusy('matching');
+        try {
+          reviewed(status, shown, await api.reviewDayJobs(day, { status, filters: dayReviewFilters(params) }));
+        } finally {
+          busyRef.current = null;
+          setBusy(null);
+        }
+      },
+    });
   }
 
   const TABS: [string, string, number | undefined][] = [
@@ -155,8 +182,8 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   // Nothing to act on (an empty list, or one that failed to load): no "Approve all 0 matching".
   const matching = tab !== 'all' && !failed && !(loaded && total === 0) && (
     <>
-      <button type="button" className={LINK_BTN} disabled={busy !== null || !total} onClick={() => setConfirmAll('skipped')}>Skip all {loaded ? n(total) : '…'} matching</button>
-      <button type="button" className={LINK_BTN} disabled={busy !== null || !total} onClick={() => setConfirmAll('approved')}>Approve all {loaded ? n(total) : '…'} matching</button>
+      <button type="button" className={LINK_BTN} disabled={busy !== null || !total} onClick={() => void reviewAll('skipped')}>Skip all {loaded ? n(total) : '…'} matching</button>
+      <button type="button" className={LINK_BTN} disabled={busy !== null || !total} onClick={() => void reviewAll('approved')}>Approve all {loaded ? n(total) : '…'} matching</button>
     </>
   );
   const pagination = <Pagination info={data?.pagination} loading={!loaded} onPage={(page) => patch({ page: String(page) })} pageSize={Number(params.limit)}
@@ -217,17 +244,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
             : <LoadingState size="sm" label="Loading the sheet settings…" />}
         </Modal>
       ))}
-      <ConfirmDialog
-        open={confirmAll !== null}
-        title={confirmAll === 'approved' ? 'Approve every matching job?' : 'Skip every matching job?'}
-        body={<p>This marks all {n(total)} jobs matching the current tab and filters on {day}, not just this page. You can undo per job.</p>}
-        confirmLabel={`${confirmAll === 'approved' ? 'Approve' : 'Skip'} ${n(total)} jobs`}
-        tone="default"
-        busy={busy === 'matching'}
-        disabledReason={loaded ? undefined : 'Loading the matching jobs…'}
-        onConfirm={() => confirmAll && loaded && review(confirmAll, 'matching', 'matching')}
-        onCancel={() => setConfirmAll(null)}
-      />
+      {confirmAllDialog}
     </div>
   );
 }

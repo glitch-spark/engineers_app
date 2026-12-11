@@ -330,23 +330,12 @@ export default function FocusReview({
         };
         setUndoStack((s) => [...s.slice(1 - UNDO_MAX), entry]);
         const label = next === 'approved' ? 'Approved' : `Rejected · ${reasonLabel(rejection?.reason ?? null) ?? 'no reason'}`;
-        toast(
-          () => (
-            <span className="flex items-center gap-3">
-              <span className="min-w-0">
-                {label} · <span className="inline-block max-w-[14rem] truncate align-bottom font-medium">{entry.title}</span>
-              </span>
-              <button
-                type="button"
-                className="font-semibold text-sky-700 underline dark:text-sky-400"
-                // undo dismisses this toast once it runs (not while another decision is still saving).
-                onClick={() => undoRef.current(entry)}
-              >
-                Undo
-              </button>
-            </span>
-          ),
-          { id: entry.toastId, duration: 6000, style: { fontSize: '0.875rem' } },
+        notify.action(
+          `${label} · ${entry.title}`,
+          'Undo',
+          // undo dismisses this toast once it runs (not while another decision is still saving).
+          () => undoRef.current(entry),
+          { id: entry.toastId, duration: 6000 },
         );
         // From the latest data, so a bid decided elsewhere in the meantime is skipped.
         go(after(latest?.bids ?? [], bid));

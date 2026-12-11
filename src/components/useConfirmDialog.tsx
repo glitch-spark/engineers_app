@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import ConfirmDialog from './ConfirmDialog';
 import { useAsyncAction } from '../lib/useAsyncAction';
 import { friendlyMessage } from '../lib/notify';
@@ -15,6 +15,10 @@ export type ConfirmOptions = {
   /** The request to run on confirm. The dialog stays open with a busy button while it runs (a second click is
    *  ignored), closes when it succeeds and shows the error when it fails. */
   action?: () => Promise<unknown>;
+  /** Why the confirm button is disabled (it stays disabled while this is set). */
+  disabledReason?: string;
+  /** Where focus goes on close when the control that opened the question is gone (a closed menu or popover). */
+  fallbackFocus?: RefObject<HTMLElement>;
 };
 
 type Question = { opts: ConfirmOptions; resolve: (ok: boolean) => void };
@@ -107,6 +111,8 @@ export function useConfirmDialog(): [
       busy={pending}
       busyLabel={question.opts.busyLabel}
       error={error}
+      disabledReason={question.opts.disabledReason}
+      fallbackFocus={question.opts.fallbackFocus}
       onConfirm={onConfirm}
       onCancel={onCancel}
     />

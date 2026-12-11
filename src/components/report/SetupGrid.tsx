@@ -430,11 +430,9 @@ export default function SetupGrid({ week, onDirtyChange }: { week: string; onDir
                     {SHOW_OWN_PLAN && (
                       <td className={TD}>
                         {/* The shared Switch (Modern Web Guidance switch); the column header names it, so its own label is
-                            for screen readers only. */}
-                        <div className="inline-flex [&_label]:sr-only [&>div]:gap-0">
-                          <Switch label={`${name} plans own week`} checked={u.plansOwnWeek}
-                            onChange={(on) => setState(setOwnWeek(state, u.userId, on))} />
-                        </div>
+                            for screen readers only (`hideLabel`). */}
+                        <Switch hideLabel label={`${name} plans own week`} checked={u.plansOwnWeek}
+                          onChange={(on) => setState(setOwnWeek(state, u.userId, on))} />
                       </td>
                     )}
                     {SCOPES.map((sc) => [

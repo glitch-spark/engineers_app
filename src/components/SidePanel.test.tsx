@@ -88,4 +88,61 @@ describe('SidePanel', () => {
     });
     expect(screen.queryByLabelText('Title')).toBeNull();
   });
+
+  it('cancelLabel adds a footer Cancel that asks first when dirty, like the X', async () => {
+    const onClose = vi.fn();
+    render(
+      <SidePanel open dirty cancelLabel="Cancel" title="Edit job" onClose={onClose} footer={<button type="button">Save</button>}>
+        <input aria-label="Title" />
+      </SidePanel>,
+    );
+    const footer = screen.getByRole('contentinfo');
+    const buttons = within(footer).getAllByRole('button').map((b) => b.textContent);
+    expect(buttons).toEqual(['Cancel', 'Save']);
+    fireEvent.click(within(footer).getByRole('button', { name: 'Cancel' }));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('cancelLabel closes a clean panel at once, and does nothing while busy', () => {
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <SidePanel open cancelLabel="Cancel" title="Edit job" onClose={onClose}>
+        <input aria-label="Title" />
+      </SidePanel>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    rerender(
+      <SidePanel open busy cancelLabel="Cancel" title="Edit job" onClose={onClose}>
+        <input aria-label="Title" />
+      </SidePanel>,
+    );
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveProperty('disabled', true);
+  });
+
+  it('a function footer places the guarded Cancel itself', () => {
+    render(
+      <SidePanel open cancelLabel="Back" title="Edit job" onClose={() => {}} footer={(cancel) => <><span>Note</span>{cancel}<button type="button">Run</button></>}>
+        <input aria-label="Title" />
+      </SidePanel>,
+    );
+    const footer = screen.getByRole('contentinfo');
+    expect(Array.from(footer.children).map((c) => c.textContent)).toEqual(['Note', 'Back', 'Run']);
+  });
+
+  it('flushTop starts the panel and its overlay at the top of the page, not under the top bar', () => {
+    const { rerender } = render(panel());
+    expect(screen.getByRole('dialog', { name: 'Edit job' }).className).toContain('top-16');
+    rerender(
+      <SidePanel open flushTop title="Edit job" onClose={() => {}}>
+        <input aria-label="Title" />
+      </SidePanel>,
+    );
+    const dlg = screen.getByRole('dialog', { name: 'Edit job' });
+    expect(dlg.className).toContain('top-0');
+    expect(dlg.className).not.toContain('top-16');
+    expect(document.querySelector('.drawer-overlay')!.className).toContain('top-0');
+  });
 });

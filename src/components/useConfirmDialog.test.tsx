@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useRef, useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 // An API base URL keeps the client's dev-mode warning (via notify → api/client) out of the test output.
@@ -87,6 +88,46 @@ describe('useConfirmDialog', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(onAnswer).toHaveBeenCalledWith(false));
     expect(action).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes disabledReason through: the confirm button is disabled and the reason shown', () => {
+    render(<Asker opts={{ ...QUESTION, disabledReason: 'Loading the matching jobs…' }} onAnswer={vi.fn()} />);
+    const dialog = ask();
+    expect(within(dialog).getByText('Loading the matching jobs…')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Delete profile' })).toHaveProperty('disabled', true);
+  });
+
+  it('after a failed action, focus moves to the error (the confirm button had been disabled)', async () => {
+    const action = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<Asker opts={{ ...QUESTION, action }} onAnswer={vi.fn()} />);
+    const dialog = ask();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete profile' }));
+    const alert = await within(dialog).findByRole('alert');
+    await waitFor(() => expect(document.activeElement).toBe(alert));
+  });
+
+  it('fallbackFocus gets focus on close when the opener is gone', async () => {
+    function Gone() {
+      const [confirm, dialog] = useConfirmDialog();
+      const target = useRef<HTMLButtonElement>(null);
+      const [shown, setShown] = useState(true);
+      return (
+        <>
+          <button ref={target} type="button">Bell</button>
+          {shown && (
+            <button type="button" onClick={() => { setShown(false); void confirm({ ...QUESTION, fallbackFocus: target }); }}>Inbox item</button>
+          )}
+          {dialog}
+        </>
+      );
+    }
+    render(<Gone />);
+    const item = screen.getByRole('button', { name: 'Inbox item' });
+    item.focus();
+    fireEvent.click(item);
+    const dialog = screen.getByRole('dialog', { name: 'Delete profile?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Bell' })));
   });
 });
 

@@ -104,17 +104,6 @@ export default function JdLibrary() {
     { error: "Couldn't save the job description" },
   );
 
-  // The footer's Cancel asks before throwing typed work away, as the X, Escape and the backdrop do.
-  async function cancelEdit() {
-    if (
-      dirty &&
-      !(await confirm({ title: 'Discard unsaved changes?', body: "Your changes in this panel haven't been saved.", confirmLabel: 'Discard' }))
-    ) {
-      return;
-    }
-    setEditing(null);
-  }
-
   /** After an archive or restore: the control that takes the focus once the list has caught up. */
   const focusAfter = useRef<{ id: string; next?: string } | null>(null);
   useEffect(() => {
@@ -300,11 +289,9 @@ export default function JdLibrary() {
         subtitle="Paste a real posting. Keep the location line in; the judge is told to ignore it."
         dirty={dirty}
         busy={saving}
+        cancelLabel="Cancel"
         footer={
           <>
-            <Button variant="outline" onClick={() => void cancelEdit()} disabled={saving}>
-              Cancel
-            </Button>
             <Button type="submit" form={formId} busy={saving} busyLabel={editing === 'new' ? 'Adding…' : 'Saving…'}>
               {editing === 'new' ? 'Add job description' : 'Save changes'}
             </Button>

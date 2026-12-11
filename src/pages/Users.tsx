@@ -11,7 +11,7 @@ import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import Spinner from '../components/Spinner';
 import NameWithAvatar from '../components/NameWithAvatar';
-import { EmptyState, ErrorState, TableStateRow } from '../components/states';
+import { EmptyState, TableStateRow } from '../components/states';
 import { useConfirmDialog } from '../components/useConfirmDialog';
 import FilterBar, { FilterField } from '../components/filters/FilterBar';
 import SearchFilter from '../components/filters/SearchFilter';
@@ -47,9 +47,11 @@ type UserForm = {
   birthday: string;
   slackUserId: string;
   canRunScraper: boolean;
+  /** New users only: the temporary password the person signs in with. */
+  password: string;
 };
 
-const EMPTY_FORM: UserForm = { name: '', email: '', role: 'staff', phone: '', birthday: '', slackUserId: '', canRunScraper: false };
+const EMPTY_FORM: UserForm = { name: '', email: '', role: 'staff', phone: '', birthday: '', slackUserId: '', canRunScraper: false, password: '' };
 const COLUMNS = 6;
 
 const ROLE_OPTIONS = USER_ROLE_OPTIONS;
@@ -116,6 +118,7 @@ export default function UsersPage() {
       birthday: user.birthday ? new Date(user.birthday).toISOString().slice(0, 10) : '',
       slackUserId: user.slackUserId || '',
       canRunScraper: !!user.canRunScraper,
+      password: '',
     });
     setError('');
     setOpen(true);
@@ -124,7 +127,8 @@ export default function UsersPage() {
   const save = useAsyncAction(
     async () => {
       if (editing) {
-        await api.updateUser(editing._id, { ...form, slackUserId: form.slackUserId.trim() || null });
+        const { password: _password, ...fields } = form; // a password is set when the user is created
+        await api.updateUser(editing._id, { ...fields, slackUserId: fields.slackUserId.trim() || null });
       } else {
         const { slackUserId: _slackUserId, canRunScraper: _canRunScraper, ...fields } = form; // set on edit, once the user exists
         await api.createUser(fields);
@@ -258,11 +262,7 @@ export default function UsersPage() {
           </thead>
           <tbody className="row-divider">
             {showListError ? (
-              <tr>
-                <td colSpan={COLUMNS}>
-                  <ErrorState compact title="Couldn't load users" error={listError} onRetry={() => void mutate()} retrying={isValidating} />
-                </td>
-              </tr>
+              <TableStateRow colSpan={COLUMNS} error={listError} errorTitle="Couldn't load users" onRetry={() => void mutate()} retrying={isValidating} />
             ) : firstLoad ? (
               <TableStateRow colSpan={COLUMNS} loading skeletonRows={5} />
             ) : users.length === 0 ? (
@@ -398,9 +398,8 @@ export default function UsersPage() {
         <form id={`${formId}-form`} className="space-y-4" onSubmit={onSubmit} autoComplete="off">
           {!editing && (
             <p className="banner-info text-sm text-body">
-              People added here get no password, so they can't sign in, and their email can no longer be used to
-              sign up. To give someone access, ask them to create an account on the sign-up page, then approve them
-              in this list.
+              People added here sign in with the temporary password below, and their email can no longer be used to
+              sign up.
             </p>
           )}
           {error && (
@@ -441,6 +440,27 @@ export default function UsersPage() {
               <p id="user-email-note" className="hint mt-1">The email of an existing user can't be changed.</p>
             )}
           </div>
+
+          {!editing && (
+            <div>
+              <label className="form-label mb-1 block" htmlFor="user-password">Temporary password</label>
+              <input
+                id="user-password"
+                className="input w-full"
+                type="password"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                maxLength={72}
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                aria-describedby="user-password-note"
+              />
+              <p id="user-password-note" className="hint mt-1">
+                Share it with them. They can change it in Account settings.
+              </p>
+            </div>
+          )}
 
           <div>
             <Select

@@ -109,4 +109,17 @@ describe('ActionMenu', () => {
     expect(focusedOnSelect).toBe(trigger);
     expect(screen.queryByRole('menu')).toBeNull();
   });
+
+  it('busy shows a spinner on the trigger and marks it aria-busy; the menu still opens', () => {
+    const { rerender } = render(<ActionMenu label="Row actions" items={[{ label: 'Edit', onSelect: vi.fn() }]} />);
+    const trigger = screen.getByRole('button', { name: 'Row actions' });
+    expect(trigger.getAttribute('aria-busy')).toBeNull();
+    expect(trigger.querySelector('.spinner')).toBeNull();
+    rerender(<ActionMenu label="Row actions" busy items={[{ label: 'Edit', onSelect: vi.fn() }]} />);
+    expect(trigger.getAttribute('aria-busy')).toBe('true');
+    expect(trigger.querySelector('.spinner')).not.toBeNull();
+    expect(trigger.querySelector('svg')).toBeNull();
+    fireEvent.click(trigger);
+    expect(item('Edit')).toBeTruthy();
+  });
 });

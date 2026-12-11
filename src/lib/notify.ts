@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import toast, { type Toast } from 'react-hot-toast';
 import { AlertTriangle, Info, X } from 'lucide-react';
 import { ApiError } from '../api/client';
+import { safeHref } from './safeHref';
 
 // Toast size, colours and font come from the <Toaster> options in App.tsx; 20 px matches its success/error icons.
 const INFO_ICON = createElement(Info, {
@@ -14,6 +15,30 @@ const WARN_ICON = createElement(AlertTriangle, {
   className: 'shrink-0 text-amber-700 dark:text-amber-300',
   'aria-hidden': true,
 });
+
+export interface ToastOptions {
+  /** Milliseconds before the toast goes away (default: it stays until used or dismissed). */
+  duration?: number;
+  /** Lets the caller dismiss or replace this toast later with `notify.dismiss(id)`. */
+  id?: string;
+}
+
+const ACTION_CLASS =
+  'shrink-0 rounded font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-800 dark:text-sky-400 dark:hover:text-sky-300';
+
+function dismissButton(t: Toast) {
+  return createElement(
+    'button',
+    {
+      type: 'button',
+      className: 'btn-icon -my-1 -mr-1 shrink-0',
+      'aria-label': 'Dismiss',
+      title: 'Dismiss',
+      onClick: () => toast.dismiss(t.id),
+    },
+    createElement(X, { className: 'h-4 w-4', 'aria-hidden': true }),
+  );
+}
 
 /** Human-readable message for an unknown error — use it for inline (non-toast) error text too. */
 export function messageOf(input: unknown, fallback: string): string {
@@ -69,9 +94,10 @@ export const notify = {
   /**
    * A message with one action (e.g. "Show manual jobs"); the action also dismisses the toast. It stays until it is
    * used or dismissed (no time limit, WCAG 2.2.1), so keyboard users can reach its buttons with Tab whenever they get
-   * there instead of racing a timer.
+   * there instead of racing a timer. `opts.duration` sets a time limit for a toast whose action is only a shortcut
+   * (e.g. an Undo that is also on the keyboard); `opts.id` lets the caller dismiss or replace it later.
    */
-  action(msg: string, label: string, onAction: () => void) {
+  action(msg: string, label: string, onAction: () => void, opts: ToastOptions = {}) {
     return toast(
       (t: Toast) =>
         createElement(
@@ -82,7 +108,7 @@ export const notify = {
             'button',
             {
               type: 'button',
-              className: 'shrink-0 rounded font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-800 dark:text-sky-400 dark:hover:text-sky-300',
+              className: ACTION_CLASS,
               onClick: () => {
                 toast.dismiss(t.id);
                 onAction();
@@ -90,19 +116,39 @@ export const notify = {
             },
             label,
           ),
-          createElement(
-            'button',
-            {
-              type: 'button',
-              className: 'btn-icon -my-1 -mr-1 shrink-0',
-              'aria-label': 'Dismiss',
-              title: 'Dismiss',
-              onClick: () => toast.dismiss(t.id),
-            },
-            createElement(X, { className: 'h-4 w-4', 'aria-hidden': true }),
-          ),
+          dismissButton(t),
         ),
-      { duration: Infinity },
+      { duration: opts.duration ?? Infinity, ...(opts.id ? { id: opts.id } : {}) },
+    );
+  },
+  /**
+   * A message with one link that opens in a new tab (e.g. "Open sheet"). An unsafe or empty `href` shows the message
+   * alone. Same lifetime rules as `action`; following the link dismisses the toast.
+   */
+  link(msg: string, label: string, href: string | null | undefined, opts: ToastOptions = {}) {
+    const safe = safeHref(href);
+    return toast(
+      (t: Toast) =>
+        createElement(
+          'span',
+          { className: 'flex items-center gap-3' },
+          createElement('span', null, msg),
+          safe
+            ? createElement(
+                'a',
+                {
+                  href: safe,
+                  target: '_blank',
+                  rel: 'noopener noreferrer',
+                  className: ACTION_CLASS,
+                  onClick: () => toast.dismiss(t.id),
+                },
+                label,
+              )
+            : null,
+          dismissButton(t),
+        ),
+      { duration: opts.duration ?? Infinity, ...(opts.id ? { id: opts.id } : {}) },
     );
   },
   promise<T>(

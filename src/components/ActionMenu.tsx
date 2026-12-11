@@ -15,14 +15,16 @@ const GAP = 4;
  * "⋯" button with a menu rendered at the document root (fixed position), so
  * table wrappers and scroll panels can't clip it. Flips upward when there is
  * no room below. Renders nothing when there are no items. `children` replaces the "⋯" with a visible label.
+ * `busy`: an action started from this menu is running; the trigger shows a spinner in place of its icon (the menu still
+ * opens, and the running item is marked busy itself).
  *
  * Keyboard: opening focuses the first enabled item; ArrowUp/ArrowDown (wrapping), Home and End move; Escape closes
  * the menu only — not a dialog behind it — and returns focus to the trigger; Tab closes it and moves on from the
  * trigger. Picking an item focuses the trigger first, so a dialog it opens returns focus there.
  */
 export default function ActionMenu({
-  label, items, children, className = 'btn-icon',
-}: { label: string; items: ActionItem[]; children?: ReactNode; className?: string }) {
+  label, items, children, className = 'btn-icon', busy = false,
+}: { label: string; items: ActionItem[]; children?: ReactNode; className?: string; busy?: boolean }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -116,6 +118,7 @@ export default function ActionMenu({
         aria-label={children ? undefined : label}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-busy={busy || undefined}
         // Focus stays here when no item can take it (all busy or disabled): Escape still closes just the menu.
         data-keep-escape={open || undefined}
         onClick={(e) => { stop(e); setOpen((v) => !v); }}
@@ -124,7 +127,8 @@ export default function ActionMenu({
           if (e.key === 'Escape' && open) setOpen(false);
         }}
       >
-        {children ?? <MoreHorizontal size={16} aria-hidden />}
+        {busy ? <Spinner size="xs" /> : null}
+        {children ?? (busy ? null : <MoreHorizontal size={16} aria-hidden />)}
       </button>
       {open && pos && createPortal(
         <div

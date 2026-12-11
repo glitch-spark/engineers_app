@@ -6,7 +6,7 @@ import * as api from '../api/endpoints';
 import type { AppAlert } from '../api/endpoints';
 import { notify } from '../lib/notify';
 import { useAsyncAction } from '../lib/useAsyncAction';
-import { MODAL_CLOSE_MS, inertWhile, usePresence } from '../lib/motion';
+import { inertWhile, usePresence } from '../lib/motion';
 import { useConfirmDialog } from './useConfirmDialog';
 import { EmptyState, ErrorState, LoadingState } from './states';
 import Spinner from './Spinner';
@@ -53,7 +53,6 @@ export default function AlertsPopover() {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const focusTimer = useRef<number | undefined>(undefined);
 
   const { data: unreadData, mutate: mutateUnread } = useSWR(UNREAD_KEY, api.alertsUnreadCount, {
     refreshInterval: 30_000,
@@ -65,8 +64,6 @@ export default function AlertsPopover() {
     api.listAlerts,
   );
   const alerts = list?.alerts ?? [];
-
-  useEffect(() => () => window.clearTimeout(focusTimer.current), []);
 
   /** `returnFocus` is false when focus has already moved elsewhere (outside click, Tab away, confirm dialog). */
   const closeInbox = (returnFocus = true) => {
@@ -129,7 +126,7 @@ export default function AlertsPopover() {
   };
 
   // Skip month / Stop reminders change the subscription: ask first, in the app's dialog (it shows the request's
-  // progress and keeps the inbox's place). Focus goes back to the bell once the dialog has closed.
+  // progress and keeps the inbox's place). Focus goes back to the bell when the dialog closes.
   const ask = async (alert: AppAlert, key: 'paid' | 'stop') => {
     closeInbox(false);
     const name = displayTitle(alert);
@@ -140,11 +137,10 @@ export default function AlertsPopover() {
         : `Reminders for ${name} will stop. Log another monthly charge to turn them back on.`,
       confirmLabel: key === 'paid' ? 'Skip month' : 'Stop reminders',
       tone: key === 'stop' ? 'danger' : 'default',
+      fallbackFocus: btnRef, // the inbox that opened the question has closed: focus returns to the bell
       action: () => api.runAlertAction(alert._id, key),
     });
     if (done) refreshCounts();
-    window.clearTimeout(focusTimer.current);
-    focusTimer.current = window.setTimeout(() => btnRef.current?.focus(), MODAL_CLOSE_MS);
   };
 
   const onAction = (alert: AppAlert, key: string) => {

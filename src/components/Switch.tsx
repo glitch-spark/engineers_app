@@ -7,6 +7,8 @@ interface SwitchProps {
   description?: string;
   disabled?: boolean;
   id?: string;
+  /** The label is not drawn (a table cell under its column header); screen readers still hear it. */
+  hideLabel?: boolean;
 }
 
 /**
@@ -15,15 +17,15 @@ interface SwitchProps {
  * ignore it, and `role="switch"` keeps the semantics everywhere. The track and thumb are drawn here, so it looks the
  * same in every browser.
  */
-export default function Switch({ checked, onChange, label, description, disabled = false, id }: SwitchProps) {
+export default function Switch({ checked, onChange, label, description, disabled = false, id, hideLabel = false }: SwitchProps) {
   const autoId = useId();
   const switchId = id ?? `switch-${autoId}`;
   const descId = description ? `${switchId}-desc` : undefined;
 
   return (
-    <div className="flex items-start justify-between gap-3">
+    <div className={`flex items-start ${hideLabel ? '' : 'justify-between gap-3'}`}>
       <div className="min-w-0">
-        <label htmlFor={switchId} className="block text-sm font-medium cursor-pointer">
+        <label htmlFor={switchId} className={`${hideLabel ? 'sr-only' : 'block'} text-sm font-medium cursor-pointer`}>
           {label}
         </label>
         {description && (

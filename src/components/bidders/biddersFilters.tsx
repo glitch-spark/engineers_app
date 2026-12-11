@@ -28,7 +28,7 @@ import FilterBar, { FilterField } from '../filters/FilterBar';
 import SearchFilter from '../filters/SearchFilter';
 import Select from '../Select';
 import Switch from '../Switch';
-import { RefreshSpinner } from '../insights/loadParts';
+import { RefreshSpinner } from '../states';
 
 export type BidderFilterState = {
   filters: BidderFilters;

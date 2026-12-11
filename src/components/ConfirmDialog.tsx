@@ -1,4 +1,4 @@
-import { type ReactNode, useRef } from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef } from 'react';
 import Modal from './Modal';
 import Button from './Button';
 
@@ -30,6 +30,7 @@ export default function ConfirmDialog({
   busyLabel,
   error,
   disabledReason,
+  fallbackFocus,
   onConfirm,
   onCancel,
 }: {
@@ -46,10 +47,18 @@ export default function ConfirmDialog({
   error?: ReactNode;
   /** When set, the confirm button is disabled and this explains why. */
   disabledReason?: string;
+  /** Where focus goes on close when the control that opened the dialog is gone. */
+  fallbackFocus?: RefObject<HTMLElement>;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  // The confirm button was disabled while the request ran, so focus left it: a failure takes focus to its message
+  // (announced as an alert) rather than leaving it on the page top.
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
   return (
     <Modal
       open={open}
@@ -57,13 +66,14 @@ export default function ConfirmDialog({
       title={title}
       size="sm"
       busy={busy}
+      fallbackFocus={fallbackFocus}
       initialFocus={tone === 'danger' ? cancelRef : undefined}
     >
       <div className="space-y-4">
         <div className="text-sm text-body">{body}</div>
         {disabledReason && <p className="text-sm text-muted">{disabledReason}</p>}
         {error && (
-          <div role="alert" className="break-words text-sm text-red-700 dark:text-red-400">
+          <div ref={errorRef} role="alert" tabIndex={-1} className="break-words text-sm text-red-700 outline-none dark:text-red-400">
             {error}
           </div>
         )}

@@ -49,4 +49,11 @@ describe('formatDateTime', () => {
     expect(formatDateTime('')).toBe('—');
     expect(formatDateTime('nope')).toBe('—');
   });
+
+  it('falls back to the default zone for an invalid time zone instead of throwing', () => {
+    const iso = '2026-12-11T09:57:00Z';
+    expect(() => formatDateTime(iso, { timeZone: 'Not/AZone' })).not.toThrow();
+    expect(formatDateTime(iso, { timeZone: 'Not/AZone' })).toBe(formatDateTime(iso));
+    expect(formatDate(iso, { timeZone: 'nonsense' })).toBe(formatDate(iso));
+  });
 });

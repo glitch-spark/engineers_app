@@ -33,3 +33,17 @@ describe('Switch', () => {
     expect(sw.checked).toBe(true);
   });
 });
+
+describe('Switch hideLabel', () => {
+  it('keeps the label for screen readers only', () => {
+    render(<Switch checked={false} onChange={vi.fn()} label="Ada plans own week" hideLabel />);
+    const sw = screen.getByRole('switch', { name: 'Ada plans own week' });
+    expect(sw).toBeTruthy();
+    expect(screen.getByText('Ada plans own week').className).toContain('sr-only');
+  });
+
+  it('draws the label by default', () => {
+    render(<Switch checked={false} onChange={vi.fn()} label="Ada plans own week" />);
+    expect(screen.getByText('Ada plans own week').className).not.toContain('sr-only');
+  });
+});

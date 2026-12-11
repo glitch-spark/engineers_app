@@ -9,7 +9,7 @@ import { stageLabel } from '../../lib/stageBadge';
 import { useInterviewTimezone } from '../../lib/useInterviewTimezone';
 import { daysWithoutResult, needsInputKey, shortDay, useNeedsInputActions } from '../interview/useNeedsInputActions';
 import { asNeedsInput, roundKey, roundState, useNow } from './TodayRound';
-import { InlineError } from '../insights/loadParts';
+import { InlineError } from '../states';
 
 const RED = 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300';
 const AMBER = 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300';

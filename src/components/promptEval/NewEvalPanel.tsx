@@ -14,7 +14,6 @@ import ResumePromptField from '../ResumePromptField';
 import Select from '../Select';
 import SidePanel from '../SidePanel';
 import { ErrorState, LoadingState } from '../states';
-import { useConfirmDialog } from '../useConfirmDialog';
 import JdPicker from './JdPicker';
 import RoutingTable from './RoutingTable';
 import ScopePicker, { roundRobinIds, type ScopeKey } from './ScopePicker';
@@ -294,22 +293,6 @@ export default function NewEvalPanel({
     },
   );
 
-  // The footer's Cancel asks before throwing typed work away, as the X, Escape and the backdrop do.
-  const [confirm, discardDialog] = useConfirmDialog();
-  async function cancel() {
-    if (
-      dirty &&
-      !(await confirm({
-        title: 'Discard unsaved changes?',
-        body: "Your changes in this panel haven't been saved.",
-        confirmLabel: 'Discard',
-      }))
-    ) {
-      return;
-    }
-    onClose();
-  }
-
   const lockedProfile = profiles.find((p) => p._id === accountId);
   const noteId = `${formId}-note`;
 
@@ -322,7 +305,8 @@ export default function NewEvalPanel({
       dirty={dirty}
       busy={starting}
       wide
-      footer={
+      cancelLabel="Cancel"
+      footer={(cancel) => (
         <>
           <span id={noteId} className="mr-auto text-xs text-muted">
             {blocked ??
@@ -330,9 +314,7 @@ export default function NewEvalPanel({
                 ? `${jdIds.length} JD${jdIds.length === 1 ? '' : 's'} · cost n/a`
                 : `${jdIds.length} JD${jdIds.length === 1 ? '' : 's'} · ~${formatUsd(estimate)} (${rules ? 'resume; rules judge ~$0' : 'resume + judge'})`)}
           </span>
-          <Button variant="outline" onClick={() => void cancel()} disabled={starting}>
-            Cancel
-          </Button>
+          {cancel}
           <Button
             type="submit"
             form={formId}
@@ -345,7 +327,7 @@ export default function NewEvalPanel({
             Run eval
           </Button>
         </>
-      }
+      )}
     >
       <form
         id={formId}
@@ -515,7 +497,6 @@ export default function NewEvalPanel({
           </div>
         </div>
       </form>
-      {discardDialog}
     </SidePanel>
   );
 }

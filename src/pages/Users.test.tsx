@@ -136,12 +136,21 @@ describe('New user dialog', () => {
     expect(within(dialog).getByRole('button', { name: 'Cancel' }).className).toContain('btn-outline');
     fireEvent.change(within(dialog).getByLabelText('Full name'), { target: { value: 'Nadia Admin' } });
     fireEvent.change(within(dialog).getByLabelText('Email'), { target: { value: 'nadia@example.com' } });
+    const password = within(dialog).getByLabelText('Temporary password') as HTMLInputElement;
+    expect(password.type).toBe('password');
+    expect(password.required).toBe(true);
+    expect(password.autocomplete).toBe('new-password');
+    expect(password.minLength).toBe(8);
+    expect(password.maxLength).toBe(72);
+    expect(within(dialog).getByText('Share it with them. They can change it in Account settings.')).toBeTruthy();
+    fireEvent.change(password, { target: { value: 'temp-pass-1' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
-    await waitFor(() => expect(api.createUser).toHaveBeenCalledWith(expect.objectContaining({ name: 'Nadia Admin', email: 'nadia@example.com' })));
+    await waitFor(() => expect(api.createUser).toHaveBeenCalledWith(expect.objectContaining({ name: 'Nadia Admin', email: 'nadia@example.com', password: 'temp-pass-1' })));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New user' })).toBeNull());
 
     fireEvent.click(screen.getByRole('button', { name: 'New user' }));
     dialog = await screen.findByRole('dialog', { name: 'New user' });
     expect((within(dialog).getByLabelText('Full name') as HTMLInputElement).value).toBe('');
+    expect((within(dialog).getByLabelText('Temporary password') as HTMLInputElement).value).toBe('');
   });
 });

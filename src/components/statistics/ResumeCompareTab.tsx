@@ -7,8 +7,7 @@ import type { CompareEntry, CompareRow, ResumeCompare } from '../../api/endpoint
 import { safeHref } from '../../lib/safeHref';
 import { stageLabel } from '../../lib/stageBadge';
 import { bandClass } from '../jobApplies/format';
-import { EmptyState, ErrorState, LoadingState } from '../states';
-import { RefreshSpinner } from '../insights/loadParts';
+import { EmptyState, ErrorState, LoadingState, RefreshSpinner } from '../states';
 import { StatsFilterBar, useStatsFilters } from './statsFilters';
 
 function shortDay(iso: string | null): string {

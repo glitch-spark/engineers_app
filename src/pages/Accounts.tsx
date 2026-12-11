@@ -10,7 +10,7 @@ import { useAsyncAction } from '../lib/useAsyncAction';
 import ActionMenu from '../components/ActionMenu';
 import Button from '../components/Button';
 import Spinner from '../components/Spinner';
-import { EmptyState, ErrorState, TableStateRow } from '../components/states';
+import { EmptyState, TableStateRow } from '../components/states';
 import { useConfirmDialog } from '../components/useConfirmDialog';
 import NameWithAvatar from '../components/NameWithAvatar';
 import PageHeader from '../components/PageHeader';
@@ -689,11 +689,7 @@ export default function AccountsPage() {
           </thead>
           <tbody>
             {showListError ? (
-              <tr>
-                <td colSpan={COLUMNS}>
-                  <ErrorState compact title="Couldn't load profiles" error={listError} onRetry={() => void mutate()} retrying={listValidating} />
-                </td>
-              </tr>
+              <TableStateRow colSpan={COLUMNS} error={listError} errorTitle="Couldn't load profiles" onRetry={() => void mutate()} retrying={listValidating} />
             ) : firstLoad ? (
               <TableStateRow colSpan={COLUMNS} loading skeletonRows={5} />
             ) : accounts.length === 0 ? (

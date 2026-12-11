@@ -1,5 +1,4 @@
 import { useEffect, useId, useState } from 'react';
-import toast from 'react-hot-toast';
 import { AlertCircle, Copy, ExternalLink, ListChecks, Loader2, Sheet } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import { ApiError } from '../../api/client';
@@ -63,23 +62,7 @@ async function preview(mode: 'apply' | 'checks', runIds: string[], sheetUrl?: st
 }
 
 function exportedToast(message: string, sheetUrl: string) {
-  toast(
-    (t) => (
-      <span className="flex items-center gap-3">
-        <span>{message}</span>
-        <a
-          href={safeHref(sheetUrl)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-semibold text-sky-700 underline dark:text-sky-400"
-          onClick={() => toast.dismiss(t.id)}
-        >
-          Open sheet
-        </a>
-      </span>
-    ),
-    { duration: 8000, style: { fontSize: '0.875rem' } },
-  );
+  notify.link(message, 'Open sheet', sheetUrl, { duration: 8000 });
 }
 
 /**

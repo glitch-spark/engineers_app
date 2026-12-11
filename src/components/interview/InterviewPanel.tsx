@@ -54,6 +54,7 @@ export default function InterviewPanel({
   initialRoundId,
   focusRoundId,
   prefill,
+  flushTop = false,
   onClose,
   onChanged,
 }: {
@@ -64,6 +65,8 @@ export default function InterviewPanel({
   /** Opens the summary scrolled to this round, which is highlighted (a caller round from the Caller interviews tab). */
   focusRoundId?: string;
   prefill?: RoundPrefill;
+  /** The page has no top bar (the interview page): the panel covers the full height, header included. */
+  flushTop?: boolean;
   onClose: () => void;
   /** Called with the saved interview, or null after it was deleted. */
   onChanged?: (iv: Interview | null) => void;
@@ -225,6 +228,7 @@ export default function InterviewPanel({
         onClose={onClose}
         dirty={inForm && form.dirty}
         busy={inForm && form.saving}
+        flushTop={flushTop}
         footer={footer}
       >
         {!inForm && iv ? (

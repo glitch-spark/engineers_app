@@ -6,7 +6,7 @@ import * as api from '../../api/endpoints';
 import type { BidderPeriodRequest } from '../../lib/bidderFilters';
 import { rowPer100Verdict } from '../../lib/bidderInsights';
 import { relativeTime } from '../../lib/bidsWords';
-import { InlineError } from '../insights/loadParts';
+import { InlineError } from '../states';
 
 const DASH = '—';
 const count = (n: number) => Math.round(n).toLocaleString('en-US');

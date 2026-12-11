@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import Spinner from '../Spinner';
+import Spinner from './Spinner';
 
 /**
  * The one week navigator of the app's week pages (Plans, Home, a bidder's pay week): ‹ label ›, then "This week" when

@@ -19,6 +19,7 @@ export default function Modal({
   busy = false,
   footer,
   initialFocus,
+  fallbackFocus,
 }: {
   open: boolean;
   onClose: () => void;
@@ -28,6 +29,8 @@ export default function Modal({
   busy?: boolean;
   footer?: ReactNode;
   initialFocus?: RefObject<HTMLElement>;
+  /** Where focus goes on close when the control that opened the dialog is gone (a closed menu or popover). */
+  fallbackFocus?: RefObject<HTMLElement>;
 }) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -42,7 +45,7 @@ export default function Modal({
     if (!busyRef.current) onCloseRef.current();
   }, []);
 
-  useDialog(open, panelRef, requestClose, { initialFocus });
+  useDialog(open, panelRef, requestClose, { initialFocus, fallbackFocus });
 
   if (!mounted || typeof document === 'undefined') return null;
 

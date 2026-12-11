@@ -80,3 +80,23 @@ describe('Segmented disabled', () => {
     expect((screen.getAllByRole('radio')[0] as HTMLButtonElement).disabled).toBe(false);
   });
 });
+
+describe('Segmented hideLabel and Home/End', () => {
+  it('hides the visible label but keeps the group named', () => {
+    render(<Segmented label="Calendar view" value="week" options={OPTIONS} onChange={vi.fn()} hideLabel />);
+    expect(screen.getByText('Calendar view').className).toContain('sr-only');
+    expect(screen.getByRole('radiogroup', { name: 'Calendar view' })).toBeTruthy();
+  });
+
+  it('Home and End move to the first and last option', () => {
+    const onChange = vi.fn();
+    render(<Segmented label="Period" value="month" options={OPTIONS} onChange={onChange} />);
+    const radios = screen.getAllByRole('radio');
+    fireEvent.keyDown(radios[1], { key: 'Home' });
+    expect(onChange).toHaveBeenLastCalledWith(OPTIONS[0].value);
+    expect(document.activeElement).toBe(radios[0]);
+    fireEvent.keyDown(radios[0], { key: 'End' });
+    expect(onChange).toHaveBeenLastCalledWith(OPTIONS[OPTIONS.length - 1].value);
+    expect(document.activeElement).toBe(radios[radios.length - 1]);
+  });
+});

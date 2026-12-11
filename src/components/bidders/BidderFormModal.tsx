@@ -9,7 +9,7 @@ import Button from '../Button';
 import Modal from '../Modal';
 import CountrySelect from '../CountrySelect';
 import Select from '../Select';
-import { InlineError } from '../insights/loadParts';
+import { InlineError } from '../states';
 
 type FieldErrors = Partial<Record<keyof api.BidderInput, string>>;
 

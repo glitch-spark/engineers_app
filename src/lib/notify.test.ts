@@ -92,4 +92,30 @@ describe('notify', () => {
     expect(toast.dismiss).toHaveBeenCalledTimes(2);
     expect(onAction).toHaveBeenCalledTimes(1);
   });
+
+  it('action takes an optional duration and id', () => {
+    notify.action('Approved', 'Undo', vi.fn(), { duration: 6000, id: 'bid-1' });
+    const opts = toast.mock.calls[0][1] as ToastOpts & { id?: string };
+    expect(opts.duration).toBe(6000);
+    expect(opts.id).toBe('bid-1');
+  });
+
+  it('link shows a new-tab link that dismisses the toast, and no link for an unsafe address', () => {
+    notify.link('Wrote 3 jobs', 'Open sheet', 'https://docs.google.com/spreadsheets/d/x');
+    const [message, opts] = toast.mock.calls[0];
+    expect(opts?.duration).toBe(Infinity);
+    render((message as (t: Toast) => ReactElement)({ id: 't2' } as Toast));
+    const a = screen.getByRole('link', { name: 'Open sheet' });
+    expect(a.getAttribute('href')).toBe('https://docs.google.com/spreadsheets/d/x');
+    expect(a.getAttribute('target')).toBe('_blank');
+    expect(a.getAttribute('rel')).toContain('noopener');
+    fireEvent.click(a);
+    expect(toast.dismiss).toHaveBeenCalledWith('t2');
+    cleanup();
+
+    notify.link('Wrote 3 jobs', 'Open sheet', 'javascript:alert(1)');
+    render((toast.mock.calls[1][0] as (t: Toast) => ReactElement)({ id: 't3' } as Toast));
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByText('Wrote 3 jobs')).toBeTruthy();
+  });
 });

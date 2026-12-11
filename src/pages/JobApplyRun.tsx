@@ -1,7 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { useParams } from 'react-router-dom';
-import toast from 'react-hot-toast';
 import { CheckCheck, ChevronDown, ChevronRight, Copy, Download, ExternalLink, FileText, Keyboard, Loader2, Sparkles, Square, X } from 'lucide-react';
 import * as api from '../api/endpoints';
 import type { JobApplyAppliedFilter, JobApplyMarkRef, JobApplyRow, JobApplySuggestion, JobApplyView } from '../api/endpoints';
@@ -326,25 +325,11 @@ export default function JobApplyRun() {
         await api.setJobApplyResumeApplied(row._id, { ...file, applied });
         void mutateRun();
         if (applied && undo) {
-          toast(
-            (t) => (
-              <span className="flex items-center gap-3">
-                <span>
-                  Applied: {row.title || 'job'} · {label}
-                </span>
-                <button
-                  type="button"
-                  className="font-semibold text-sky-700 underline dark:text-sky-400"
-                  onClick={() => {
-                    toast.dismiss(t.id);
-                    void toggleFile({ ...row, appliedResumes: [...row.appliedResumes, { ...file, at: null }] }, file, false, label, { undo: false });
-                  }}
-                >
-                  Undo
-                </button>
-              </span>
-            ),
-            { duration: 4000, style: { fontSize: '0.875rem' } },
+          notify.action(
+            `Applied: ${row.title || 'job'} · ${label}`,
+            'Undo',
+            () => void toggleFile({ ...row, appliedResumes: [...row.appliedResumes, { ...file, at: null }] }, file, false, label, { undo: false }),
+            { duration: 4000 },
           );
         }
       } catch (err) {
@@ -467,28 +452,18 @@ export default function JobApplyRun() {
     });
 
   const undoToast = (text: string, marks: JobApplyMarkRef[]) =>
-    toast(
-      (t) => (
-        <span className="flex items-center gap-3">
-          <span>{text}</span>
-          <button
-            type="button"
-            className="font-semibold text-sky-700 underline dark:text-sky-400"
-            onClick={async () => {
-              toast.dismiss(t.id);
-              try {
-                await api.unmarkJobApplied(runId, marks);
-                await Promise.all([mutateRows(), mutateRun()]);
-              } catch (err) {
-                notify.error(err, 'Could not undo');
-              }
-            }}
-          >
-            Undo
-          </button>
-        </span>
-      ),
-      { duration: 8000, style: { fontSize: '0.875rem' } },
+    notify.action(
+      text,
+      'Undo',
+      async () => {
+        try {
+          await api.unmarkJobApplied(runId, marks);
+          await Promise.all([mutateRows(), mutateRun()]);
+        } catch (err) {
+          notify.error(err, 'Could not undo');
+        }
+      },
+      { duration: 8000 },
     );
 
   const applicationsText = (n: number) => `${n} application${n === 1 ? '' : 's'}`;

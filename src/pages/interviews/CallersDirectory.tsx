@@ -237,13 +237,8 @@ export default function CallersDirectory() {
         {canManage && (
           <td className="w-12 px-3 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
             <span className="inline-flex items-center justify-end gap-1.5">
-              {rowBusy && (
-                <span role="status" className="inline-flex items-center gap-1 text-xs text-muted">
-                  <Spinner size="xs" className="text-sky-600 dark:text-sky-400" />
-                  <span className="sr-only">{rowBusy.doing}</span>
-                </span>
-              )}
-              <ActionMenu label={`Actions for ${c.name}`} items={menuItems(c)} />
+              {rowBusy && <span role="status" className="sr-only">{rowBusy.doing}</span>}
+              <ActionMenu label={`Actions for ${c.name}`} items={menuItems(c)} busy={!!rowBusy} />
             </span>
           </td>
         )}

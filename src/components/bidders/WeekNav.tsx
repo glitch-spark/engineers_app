@@ -1,5 +1,5 @@
 import { stepPayWeekDay, type ShownWeeks } from '../../lib/bidderFilters';
-import WeekStepper from '../report/WeekStepper';
+import WeekStepper from '../WeekStepper';
 
 /**
  * Pay-week navigator (the app's one week-navigator look, `WeekStepper`): prev / next, "This week" and the label.

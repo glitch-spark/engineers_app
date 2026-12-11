@@ -7,7 +7,7 @@ const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 type DateInput = string | number | Date | null | undefined;
 
 interface DateOptions {
-  /** IANA zone the instant is shown in (default: the browser's). Calendar days ignore it. */
+  /** IANA zone the instant is shown in (default: the browser's; an unknown name falls back to it). Calendar days ignore it. */
   timeZone?: string;
 }
 
@@ -38,13 +38,18 @@ function format(value: DateInput, withTime: boolean, timeZone: string | undefine
   const key = `${time ? 'dt' : 'd'}|${zone ?? ''}`;
   let formatter = formatters.get(key);
   if (!formatter) {
-    formatter = new Intl.DateTimeFormat('en-US', {
+    const options: Intl.DateTimeFormatOptions = {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
       ...(time ? { hour: 'numeric', minute: '2-digit' } : {}),
-      timeZone: zone,
-    });
+    };
+    try {
+      formatter = new Intl.DateTimeFormat('en-US', { ...options, timeZone: zone });
+    } catch {
+      // An unknown zone name (a bad saved setting) is a RangeError: show the time in the default zone instead.
+      formatter = new Intl.DateTimeFormat('en-US', options);
+    }
     formatters.set(key, formatter);
   }
   // Some engines put a narrow no-break space before AM/PM; keep one look everywhere.

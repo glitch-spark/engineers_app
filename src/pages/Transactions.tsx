@@ -27,7 +27,7 @@ import Pagination from '../components/Pagination';
 import Select from '../components/Select';
 import Button from '../components/Button';
 import Spinner from '../components/Spinner';
-import { EmptyState, ErrorState, TableStateRow } from '../components/states';
+import { EmptyState, TableStateRow } from '../components/states';
 import { useConfirmDialog } from '../components/useConfirmDialog';
 import NameWithAvatar from '../components/NameWithAvatar';
 import PageHeader from '../components/PageHeader';
@@ -492,11 +492,7 @@ export default function TransactionsPage() {
           </thead>
           <tbody>
             {showListError ? (
-              <tr>
-                <td colSpan={COLUMNS}>
-                  <ErrorState compact title="Couldn't load transactions" error={listError} onRetry={() => void mutate()} retrying={isValidating} />
-                </td>
-              </tr>
+              <TableStateRow colSpan={COLUMNS} error={listError} errorTitle="Couldn't load transactions" onRetry={() => void mutate()} retrying={isValidating} />
             ) : firstLoad ? (
               <TableStateRow colSpan={COLUMNS} loading skeletonRows={5} />
             ) : transactions.length === 0 ? (
@@ -604,7 +600,7 @@ export default function TransactionsPage() {
             <tfoot>
               <tr className="border-t border-zinc-200 dark:border-zinc-700 bg-zinc-50/80 dark:bg-zinc-900/50 font-medium">
                 <th scope="row" className="px-4 py-2.5 text-left font-medium text-sm text-zinc-700 dark:text-zinc-300">
-                  Total · {totals.count} transaction{totals.count !== 1 ? 's' : ''}
+                  Approved total · {totals.count} transaction{totals.count !== 1 ? 's' : ''}
                 </th>
                 <td className={`px-4 py-2.5 text-right tabular-nums whitespace-nowrap ${
                   totals.net >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-700 dark:text-red-300'

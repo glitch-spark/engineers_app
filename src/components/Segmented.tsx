@@ -11,7 +11,8 @@ const NEXT: Record<string, 1 | -1> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -
 /**
  * A labelled group of mutually exclusive options that reads as one control (not loose pill buttons), styled with
  * the shared `.segmented*` classes. Keyboard: one Tab stop (the checked option, else the first); the arrow keys move
- * the selection and the focus, wrapping at the ends (WAI-ARIA radio group pattern).
+ * the selection and the focus, wrapping at the ends; Home and End go to the first and last option (WAI-ARIA radio group
+ * pattern). `hideLabel` keeps the label for screen readers only (a toolbar toggle whose meaning is obvious).
  */
 export default function Segmented<T extends string>({
   label,
@@ -20,6 +21,7 @@ export default function Segmented<T extends string>({
   onChange,
   size = 'md',
   disabled = false,
+  hideLabel = false,
 }: {
   label: string;
   /** null checks no option. */
@@ -30,6 +32,8 @@ export default function Segmented<T extends string>({
   size?: 'sm' | 'md';
   /** Every option is dimmed and can't be chosen (e.g. while the choice is being saved). */
   disabled?: boolean;
+  /** The label is not drawn; screen readers still hear it. */
+  hideLabel?: boolean;
 }) {
   const id = useId();
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -38,16 +42,17 @@ export default function Segmented<T extends string>({
 
   function onKeyDown(e: KeyboardEvent<HTMLButtonElement>, index: number) {
     const step = NEXT[e.key];
-    if (disabled || !step || options.length === 0) return;
-    e.preventDefault(); // the arrows would scroll the page
-    const next = (index + step + options.length) % options.length;
+    const edge = e.key === 'Home' ? 0 : e.key === 'End' ? options.length - 1 : undefined;
+    if (disabled || (!step && edge === undefined) || options.length === 0) return;
+    e.preventDefault(); // the arrows, Home and End would scroll the page
+    const next = edge ?? (index + step + options.length) % options.length;
     buttons.current[next]?.focus();
     onChange(options[next].value);
   }
 
   return (
     <div className="flex items-center gap-2">
-      <span id={id} className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+      <span id={id} className={`${hideLabel ? 'sr-only' : ''} text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400`}>
         {label}
       </span>
       <div

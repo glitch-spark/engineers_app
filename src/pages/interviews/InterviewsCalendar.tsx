@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import useSWR from 'swr';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import * as api from '../../api/endpoints';
+import Segmented from '../../components/Segmented';
 import Spinner from '../../components/Spinner';
 import { ErrorState } from '../../components/states';
 import type { InterviewRoundRow } from '../../api/endpoints';
@@ -97,14 +98,14 @@ export default function InterviewsCalendar({
             </span>
           )}
         </div>
-        <div className="segmented" role="group" aria-label="Calendar view">
-          {(['week', 'month'] as const).map((v) => (
-            <button key={v} type="button" aria-pressed={view === v} onClick={() => showPeriod(v, anchorKey)}
-              className={`segmented-btn ${view === v ? 'segmented-btn-active-neutral' : ''}`}>
-              {v === 'week' ? 'Week' : 'Month'}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          hideLabel
+          size="sm"
+          label="Calendar view"
+          value={view}
+          options={[{ value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]}
+          onChange={(v) => showPeriod(v, anchorKey)}
+        />
       </div>
 
       {!valid && (

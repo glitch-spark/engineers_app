@@ -126,4 +126,26 @@ describe('Modal', () => {
     expect(body.contains(create)).toBe(false);
     expect(screen.getByRole('dialog', { name: 'New user' }).contains(create)).toBe(true);
   });
+
+  it('fallbackFocus takes focus on close when the control that opened it is gone', () => {
+    function Host({ open }: { open: boolean }) {
+      const bell = useRef<HTMLButtonElement>(null);
+      return (
+        <>
+          <button ref={bell} type="button">Bell</button>
+          <Modal open={open} title="Ask" onClose={() => {}} fallbackFocus={bell}>
+            <p>Body</p>
+          </Modal>
+        </>
+      );
+    }
+    const gone = document.createElement('button');
+    document.body.appendChild(gone);
+    gone.focus();
+    const { rerender } = render(<Host open={false} />);
+    rerender(<Host open />);
+    gone.remove();
+    rerender(<Host open={false} />);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Bell' }));
+  });
 });
