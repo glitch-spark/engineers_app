@@ -882,9 +882,10 @@
     @apply mt-2 text-sm leading-relaxed text-zinc-500;
   }
 
-  /* Route / page tab bars */
+  /* Route / page tab bars. One row that scrolls sideways on a phone instead of wrapping or widening the page;
+     overflow-y-hidden stops the active tab's -1px underline from adding a vertical scrollbar. */
   .tab-nav {
-    @apply mb-5 flex flex-nowrap items-center gap-1 border-b border-zinc-200/80 dark:border-zinc-700/60;
+    @apply mb-5 flex flex-nowrap items-center gap-1 overflow-x-auto overflow-y-hidden border-b border-zinc-200/80 dark:border-zinc-700/60;
   }
 
   .tab-nav-link {

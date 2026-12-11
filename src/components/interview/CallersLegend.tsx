@@ -8,7 +8,8 @@ export default function CallersLegend() {
   return (
     <div className="flex min-h-5 flex-wrap items-center justify-between gap-2">
       {isLoading ? (
-        <div className="flex items-center gap-4" aria-hidden="true">
+        // Clipped, not wrapped: on a phone the placeholder bars are wider than the row and must not widen the page.
+        <div className="flex min-w-0 items-center gap-4 overflow-hidden" aria-hidden="true">
           {[20, 16, 24, 14].map((w) => <span key={w} className="skeleton h-3 animate-pulse" style={{ width: `${w * 4}px` }} />)}
         </div>
       ) : (

@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { Counts, DayPlan, PlanProfile } from '../../api/endpoints';
 import { compare, dayLabel, dayState, parseDateParam, preSplitSelf, SELF_REGIONS } from '../../lib/reportWeek';
@@ -24,48 +25,60 @@ function ProfileSplit({ done, profiles }: { done: Counts; profiles: PlanProfile[
   const byProfile = done.bidsSelfByProfile ?? {};
   const shown = profiles.filter((p) => (byProfile[p.id] ?? 0) > 0);
   if (shown.length === 0) return null;
+  // The leading space and the ", " separators sit outside the nowrap spans, so a phone can wrap between parts.
   return (
-    <span className="ml-1 text-muted">
-      (
-      {shown.map((p, i) => (
-        <span key={p.id} className="whitespace-nowrap tabular-nums">
-          {i > 0 && ', '}
-          {p.name} <span className="font-medium text-strong">{byProfile[p.id]}</span>
-        </span>
-      ))}
-      )
-    </span>
+    <>
+      {' '}
+      <span className="text-muted">
+        (
+        {shown.map((p, i) => (
+          <Fragment key={p.id}>
+            {i > 0 && ', '}
+            <span className="whitespace-nowrap tabular-nums">
+              {p.name} <span className="font-medium text-strong">{byProfile[p.id]}</span>
+            </span>
+          </Fragment>
+        ))}
+        )
+      </span>
+    </>
   );
 }
 
 /** "(LATAM 20/50, EU 30/50, …)", or just the goals "(LATAM 50, …)" before follow-up. */
 function BidSplit({ parts, showDone }: { parts: BidPart[]; showDone: boolean }) {
   if (parts.length === 0) return null;
+  // The leading space and the ", " separators sit outside the nowrap spans, so a phone can wrap between parts.
   return (
-    <span className="ml-1 text-muted">
-      (
-      {parts.map((p, i) => (
-        <span key={p.label} className="whitespace-nowrap tabular-nums">
-          {i > 0 && ', '}
-          {p.label}{' '}
-          {showDone ? (
-            <>
-              <span
-                className={`font-medium ${
-                  compare(p.done, p.goal).state === 'short' ? 'text-amber-700 dark:text-amber-400' : 'text-strong'
-                }`}
-              >
-                {p.done}
-              </span>
-              /{p.goal}
-            </>
-          ) : (
-            p.goal
-          )}
-        </span>
-      ))}
-      )
-    </span>
+    <>
+      {' '}
+      <span className="text-muted">
+        (
+        {parts.map((p, i) => (
+          <Fragment key={p.label}>
+            {i > 0 && ', '}
+            <span className="whitespace-nowrap tabular-nums">
+              {p.label}{' '}
+              {showDone ? (
+                <>
+                  <span
+                    className={`font-medium ${
+                      compare(p.done, p.goal).state === 'short' ? 'text-amber-700 dark:text-amber-400' : 'text-strong'
+                    }`}
+                  >
+                    {p.done}
+                  </span>
+                  /{p.goal}
+                </>
+              ) : (
+                p.goal
+              )}
+            </span>
+          </Fragment>
+        ))}
+        )
+      </span>
+    </>
   );
 }
 
