@@ -125,6 +125,24 @@ describe('Model settings card', () => {
     expect(pickGroup('Resume', 'Default model').textContent).toContain('Balanced · $2 in · $10 out per 1M tokens');
   });
 
+  it('on a narrow screen the option text drops the tag, so the closed select keeps the price, and the line beneath carries it', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    try {
+      renderCard();
+      await ready();
+      fireEvent.click(within(pickGroup('Resume', 'Default model')).getByRole('radio', { name: 'Anthropic' }));
+      expect([...select('Resume default model').options].map((o) => o.textContent)).toEqual([
+        'Haiku 5.5 · ~$0.003/run',
+        'Sonnet 5.5 · ~$0.06/run',
+      ]);
+      expect(pickGroup('Resume', 'Default model').textContent).toContain('Cheapest · Budget · $0.10 in · $0.50 out per 1M tokens');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('saves only what changed, with a busy button that cannot be pressed twice', async () => {
     let finish!: (v: ModelPrefs) => void;
     api.updateModelPreferences.mockReturnValue(new Promise<ModelPrefs>((r) => (finish = r)));

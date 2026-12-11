@@ -4,6 +4,7 @@ import { TriangleAlert } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import type { PrefTask, TaskModelPrefs } from '../../api/endpoints';
 import { useAsyncAction } from '../../lib/useAsyncAction';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import { formatPricePerM, formatTokens, formatUsd, modelOptionLabel } from '../../lib/modelCost';
 import {
   AUTO,
@@ -41,6 +42,7 @@ function ModelPick({
   avoid,
   problem,
   disabled,
+  compact,
   onChange,
 }: {
   taskLabel: string;
@@ -51,6 +53,8 @@ function ModelPick({
   avoid: string | null;
   problem: string | null;
   disabled: boolean;
+  /** Narrow screen: option text without the tag, so the closed select keeps the price in view. */
+  compact: boolean;
   onChange: (id: string | null) => void;
 }) {
   const uid = useId();
@@ -98,7 +102,7 @@ function ModelPick({
             ariaDescribedBy={[selected ? detailId : '', problem ? problemId : ''].filter(Boolean).join(' ') || undefined}
             options={options.map((m) => ({
               value: m.id,
-              label: m.id === avoid ? `${modelOptionLabel(m)} · already the default` : modelOptionLabel(m),
+              label: m.id === avoid ? `${modelOptionLabel(m, compact)} · already the default` : modelOptionLabel(m, compact),
               disabled: m.id === avoid,
             }))}
           />
@@ -106,8 +110,8 @@ function ModelPick({
             <div id={detailId} className="space-y-0.5 text-xs text-zinc-600 dark:text-zinc-400">
               <p>{selected.bestFor}</p>
               <p className="tabular-nums">
-                {TIER_LABEL[selected.tier]} · {formatPricePerM(selected.priceInPerM)} in · {formatPricePerM(selected.priceOutPerM)}{' '}
-                out per 1M tokens
+                {[compact ? selected.tag : '', TIER_LABEL[selected.tier]].filter(Boolean).join(' · ')} · {formatPricePerM(selected.priceInPerM)} in ·{' '}
+                {formatPricePerM(selected.priceOutPerM)} out per 1M tokens
               </p>
             </div>
           )}
@@ -126,6 +130,8 @@ function ModelPick({
 export default function ModelSettingsCard() {
   const titleId = useId();
   const title = useRef<HTMLHeadingElement>(null);
+  // Below 30rem the closed select clips long option text: the tag moves from the option to the line beneath it.
+  const compact = useMediaQuery('(max-width: 30rem)');
   const { mutate: mutateAll } = useSWRConfig();
   // An edit form: a refetch on focus would be a surprise under the person's hands.
   const { data, error, isValidating, mutate } = useSWR('profile-model-preferences', () => api.getModelPreferences(), {
@@ -260,6 +266,7 @@ export default function ModelSettingsCard() {
                       avoid={null}
                       problem={null}
                       disabled={save.pending}
+                      compact={compact}
                       onChange={(id) => edit(task, 'default', id)}
                     />
                     <ModelPick
@@ -270,6 +277,7 @@ export default function ModelSettingsCard() {
                       avoid={pick.default}
                       problem={problem}
                       disabled={save.pending}
+                      compact={compact}
                       onChange={(id) => edit(task, 'fallback', id)}
                     />
                   </div>

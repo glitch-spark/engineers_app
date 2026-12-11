@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import Select from './Select';
 import Segmented from './Segmented';
-import { modelOptionLabel as optionLabel } from '../lib/modelCost';
+import { modelOptionLabel } from '../lib/modelCost';
 import type { ModelChoice } from '../lib/useModelChoice';
 
 interface ModelSelectProps {
@@ -44,7 +44,7 @@ export default function ModelSelect({
         labelClassName={labelClassName}
         value={value}
         onChange={setValue}
-        options={options.map((o) => ({ value: o.id, label: optionLabel(o) }))}
+        options={options.map((o) => ({ value: o.id, label: modelOptionLabel(o) }))}
         placeholder={loading ? 'Loading models…' : undefined}
         disabled={disabled || loading}
         ariaDescribedBy={selected ? hintId : undefined}
