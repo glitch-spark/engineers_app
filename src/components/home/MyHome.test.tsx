@@ -919,6 +919,15 @@ describe('MyHome: Pending items and Follow up', () => {
     expect(api.getDashboardWeek).toHaveBeenCalledTimes(2);
   });
 
+  it('pressing the "Follow up" name ticks the follow-up too, not only the small box', async () => {
+    waiting([round()]);
+    vi.mocked(api.followUpInterviewStage).mockReturnValue(new Promise(() => {}) as never);
+    setup(plan());
+    await tickOf('Acme');
+    fireEvent.click(screen.getByText('Follow up'));
+    expect(api.followUpInterviewStage).toHaveBeenCalledWith('iv1', 'r1');
+  });
+
   it('a failed follow-up keeps the row, unticked and usable again', async () => {
     waiting([round()]);
     vi.mocked(api.followUpInterviewStage).mockRejectedValue(new Error('nope'));
