@@ -186,8 +186,15 @@ export default function InstantSaveSelect({
         </select>
       </span>
       {/* A fixed slot, so the spinner appearing doesn't push the row around. */}
-      <span className="inline-flex w-3 shrink-0 justify-center" aria-hidden="true">
+      <span className="inline-flex w-3 shrink-0 justify-center" aria-hidden={saving || undefined}>
         {saving && <Spinner size="xs" className="text-sky-600 dark:text-sky-400" />}
+        {/* A keyboard pick is only a draft: show that it is not saved yet (Enter or leaving the field saves it). */}
+        {pendingDraft && (
+          <>
+            <span aria-hidden className="h-2 w-2 rounded-full bg-amber-500" title="Not saved yet. Press Enter to save." />
+            <span role="status" className="sr-only">Not saved yet. Press Enter to save.</span>
+          </>
+        )}
       </span>
     </span>
   );

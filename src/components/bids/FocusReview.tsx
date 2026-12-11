@@ -445,6 +445,20 @@ export default function FocusReview({
     e.preventDefault();
   };
 
+  // Focus can fall to <body> while the overlay stays open (the focused step view remounts on a step key, Escape leaves
+  // the reject note, a toast's Undo is dismissed): keys pressed then still reach the review, since nothing else on the
+  // page can take them. A key aimed at any other element is left alone.
+  const onKeyRef = useRef(onKey);
+  onKeyRef.current = onKey;
+  useEffect(() => {
+    const onDocKey = (e: KeyboardEvent) => {
+      if (e.target !== document.body && e.target !== document.documentElement) return;
+      onKeyRef.current(e as unknown as ReactKeyboardEvent<HTMLDivElement>);
+    };
+    document.addEventListener('keydown', onDocKey);
+    return () => document.removeEventListener('keydown', onDocKey);
+  }, []);
+
   const overlay = (body: React.ReactNode) => (
     <div
       ref={dialogRef}

@@ -85,6 +85,19 @@ describe('New prompt eval panel', () => {
     await waitFor(() => expect(api.createPromptEvalRun).toHaveBeenCalledTimes(1));
   });
 
+  it('does not start a run when Enter is pressed on a job description checkbox or a scope radio', async () => {
+    api.routeEvalJds.mockResolvedValue(units);
+    renderPanel();
+    await screen.findByText('API engineer');
+    await waitFor(() => expect(runButton().disabled).toBe(false));
+    const box = screen.getAllByRole('checkbox')[0];
+    // fireEvent returns false when the default action (implicit form submit) was cancelled.
+    expect(fireEvent.keyDown(box, { key: 'Enter' })).toBe(false);
+    const radio = document.querySelector('input[type="radio"]') as HTMLInputElement;
+    expect(fireEvent.keyDown(radio, { key: 'Enter' })).toBe(false);
+    expect(api.createPromptEvalRun).not.toHaveBeenCalled();
+  });
+
   it('shows an error with Retry instead of loading forever when the units fail to load', async () => {
     api.routeEvalJds.mockRejectedValueOnce(new ApiError(500, null, 'HTTP 500'));
     renderPanel();

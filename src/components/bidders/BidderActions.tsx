@@ -115,7 +115,7 @@ export default function BidderActions({
         />
       </div>
     )
-    : <ActionMenu label={`Actions for ${bidder.name}`} items={items} />;
+    : <ActionMenu label={`Actions for ${bidder.name}`} items={items} busy={issuing} />;
 
   return (
     <>

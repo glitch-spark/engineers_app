@@ -602,7 +602,7 @@ export default function AccountsPage() {
         </span>
       </FilterBar>
 
-      {filters.q && (
+      {filters.q && !showListError && (
         <div role="status" className="text-sm text-muted">
           {pagination && listCurrent ? (
             <>

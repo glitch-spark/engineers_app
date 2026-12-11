@@ -2,6 +2,7 @@ import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import type { TeamRow } from '../../api/endpoints';
 import { inertWhile } from '../../lib/motion';
+import { useDataFor } from '../../lib/useDataFor';
 import { dateParam, isLogStale, mondayOf, parseDateParam } from '../../lib/reportWeek';
 import { SkeletonTable } from '../LoadingSpinner';
 import { EmptyState, ErrorState } from '../states';
@@ -28,8 +29,10 @@ export default function TeamTable({ week, onOpenUser }: { week: string; onOpenUs
     keepPreviousData: true,
   });
   const stale = isLoading && !!data;
+  // After a failed week step SWR still holds the previous week: that is not this week's answer.
+  const current = useDataFor(week, data);
 
-  if (error && (!data || stale)) {
+  if (error && (!data || !current)) {
     return <ErrorState title="Couldn't load the team" error={error} onRetry={() => void mutate()} retrying={isValidating} />;
   }
   if (!data) {

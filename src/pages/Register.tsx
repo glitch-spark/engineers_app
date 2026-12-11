@@ -2,7 +2,7 @@ import { type FormEvent, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import * as api from '../api/endpoints';
-import { messageOf } from '../lib/notify';
+import { friendlyMessage } from '../lib/notify';
 import AuthShell from '../components/auth/AuthShell';
 import Spinner from '../components/Spinner';
 
@@ -57,7 +57,7 @@ export default function RegisterPage() {
       // The sign-in page shows a fixed notice for this key (never text carried in the URL).
       navigate('/login', { state: { notice: res?.pendingApproval ? 'pending' : 'registered' } });
     } catch (err) {
-      setFormError(messageOf(err, 'Failed to register. Please try again.'));
+      setFormError(friendlyMessage(err, "Couldn't create your account. Try again."));
       setLoading(false);
       // The fields stayed read-only (never disabled), so focus is still on the page: move it to the message.
       requestAnimationFrame(() => formErrorRef.current?.focus());

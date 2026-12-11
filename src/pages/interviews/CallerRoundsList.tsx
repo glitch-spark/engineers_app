@@ -52,7 +52,8 @@ export default function CallerRoundsList({
   // SWR keeps the last page of rows when the key goes null; an invalid range shows none.
   const rows = (query ? data?.rounds : undefined) ?? [];
   const pagination = query ? data?.pagination : undefined;
-  const firstLoad = !!query && isLoading && !data;
+  // Also a new filter loading over a previous empty answer: say loading, not "no results".
+  const firstLoad = !!query && isLoading && (!data || rows.length === 0);
   // A failed request shows the error, never "No caller rounds match" (that reads as real data).
   const failed = !!query && !!error && !isLoading;
   // A period or filter not fetched yet: the previous rows stay, dimmed, under a loading note.

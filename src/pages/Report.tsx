@@ -17,6 +17,7 @@ import * as api from '../api/endpoints';
 import { addDays, dateParam, mondayOf, parseDateParam, parseWeekParam, weekLabel } from '../lib/reportWeek';
 import { planView } from '../lib/planView';
 import { useTeamLookup } from '../lib/useFirstTeamMember';
+import { useDataFor } from '../lib/useDataFor';
 
 const LEAVE = {
   title: 'Leave without publishing?',
@@ -75,6 +76,9 @@ export default function ReportPage() {
   const weekQuery = useSWR(showBoard ? weekKey : null, () => api.getWeekPlan(week, viewUser, today), { keepPreviousData: true });
   const daysQuery = useSWR(showBoard ? daysKey : null, () => api.getDayPlans(week, viewUser), { keepPreviousData: true });
   const weekStale = weekQuery.isLoading && !!weekQuery.data;
+  // After a failed step to another week or person SWR still holds the previous one's data: not the asked answer.
+  const weekCurrent = useDataFor(weekKey, weekQuery.data);
+  const daysCurrent = useDataFor(daysKey, daysQuery.data);
   const daysStale = daysQuery.isLoading && !!daysQuery.data;
 
   // Admins land on the team table (no `view` needed); staff ask for it with `view=team`.
@@ -152,7 +156,7 @@ export default function ReportPage() {
         <TeamTable week={week} onOpenUser={(id) => setParam({ user: id === user?.id ? null : id, view: null })} />
       ) : (
         <>
-          {weekQuery.error && (!weekQuery.data || weekStale) ? (
+          {weekQuery.error && (!weekQuery.data || !weekCurrent) ? (
             <ErrorState title="Couldn't load this week" error={weekQuery.error} onRetry={() => void weekQuery.mutate()} retrying={weekQuery.isValidating} />
           ) : !weekQuery.data ? (
             // Shaped like the one Week plan card it stands for.
@@ -170,7 +174,7 @@ export default function ReportPage() {
             </div>
           )}
 
-          {daysQuery.error && (!daysQuery.data || daysStale) ? (
+          {daysQuery.error && (!daysQuery.data || !daysCurrent) ? (
             <ErrorState title="Couldn't load the days" error={daysQuery.error} onRetry={() => void daysQuery.mutate()} retrying={daysQuery.isValidating} />
           ) : !daysQuery.data ? (
             <div className="panel space-y-2 p-4" aria-busy="true">

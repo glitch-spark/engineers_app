@@ -123,6 +123,8 @@ export default function NewEvalPanel({
     setJdIds(prefill?.jdIds ?? []);
     setScope(prefill?.jdIds?.length ? 'custom' : '5');
     setLabel(prefill?.label ?? '');
+    setPrompt('');
+    setPromptBaseline('');
     prefilledFor.current = '';
   }, [open, accountId, prefill]);
 
@@ -335,6 +337,12 @@ export default function NewEvalPanel({
         onSubmit={(e) => {
           e.preventDefault();
           void start();
+        }}
+        onKeyDown={(e) => {
+          // Enter on a checkbox or radio would submit the form implicitly and start a paid run. Only the Label field
+          // (and the Run button) may.
+          const t = e.target;
+          if (e.key === 'Enter' && t instanceof HTMLInputElement && (t.type === 'checkbox' || t.type === 'radio')) e.preventDefault();
         }}
         className="grid gap-5 lg:grid-cols-2"
       >

@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../api/endpoints', () => api);
 
+import { ApiError } from '../api/client';
 import UsersPage from './Users';
 
 const person = (n: number, extra: Record<string, unknown> = {}) => ({
@@ -152,5 +153,38 @@ describe('New user dialog', () => {
     dialog = await screen.findByRole('dialog', { name: 'New user' });
     expect((within(dialog).getByLabelText('Full name') as HTMLInputElement).value).toBe('');
     expect((within(dialog).getByLabelText('Temporary password') as HTMLInputElement).value).toBe('');
+  });
+
+  const openNew = async () => {
+    renderPage();
+    await screen.findByText('Person 1');
+    fireEvent.click(screen.getByRole('button', { name: 'New user' }));
+    return screen.findByRole('dialog', { name: 'New user' });
+  };
+
+  it('shows the server message when the password or email is rejected ({ "error": ... } body)', async () => {
+    api.createUser.mockRejectedValue(new ApiError(409, { error: 'Email already registered' }, 'Email already registered'));
+    const dialog = await openNew();
+    fireEvent.change(within(dialog).getByLabelText('Full name'), { target: { value: 'Nadia' } });
+    fireEvent.change(within(dialog).getByLabelText('Email'), { target: { value: 'nadia@example.com' } });
+    fireEvent.change(within(dialog).getByLabelText('Temporary password'), { target: { value: 'temp-pass-1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('Email already registered');
+  });
+
+  it('asks before discarding typed work on Escape, and closes at once when nothing was typed', async () => {
+    const dialog = await openNew();
+    fireEvent.change(within(dialog).getByLabelText('Full name'), { target: { value: 'Nadia' } });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'New user' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New user' })).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'New user' }));
+    const again = await screen.findByRole('dialog', { name: 'New user' });
+    fireEvent.click(within(again).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New user' })).toBeNull());
+    expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull();
   });
 });

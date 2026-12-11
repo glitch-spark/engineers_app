@@ -18,6 +18,7 @@ import PendingItems, { usePending } from './PendingItems';
 import PipelineTable, { PIPELINE_GROUPS } from './PipelineTable';
 import TodayRound, { asNeedsInput, roundKey, roundState, useNow } from './TodayRound';
 import WeekTable from './WeekTable';
+import { useDataFor } from '../../lib/useDataFor';
 
 type Result = RowResult;
 /** A log result goes out with its blank-note rows dropped; text / choice go only when the person changed them (text raw: the server strips it) (a stale choice is a 422). */
@@ -92,6 +93,7 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
   );
   const dayStale = isLoading && !!plan;
   const weekStale = week.isLoading && !!week.data;
+  const weekCurrent = useDataFor([today, who, thisWeek ? '' : mondayOf(day)], week.data); // false: kept from another week
   const pipeline = useSWR(['person-pipeline', userId ?? ''], () => api.getInterviewPipeline(userId));
   const [pipelineOpen, setPipelineOpen] = useState(false); // reference, not a to-do: one line until opened
   const rounds = plan?.todayInterviews ?? [];
@@ -415,7 +417,7 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
             {weekly.length > 0 && <b className="font-semibold text-body">{count(weekly)}</b>}{weekly.length > 0 && daysLeft && ' · '}{daysLeft}
           </span>
         </header>
-        {week.error && (!w || weekStale) ? (
+        {week.error && (!w || !weekCurrent) ? (
           <InlineError className="mt-2" title="Couldn't load this week" error={week.error} onRetry={() => void week.mutate()} retrying={week.isValidating} />
         ) : w ? <WeekTable week={w} today={today} /> : (
           // Sized like the table (a header, three bid rows, Interviews, the legend), so the to-dos below don't jump.

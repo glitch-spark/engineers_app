@@ -68,4 +68,15 @@ describe('Sign in', () => {
     await waitFor(() => expect(document.activeElement).toBe(password));
     expect(password.readOnly).toBe(false);
   });
+
+  it('never shows a raw HTTP status when the server is down', async () => {
+    auth.login.mockRejectedValue(new ApiError(502, null, 'HTTP 502'));
+    renderAt('/login');
+    fireEvent.change(screen.getByLabelText('Username or email'), { target: { value: 'sam' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'whatever1' } });
+    fireEvent.submit(screen.getByLabelText('Password').closest('form')!);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).not.toMatch(/HTTP/);
+    expect(alert.textContent).toMatch(/server had a problem/);
+  });
 });

@@ -18,16 +18,27 @@ is wrong.
 | Dialog | `Modal` (short forms, details), `ConfirmDialog` (via `useConfirmDialog`) | `src/components/` |
 | Record details / edit | `SidePanel` (`dirty` asks before discarding, `busy` blocks closing mid-save) | `src/components/SidePanel.tsx` |
 | Page title row | `PageHeader` (title, back link, actions) | `src/components/PageHeader.tsx` |
-| Toasts | `notify.success/error/info/warn/promise` — never `react-hot-toast` directly | `src/lib/notify.ts` |
+| Toasts | `notify.success/error/info/warn/promise`, `notify.action(msg, label, onAction, { id, duration })` (one action, stays until used; the action dismisses it), `notify.link(msg, label, href, opts)`, `notify.dismiss(id)` — never `react-hot-toast` directly. Inline error text: `friendlyMessage(err, fallback)`. A persistent action toast is outside an open dialog, so keyboard users reach it after closing the dialog | `src/lib/notify.ts` |
 | Dates | `formatDate`, `formatDateTime` | `src/lib/dates.ts` |
 | Tabs / two-to-four options | `Tabs` / `Segmented` | `src/components/` |
-| Menus | `ActionMenu` (keyboard: focus moves in, arrows, Escape returns focus) | `src/components/ActionMenu.tsx` |
+| Menus | `ActionMenu` (keyboard: focus moves in, arrows, Escape returns focus). `busy` on the menu: an action started from it is running (spinner on the trigger); `busy` / `disabled` on an item | `src/components/ActionMenu.tsx` |
+| Failed read in a line | `InlineError title error onRetry retrying role` (`status` for a to-do block); `ErrorState` also takes `retrying`, `action` (e.g. Sign out) and `compact`; `TableStateRow` takes `retrying`, `errorTitle`, `skeletonRows` | `src/components/states.tsx` |
+| Refetch indicator | `RefreshSpinner` (small spinner for a toolbar, announced once); dim the old data with the `refresh-region` class + `aria-busy` | `src/components/states.tsx`, `src/index.css` |
+| A late block's place | `SlotSkeleton label` keeps one line of height while it loads | `src/components/states.tsx` |
+| Week navigator | `WeekStepper label onPrev onNext canNext onThisWeek loading` (arrows stay focusable while `loading`) | `src/components/WeekStepper.tsx` |
+| Avatar | `Avatar` / `NameWithAvatar` | `src/components/NameWithAvatar.tsx` |
+| Dialog props | `Modal`: `busy`, `footer`, `initialFocus`, `fallbackFocus`. `SidePanel`: `dirty`, `busy`, `cancelLabel` (a footer Cancel that goes through the same dirty guard as the X), `footer` (a node, or a function receiving that Cancel button), `flushTop` (starts at the screen top, no top bar) | `src/components/` |
+| Form dialog that guards typed work | `const [requestClose, discardDialog] = useDiscardGuard(dirty, close, { open, busy })`: pass `requestClose` to `Modal onClose` and Cancel | `src/components/useDiscardGuard.tsx` |
+| Confirm options | `useConfirmDialog` returns `[confirm, dialog, dismiss]`; options `action` (what keeps it open and busy and shows a failure), `tone`, `fallbackFocus`, `disabledReason` | `src/components/useConfirmDialog.tsx` |
+| Control props | `Segmented`: `size`, `disabled`, `hideLabel`; `Switch`: `disabled`, `hideLabel`; `Select`: `invalid`; `CountrySelect`: `disabled`; `MultiSelect`: `unknownLabel`; `Pagination`: `loading` (keep it mounted while the next page loads, also after a failure) | `src/components/` |
+| Kept data after `keepPreviousData` | `useDataFor(key, data)` says whether `data` answers the asked key. Show the error state when a request failed and it doesn't: never last week's data under this week's label | `src/lib/useDataFor.ts` |
 
 The component classes in `src/index.css` live in `@layer components`, so a Tailwind utility on the same element
 (`input w-24`, `btn-icon text-red-600`) always wins. Never use `!important` utilities to fight a component class.
 
 ## 2. Colour and theme
 
+- Violet is allowed for the job-role tag only (`badge-role`).
 - Neutrals are **zinc**; the accent is **sky**. Status only: emerald (good/done), amber (warning/pending),
   red (error/destructive). Do not use `gray-*`, `slate-*`, `blue-*`, `indigo-*` or raw hex colours in components.
 - Every light colour class has a `dark:` partner. The primary button inverts in dark mode (light fill, dark text).
@@ -73,7 +84,7 @@ The component classes in `src/index.css` live in `@layer components`, so a Tailw
 
 **Actions (anything that awaits):**
 - Wrap the handler in `useAsyncAction` (it blocks re-entry, keeps `pending`, reports failures through `notify.error`)
-  and render the trigger with `busy={pending}` (disabled + spinner + `aria-busy`, width kept).
+  and render the trigger with `busy={pending}` (disabled + spinner + `aria-busy`; the label swaps to `busyLabel`, so the button's width can change: don't put it where a neighbour would move under the cursor).
 - Show feedback within 100 ms. If the action takes longer than ~2 s (AI, export, sync), also say what is happening
   ("Generating 3 resumes…") in the button or a `role="status"` line, or use `notify.promise`.
 - A confirm dialog stays open with a busy confirm button until the request finishes; it closes on success and stays
@@ -99,8 +110,8 @@ The component classes in `src/index.css` live in `@layer components`, so a Tailw
 
 - `Modal` for short, focused tasks; `SidePanel` for viewing or editing a record next to the list; full pages for long
   multi-step work. Never stack more than two layers.
-- Ask before discarding typed work: `SidePanel dirty` (and `Modal` forms) use `useConfirmDialog`, never
-  `window.confirm`.
+- Ask before discarding typed work: `SidePanel dirty` and, for `Modal` forms, `useDiscardGuard` (Escape, backdrop, X
+  and Cancel all ask); never `window.confirm`. Use `cancelLabel` in a SidePanel instead of a hand-made Cancel.
 - Focus moves into the dialog on open, stays trapped inside, Escape closes the top layer only, and focus returns to
   the control that opened it (or a sensible fallback if that control is gone).
 - Menus (`ActionMenu`): focus the first item on open, arrow keys move, Escape closes the menu (not the dialog behind
@@ -113,7 +124,7 @@ The component classes in `src/index.css` live in `@layer components`, so a Tailw
 - Subtle and quick: 150 ms (hover, press), 200–250 ms (dialogs, menus, page content), 300 ms (side panels).
   Easing `cubic-bezier(0.22, 1, 0.36, 1)` (`--modal-ease`). Exits are shorter than entries.
 - Animate `opacity` and `transform` (`translate`, `scale`) only; never `width`, `height`, `top`, `left`.
-  For open/close of native elements prefer `@starting-style` + `transition-behavior: allow-discrete`
+  `field-sizing`, `interpolate-size` and `@starting-style` are progressive enhancement (they degrade safely). For open/close of native elements prefer `@starting-style` + `transition-behavior: allow-discrete`
   (Modern Web Guidance: `animate-element-entry-exit`); `<details>` can animate with `interpolate-size`.
 - `prefers-reduced-motion: reduce`: no movement or scaling (fades are fine), spinners slow down instead of stopping,
   and nothing waits for a `transitionend` that will never fire.
@@ -136,7 +147,7 @@ The component classes in `src/index.css` live in `@layer components`, so a Tailw
   cells. Status as a badge, dates via `formatDate`.
 - A row that opens something has a real `<button>`/`<a>` (stretched over the row), not `onClick` on `<tr>`.
 - Row actions sit in the last column, right-aligned, in the same order on every row (empty slots keep their place).
-- Long text: `truncate` + `title`, plus `reveal-on-focus` for keyboard users; user-typed text that can contain long
+- Long text: `truncate` + `title`, plus `reveal-on-focus` (needs a `reveal-scope` ancestor, e.g. the row, or it does nothing) for keyboard users; user-typed text that can contain long
   words gets `break-words` (`overflow-wrap: anywhere`).
 - At 390 px the page never scrolls sideways: wide tables scroll inside `table-wrap` (which shows a scroll hint), the
   first column stays readable, filter bars wrap, touch targets are at least 24 × 24 px.

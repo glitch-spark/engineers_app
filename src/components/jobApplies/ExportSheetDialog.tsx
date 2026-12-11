@@ -126,6 +126,8 @@ export default function ExportSheetDialog({
     if (!open || !trimmed || (check.state === 'ok' && check.result.sheetUrl === trimmed)) return;
     let cancelled = false;
     if (!GSHEET_RE.test(trimmed)) {
+      // Disable the export at once; the message follows after the pause.
+      setCheck((c) => (c.state === 'ok' ? { state: 'idle' } : c));
       const timer = window.setTimeout(() => {
         if (!cancelled) setCheck({ state: 'error', message: 'Paste a Google Sheets link (https://docs.google.com/spreadsheets/d/…).' });
       }, 600);

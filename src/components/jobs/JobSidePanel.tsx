@@ -168,12 +168,12 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, bu
   async function save(andRetailor: boolean) {
     if (saving) return;
     setSaving(andRetailor ? 'retailor' : 'save');
+    try {
     let saved: api.JobApplyRowDetail;
     try {
       saved = await api.updateJobApplyRowInfo(rowId, { jdText: jd });
     } catch (e) {
       notify.error(e, 'Could not save the description');
-      setSaving(null);
       return;
     }
     // Show what was saved: the cached copy would still hold the old text, and the next edit would start from it.
@@ -189,7 +189,9 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, bu
     } else notify.success('Saved for everyone who uses this link');
     void reloadRow();
     onChanged();
-    setSaving(null);
+    } finally {
+      setSaving(null);
+    }
   }
 
   const editing = edit?.rowId === rowId;

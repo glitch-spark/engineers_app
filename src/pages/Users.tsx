@@ -13,6 +13,7 @@ import Spinner from '../components/Spinner';
 import NameWithAvatar from '../components/NameWithAvatar';
 import { EmptyState, TableStateRow } from '../components/states';
 import { useConfirmDialog } from '../components/useConfirmDialog';
+import { useDiscardGuard } from '../components/useDiscardGuard';
 import FilterBar, { FilterField } from '../components/filters/FilterBar';
 import SearchFilter from '../components/filters/SearchFilter';
 import Pagination from '../components/Pagination';
@@ -85,6 +86,7 @@ export default function UsersPage() {
   const [editing, setEditing] = useState<User | null>(null);
   const [error, setError] = useState('');
   const [form, setForm] = useState<UserForm>(EMPTY_FORM);
+  const opened = useRef(JSON.stringify(EMPTY_FORM)); // what the dialog opened with: anything else is typed work
   const nameRef = useRef<HTMLInputElement>(null);
 
   const listParams = userListParams(filters);
@@ -105,12 +107,12 @@ export default function UsersPage() {
   const openAdd = () => {
     setEditing(null);
     setForm(EMPTY_FORM);
+    opened.current = JSON.stringify(EMPTY_FORM);
     setError('');
     setOpen(true);
   };
   const openEdit = (user: User) => {
-    setEditing(user);
-    setForm({
+    const values: UserForm = {
       name: user.name || '',
       email: user.email || '',
       role: user.role || 'staff',
@@ -119,7 +121,10 @@ export default function UsersPage() {
       slackUserId: user.slackUserId || '',
       canRunScraper: !!user.canRunScraper,
       password: '',
-    });
+    };
+    setEditing(user);
+    setForm(values);
+    opened.current = JSON.stringify(values);
     setError('');
     setOpen(true);
   };
@@ -146,6 +151,12 @@ export default function UsersPage() {
       },
       onError: (err) => setError(friendlyMessage(err, "Couldn't save the user. Try again.")),
     },
+  );
+
+  const [requestClose, discardDialog] = useDiscardGuard(
+    JSON.stringify(form) !== opened.current,
+    () => setOpen(false),
+    { open, busy: save.pending },
   );
 
   const onSubmit = (e: FormEvent) => {
@@ -366,9 +377,9 @@ export default function UsersPage() {
         </table>
       </div>
 
-      {!showListError && (
+      {(
         <Pagination
-          info={pagination}
+          info={listCurrent ? pagination : undefined}
           onPage={(page) => patchUrl({ page: String(page) })}
           pageSize={filters.size}
           onPageSize={(size) => patchUrl({ size: String(size) })}
@@ -379,13 +390,13 @@ export default function UsersPage() {
 
       <Modal
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={requestClose}
         title={editing ? 'Edit user' : 'New user'}
         busy={save.pending}
         initialFocus={nameRef}
         footer={
           <>
-            <Button variant="outline" onClick={() => setOpen(false)} disabled={save.pending}>
+            <Button variant="outline" onClick={requestClose} disabled={save.pending}>
               Cancel
             </Button>
             <Button type="submit" form={`${formId}-form`} busy={save.pending} busyLabel={editing ? 'Saving…' : 'Creating…'}>
@@ -535,6 +546,7 @@ export default function UsersPage() {
       </Modal>
 
       {confirmDialog}
+      {discardDialog}
     </div>
   );
 }

@@ -451,7 +451,7 @@ export default function GeneratedResumesPage() {
             </tr>
           </thead>
           <tbody className="row-divider">
-            {data && !failed ? (
+            {data && !failed && !(switching && jobs.length === 0) ? (
               jobs.length === 0 ? (
                 <tr>
                   <td colSpan={COLUMNS}>

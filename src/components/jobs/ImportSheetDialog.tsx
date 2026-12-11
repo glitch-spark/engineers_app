@@ -87,7 +87,7 @@ export default function ImportSheetDialog({ day, onClose, onImported }: { day: s
   return (
     <Modal open onClose={onClose} title="Import jobs from a sheet" busy={busy === 'import'}>
       {/* Enter in the link field previews it; once previewed, Enter imports. */}
-      <form className="space-y-3" onSubmit={(e) => {
+      <form className="space-y-3" noValidate onSubmit={(e) => {
         e.preventDefault();
         if (busy) return;
         if (!file && !preview && sheetUrl.trim()) void run({ sheetUrl: sheetUrl.trim() });
@@ -109,7 +109,13 @@ export default function ImportSheetDialog({ day, onClose, onImported }: { day: s
           <label htmlFor="sheet-url" className="form-label">Google Sheet link</label>
           <input id="sheet-url" className="input w-full" type="url" inputMode="url" autoComplete="off" spellCheck={false} enterKeyHint="go"
             value={sheetUrl} disabled={!!busy} placeholder="Link-shared Google Sheet"
-            onChange={(e) => { setSheetUrl(e.target.value); setFile(null); setPreview(null); setError(''); }} />
+            onChange={(e) => { setSheetUrl(e.target.value); setFile(null); setPreview(null); setError(''); }}
+            onKeyDown={(e) => {
+              // The submit button is disabled until a preview exists, so the browser would not submit on Enter.
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing || busy || preview || !sheetUrl.trim()) return;
+              e.preventDefault();
+              void run({ sheetUrl: sheetUrl.trim() });
+            }} />
           {sheetUrl.trim() && !preview && (
             <Button variant="outline" size="sm" className="mt-1" busy={busy === 'preview'} busyLabel="Reading the sheet…" disabled={!!busy}
               onClick={() => void run({ sheetUrl: sheetUrl.trim() })}>Preview</Button>

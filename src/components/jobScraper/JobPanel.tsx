@@ -195,17 +195,17 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
       <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void fixCompany(); }}>
         <label className="flex-1">
           <span className="form-label mb-1 block">New company name</span>
-          <input className="input w-full" value={fixing} onChange={(e) => setFixing(e.target.value)} maxLength={200} autoComplete="organization" />
+          <input className="input w-full" value={fixing} onChange={(e) => setFixing(e.target.value)} maxLength={200} autoComplete="off" />
         </label>
         <Button type="submit" busy={busy === 'fix'} busyLabel="Applying…" disabled={!!busy || !fixing.trim()}>Apply</Button>
       </form>
     )
   );
   // Jobs page: why the Description field is empty (loading / closed posting / failed load + Retry), the reason in words.
-  const failReason = desc.data?.reason ?? (desc.error ? friendlyMessage(desc.error, '') : '');
+  const failReason = (desc.data?.reason ?? (desc.error ? friendlyMessage(desc.error, '') : '')).replace(/\s*\(?HTTP \d{3}\)?/gi, '').trim();
   const descState = !job.description && (
     desc.isValidating ? <p role="status" className="mt-1 flex items-center gap-1.5 text-sm text-muted"><Spinner size="xs" className="text-sky-600 dark:text-sky-400" />Loading description…</p>
-    : desc.data?.status === 'closed' ? <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">This job looks closed: {desc.data.reason}</p>
+    : desc.data?.status === 'closed' ? <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">This job looks closed: {(desc.data.reason ?? '').replace(/\s*\(?HTTP \d{3}\)?/gi, '').trim()}</p>
     : (desc.data?.status === 'failed' || desc.error) ? (
       <p className="mt-1 break-words text-sm text-muted">
         Couldn't load the description{failReason ? ` (${failReason})` : ''} · <a className="link" href={safeHref(job.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>

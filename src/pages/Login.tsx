@@ -3,7 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { useAuth } from '../auth/useAuth';
 import { ApiError, takeLoginReturn } from '../api/client';
-import { messageOf, notify } from '../lib/notify';
+import { friendlyMessage, notify } from '../lib/notify';
 import AuthShell from '../components/auth/AuthShell';
 import Spinner from '../components/Spinner';
 
@@ -69,7 +69,7 @@ export default function LoginPage() {
       if (err instanceof ApiError && err.status === 401) {
         setError('Invalid username or password. Please try again.');
       } else {
-        setError(messageOf(err, 'An unexpected error occurred. Please try again.'));
+        setError(friendlyMessage(err, "Couldn't sign you in. Try again."));
       }
       setIsLoading(false);
       // The fields were only read-only (never disabled) while signing in, so focus is still in the form: put it on

@@ -97,7 +97,7 @@ export default function ResumePromptEvalPage() {
     () => (data && !listError ? runsForUser(data.runs, runFilters, isAdmin, profileIds) : []),
     [data, listError, runFilters, isAdmin, profileIds],
   );
-  const loading = !listError && (userPending || !data || (needsLookup && !lookup));
+  const loading = !listError && (userPending || !data || (needsLookup && !lookup) || (!current && runs.length === 0));
   const retryList = () => {
     void mutate();
     if (lookupError) void reloadLookup();

@@ -87,7 +87,8 @@ export default function InterviewsList({
   // SWR keeps the last page of rows when the key goes null; an invalid range shows none.
   const rows = (query ? (data?.interviews as Interview[] | undefined) : undefined) ?? [];
   const pagination = query ? data?.pagination : undefined;
-  const firstLoad = !!query && isLoading && !data;
+  // Also a new filter loading over a previous empty answer: say loading, not "no results".
+  const firstLoad = !!query && isLoading && (!data || rows.length === 0);
   // A failed request shows the error, never the empty state (that would read as "your interviews are gone").
   const failed = !!query && !!error && !isLoading;
   // Another page, sort or filter is on its way: the old rows stay, dimmed, and the pager keeps its place.

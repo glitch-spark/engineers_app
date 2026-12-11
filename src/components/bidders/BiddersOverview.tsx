@@ -19,6 +19,7 @@ import BiddersBand from './BiddersBand';
 import BiddersPerformanceTable from './BiddersPerformanceTable';
 import BiddersWeekTable from './BiddersWeekTable';
 import { PAY_POINTER } from '../../lib/bidsWords';
+import { useDataFor } from '../../lib/useDataFor';
 
 const CARD_KEY = 'bidders.card.open';
 
@@ -85,14 +86,18 @@ export default function BiddersOverview({
   };
   // The card and the platform's per-100 (Performance view only): this owner's bidders vs the platform over the same
   // period (its own request: the table never waits).
-  const insights = useSWR(
+  const insightsKey =
     lens !== 'performance' || !request || (isAdmin && !ownerId)
       ? null
-      : (['bid-insights', request.period, request.date ?? '', request.to ?? '', request.weeks ?? 1, ownerId] as const),
+      : (['bid-insights', request.period, request.date ?? '', request.to ?? '', request.weeks ?? 1, ownerId] as const);
+  const insights = useSWR(
+    insightsKey,
     () => api.getBidInsights({ ...request!, ownerId: ownerId || undefined }),
     // A period change keeps the band (folded or open) in place until the next one is in.
     { revalidateOnFocus: false, keepPreviousData: true },
   );
+  // After a failed period / owner change SWR still holds the previous one's numbers: not this period's answer.
+  const insightsCurrent = useDataFor(insightsKey, insights.data);
   // A day inside the shown period: the pay week's first report day (week mode), else the period's end.
   const anchor = data ? (data.payWeek?.days[0]?.day ?? data.end) : '';
   const shown = data ? data.bidders.filter((b) => matchesBidderSearch(b, search)) : [];
@@ -118,7 +123,7 @@ export default function BiddersOverview({
       ) : (
         <div className="refresh-region space-y-4" aria-busy={refreshing || undefined}>
           {/* The comparison band keeps its one-line place while it loads, so the table below doesn't jump. */}
-          {insightsOn && (insights.data ? (
+          {insightsOn && (insights.data && insightsCurrent ? (
             insights.data.mine && insights.data.platform && (
               <BiddersBand
                 insights={insights.data}

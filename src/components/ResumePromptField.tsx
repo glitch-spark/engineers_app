@@ -49,19 +49,24 @@ export default function ResumePromptField({
   // A profile's empty box falls back to the global prompt; at the global level (Shared prompts) there is nothing above it.
   const emptyNote = defaultSource === 'global' ? 'Leave empty to inherit.' : 'Leave empty to use no custom prompt.';
 
+  // Ask first, then run: a question inside the action would keep the button disabled and lose focus on close.
+  async function onLoad() {
+    if (
+      value.trim() &&
+      !(await confirm({
+        title: 'Replace the text with your global prompt?',
+        body: 'What is in this box now is replaced. Nothing is saved until you save the page.',
+        confirmLabel: 'Replace',
+        tone: 'default',
+      }))
+    ) {
+      return;
+    }
+    void loadDefault();
+  }
+
   const { run: loadDefault, pending: loadingDefault } = useAsyncAction(
     async () => {
-      if (
-        value.trim() &&
-        !(await confirm({
-          title: 'Replace the text with your global prompt?',
-          body: 'What is in this box now is replaced. Nothing is saved until you save the page.',
-          confirmLabel: 'Replace',
-          tone: 'default',
-        }))
-      ) {
-        return;
-      }
       const { user } = await api.getProfile();
       const text = (kind === 'screening' ? user.screeningPromptBody
         : kind === 'coverLetter' ? user.coverLetterPromptBody
@@ -88,7 +93,7 @@ export default function ResumePromptField({
           {defaultSource === 'global' && (
             <button
               type="button"
-              onClick={() => void loadDefault()}
+              onClick={() => void onLoad()}
               disabled={loadingDefault}
               aria-busy={loadingDefault || undefined}
               className="link-inline text-xs disabled:cursor-progress disabled:opacity-60"

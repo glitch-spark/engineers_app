@@ -149,4 +149,21 @@ describe('New transaction dialog', () => {
     expect(document.activeElement).toBe(amount);
     expect(api.createTransaction).not.toHaveBeenCalled();
   });
+
+  it('asks before discarding typed work on Escape; a clean dialog closes at once', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'New transaction' }));
+    let dialog = await screen.findByRole('dialog', { name: 'New transaction' });
+    fireEvent.change(within(dialog).getByLabelText(/^Amount/), { target: { value: '12' } });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'New transaction' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New transaction' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'New transaction' }));
+    dialog = await screen.findByRole('dialog', { name: 'New transaction' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New transaction' })).toBeNull());
+    expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull();
+  });
 });

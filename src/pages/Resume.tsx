@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ChevronDown, ChevronRight, FileDown } from 'lucide-react';
@@ -163,8 +163,31 @@ export default function ResumeGeneratorPage() {
   const [confirm, confirmDialog] = useConfirmDialog();
   const nameOf = (id: string) => accounts.find((a) => a._id === id)?.name || id;
 
-  const { run: queue, pending: submitting } = useAsyncAction(
-    async () => {
+  // Validate and check for duplicates (busy), then ask (not busy, so the Generate button can take focus back when the
+  // question closes), then queue (busy again).
+  const [checking, setChecking] = useState(false);
+  const generating = useRef(false);
+  async function generate() {
+    if (generating.current) return;
+    generating.current = true;
+    try {
+      setChecking(true);
+      let prepared: Awaited<ReturnType<typeof prepareGenerate>>;
+      try {
+        prepared = await prepareGenerate();
+      } finally {
+        setChecking(false);
+      }
+      if (!prepared) return;
+      if (prepared.ask && !(await prepared.ask())) return;
+      await queue(prepared.eligible, prepared.trimmedCompany);
+    } finally {
+      generating.current = false;
+    }
+  }
+
+  async function prepareGenerate() {
+    try {
       const eligible = accountIds.filter((id) => {
         const a = accounts.find((x) => x._id === id);
         return !!a && readyToGenerate(a, unitChoice);
@@ -172,7 +195,7 @@ export default function ResumeGeneratorPage() {
       if (eligible.length === 0) {
         setErrors({ profiles: 'Pick at least one profile whose Template-Prompt has an HTML template.' });
         setProfilesOpen(true);
-        return;
+        return null;
       }
       if (!company.trim() || !jobDescription.trim()) {
         setErrors({
@@ -180,7 +203,7 @@ export default function ResumeGeneratorPage() {
           jd: jobDescription.trim() ? undefined : 'Job description is required.',
         });
         document.getElementById(company.trim() ? `${fid}-jd` : `${fid}-company`)?.focus();
-        return;
+        return null;
       }
       setErrors({});
       setQueueFailures([]);
@@ -206,8 +229,7 @@ export default function ResumeGeneratorPage() {
         }),
       );
       const dups = dupChecks.filter((d): d is { id: string; name: string; count: number } => !!d);
-      if (dups.length > 0) {
-        const again = await confirm({
+      const ask = dups.length === 0 ? null : () => confirm({
           title: `Queue another resume for ${trimmedCompany}?`,
           body: (
             <>
@@ -224,9 +246,15 @@ export default function ResumeGeneratorPage() {
           confirmLabel: 'Queue anyway',
           tone: 'default',
         });
-        if (!again) return;
-      }
+      return { eligible, trimmedCompany, ask };
+    } catch (err) {
+      notify.error(err, "Couldn't queue the resumes");
+      return null;
+    }
+  }
 
+  const { run: queue, pending: queueing } = useAsyncAction(
+    async (eligible: string[], trimmedCompany: string) => {
       const results = await Promise.allSettled(
         eligible.map((id) =>
           api.enqueueResumeJob({
@@ -437,7 +465,7 @@ export default function ResumeGeneratorPage() {
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          void queue();
+          void generate();
         }}
         className="panel space-y-5 p-6"
       >
@@ -547,7 +575,7 @@ export default function ResumeGeneratorPage() {
             icon={<FileDown className="h-4 w-4" aria-hidden />}
             // Enabled with nothing ticked, so a click says what is missing; only no usable profile at all disables it.
             disabled={!accountsData || accounts.length === 0}
-            busy={submitting}
+            busy={checking || queueing}
             busyLabel="Queueing…"
           >
             Generate{accountIds.length > 0 && ` (${accountIds.length})`}

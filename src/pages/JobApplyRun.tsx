@@ -142,7 +142,7 @@ function Flags({ row, profileNames }: { row: JobApplyRow; profileNames: Record<s
   );
 }
 
-type RowsPage = Awaited<ReturnType<typeof api.listJobApplyRows>>;
+type RowsPage = Awaited<ReturnType<typeof api.listJobApplyRows>> & { _key?: string };
 
 export default function JobApplyRun() {
   const { runId = '' } = useParams();
@@ -211,11 +211,17 @@ export default function JobApplyRun() {
   }, [run, active, runId, refreshRun]);
   const polling = active || tailoringPending(run);
 
-  const { data: rowsData, error: rowsError, isLoading: rowsLoading, isValidating: rowsValidating, mutate: mutateRows } = useSWR(
-    run ? ['job-apply-rows', runId, view, appliedFilter, accountId, maxEmployees, page, pageSize, run.threshold] : null,
-    () => api.listJobApplyRows(runId, { view, applied: appliedFilter, accountId, maxEmployees, page, limit: pageSize }),
+  // The response carries the key it answers, so a failed filter or page change is not shown as the previous key's rows.
+  const rowsKey = run ? JSON.stringify(['job-apply-rows', runId, view, appliedFilter, accountId, maxEmployees, page, pageSize, run.threshold]) : null;
+  const { data: rowsRaw, error: rowsError, isLoading: rowsLoading, isValidating: rowsValidating, mutate: mutateRows } = useSWR<RowsPage>(
+    rowsKey,
+    () => api.listJobApplyRows(runId, { view, applied: appliedFilter, accountId, maxEmployees, page, limit: pageSize }).then((r) => ({ ...r, _key: rowsKey ?? '' })),
     { refreshInterval: polling ? 3000 : 0, keepPreviousData: true },
   );
+  const rowsStale = !!rowsRaw && rowsRaw._key !== rowsKey;
+  // Failed for this key with nothing of this key to show: error state, no rows, no pager.
+  const rowsFailed = !!rowsError && (!rowsRaw || rowsStale);
+  const rowsData = rowsFailed ? undefined : rowsRaw;
   const rows = useMemo(() => rowsData?.rows ?? [], [rowsData]);
   const pagination = rowsData?.pagination;
 
@@ -1034,9 +1040,9 @@ export default function JobApplyRun() {
           </div>
 
           <div className="table-wrap">
-            {rowsError && !rowsData ? (
+            {rowsFailed ? (
               <ErrorState compact title="Couldn't load the jobs" error={rowsError} onRetry={() => void mutateRows()} retrying={rowsValidating} />
-            ) : rowsLoading && rows.length === 0 ? (
+            ) : (rowsLoading || rowsStale) && rows.length === 0 ? (
               <p role="status" className="flex items-center gap-2 p-6 text-sm text-muted">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading jobs…
               </p>

@@ -29,6 +29,7 @@ import Button from '../components/Button';
 import Spinner from '../components/Spinner';
 import { EmptyState, TableStateRow } from '../components/states';
 import { useConfirmDialog } from '../components/useConfirmDialog';
+import { useDiscardGuard } from '../components/useDiscardGuard';
 import NameWithAvatar from '../components/NameWithAvatar';
 import PageHeader from '../components/PageHeader';
 import NetIncomeCard from '../components/dashboard/NetIncomeCard';
@@ -181,6 +182,7 @@ export default function TransactionsPage() {
     payerId: user?.id || '',
   });
   const [form, setForm] = useState<TxForm>(emptyForm);
+  const opened = useRef(JSON.stringify(form)); // what the dialog opened with: anything else is typed work
 
   const { data: hintsData } = useSWR(['tx-card-hints'], api.transactionCardHints);
   const cardHints = hintsData?.cards ?? [];
@@ -189,6 +191,7 @@ export default function TransactionsPage() {
   const openDialog = (tx: Tx | null, values: TxForm) => {
     setEditing(tx);
     setForm(values);
+    opened.current = JSON.stringify(values);
     setError('');
     setFieldErrors({});
     setOpen(true);
@@ -287,6 +290,12 @@ export default function TransactionsPage() {
       },
       onError: (err) => setError(friendlyMessage(err, "Couldn't save the transaction. Try again.")),
     },
+  );
+
+  const [requestClose, discardDialog] = useDiscardGuard(
+    JSON.stringify(form) !== opened.current,
+    () => setOpen(false),
+    { open, busy: save.pending },
   );
 
   const onSubmit = (e: FormEvent) => {
@@ -618,9 +627,9 @@ export default function TransactionsPage() {
         </table>
       </div>
 
-      {!showListError && (
+      {(
         <Pagination
-          info={pagination}
+          info={listCurrent ? pagination : undefined}
           onPage={(page) => patchUrl({ page: String(page) })}
           pageSize={filters.size}
           onPageSize={(size) => patchUrl({ size: String(size) })}
@@ -631,13 +640,13 @@ export default function TransactionsPage() {
 
       <Modal
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={requestClose}
         title={editing ? 'Edit transaction' : 'New transaction'}
         busy={save.pending}
         initialFocus={firstFieldRef}
         footer={
           <>
-            <Button variant="outline" onClick={() => setOpen(false)} disabled={save.pending}>
+            <Button variant="outline" onClick={requestClose} disabled={save.pending}>
               Cancel
             </Button>
             <Button type="submit" form={`${formId}-form`} busy={save.pending} busyLabel={editing ? 'Saving…' : 'Creating…'}>
@@ -831,6 +840,7 @@ export default function TransactionsPage() {
       </Modal>
 
       {confirmDialog}
+      {discardDialog}
     </div>
   );
 }

@@ -201,6 +201,16 @@ describe('FocusReview is a modal dialog', () => {
     await waitFor(() => expect(api.reviewBid).toHaveBeenCalledWith('x1', expect.objectContaining({ status: 'approved' })));
   });
 
+  it('the shortcuts keep working when focus has fallen to the page body', async () => {
+    vi.mocked(api.getBid).mockResolvedValue(pendingBid('x1'));
+    vi.mocked(api.reviewBid).mockResolvedValue(pendingBid('x1', { status: 'approved' }));
+    renderReview();
+    await screen.findByText('Job x1');
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(document.body, { key: 'a' });
+    await waitFor(() => expect(api.reviewBid).toHaveBeenCalledWith('x1', expect.objectContaining({ status: 'approved' })));
+  });
+
   it('Escape closes an open Reject first, then the review', async () => {
     const onExit = vi.fn();
     renderReview({ onExit });
