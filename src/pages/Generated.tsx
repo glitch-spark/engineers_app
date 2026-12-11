@@ -17,7 +17,7 @@ import { archivedLabel, filterProfiles } from '../lib/profileArchive';
 import { useDialog } from '../lib/useDialog';
 import { useUrlFilters } from '../lib/useUrlFilters';
 import {
-  GENERATED_CLEAR_KEYS, GENERATED_URL_DEFAULTS, generatedCanClear, generatedListParams, parseGeneratedValues,
+  GENERATED_CLEAR_KEYS, GENERATED_URL_DEFAULTS, generatedCanClear, generatedListParams, generatedRefreshMs, parseGeneratedValues,
   type GeneratedKey,
 } from '../lib/generatedFilters';
 import ResumeTabs from '../components/ResumeTabs';
@@ -136,7 +136,8 @@ export default function GeneratedResumesPage() {
   const { data, mutate, isLoading } = useSWR(
     ['resume-jobs-page', filters.page, filters.size, filters.profile, filters.company.trim(), filters.q.trim()] as const,
     () => api.listResumeJobs(generatedListParams(filters)),
-    { refreshInterval: 3000 },
+    // 3 s while something is queued or running, 30 s when idle: each refresh re-runs the search over the user's resumes.
+    { refreshInterval: (latest) => generatedRefreshMs(latest?.jobs) },
   );
 
   const jobs = useMemo(() => data?.jobs ?? EMPTY_JOBS, [data?.jobs]);

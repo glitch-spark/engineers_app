@@ -59,3 +59,17 @@ export function generatedCanClear(f: GeneratedFilters): boolean {
 
 /** What Clear puts back: the bar's own keys (the page, per-page size and the `job` deep link are not filters). */
 export const GENERATED_CLEAR_KEYS: GeneratedKey[] = ['profile', 'company', 'q'];
+
+/** Refresh rate while a resume is queued or in progress (its status and the auto-download depend on it). */
+export const POLL_ACTIVE_MS = 3000;
+/**
+ * Refresh rate when nothing is running. Every refresh re-runs the list search, which reads every resume of the user
+ * (a Job description search still scans them all), so an idle page must not repeat it every few seconds. A resume
+ * started elsewhere shows up within this time, sooner on mount and on window focus (SWR revalidates then).
+ */
+export const POLL_IDLE_MS = 30_000;
+
+/** `refreshInterval` for the list: fast while any listed resume is queued or in progress, slow otherwise. */
+export function generatedRefreshMs(jobs: ReadonlyArray<{ status: string }> | undefined): number {
+  return jobs?.some((j) => j.status === 'queued' || j.status === 'in_progress') ? POLL_ACTIVE_MS : POLL_IDLE_MS;
+}

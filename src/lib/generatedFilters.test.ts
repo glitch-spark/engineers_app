@@ -4,6 +4,9 @@ import {
   GENERATED_URL_DEFAULTS,
   generatedCanClear,
   generatedListParams,
+  generatedRefreshMs,
+  POLL_ACTIVE_MS,
+  POLL_IDLE_MS,
   parseGeneratedValues,
 } from './generatedFilters';
 
@@ -50,5 +53,16 @@ describe('Generated filters', () => {
     expect(generatedCanClear(parse({ company: 'a' }))).toBe(true);
     expect(generatedCanClear(parse({ q: 'a' }))).toBe(true);
     expect(generatedCanClear(parse({ company: '  ', q: ' ' }))).toBe(false);
+  });
+
+  it('polls fast only while a resume is queued or in progress, slowly otherwise', () => {
+    const at = (...statuses: string[]) => generatedRefreshMs(statuses.map((status) => ({ status })));
+    expect(at('completed', 'queued')).toBe(POLL_ACTIVE_MS);
+    expect(at('in_progress')).toBe(POLL_ACTIVE_MS);
+    expect(at('completed', 'failed')).toBe(POLL_IDLE_MS);
+    expect(at()).toBe(POLL_IDLE_MS);
+    expect(generatedRefreshMs(undefined)).toBe(POLL_IDLE_MS);
+    expect(POLL_ACTIVE_MS).toBe(3000);
+    expect(POLL_IDLE_MS).toBeGreaterThanOrEqual(30000); // a search pass reads every resume of the user: keep it rare
   });
 });
