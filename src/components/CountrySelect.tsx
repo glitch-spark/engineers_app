@@ -17,6 +17,8 @@ interface CountrySelectProps {
   /** Accessible name when there is no visible <label htmlFor>. */
   ariaLabel?: string;
   ariaLabelledBy?: string;
+  /** Read-only for now (e.g. while the pick is being saved): no typing, no list, no clear button. */
+  disabled?: boolean;
 }
 
 /**
@@ -33,6 +35,7 @@ export default function CountrySelect({
   id,
   ariaLabel,
   ariaLabelledBy,
+  disabled = false,
 }: CountrySelectProps) {
   const autoId = useId();
   const inputId = id ?? `country-${autoId}`;
@@ -69,8 +72,13 @@ export default function CountrySelect({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, activeIndex]);
 
+  // Disabled mid-pick (a save started): drop the list rather than leave it hanging open.
+  useEffect(() => {
+    if (disabled) close();
+  }, [disabled]);
+
   function openList() {
-    if (open) return;
+    if (open || disabled) return;
     const selectedIndex = value ? COUNTRIES.findIndex((c) => c.code === value) : -1;
     setQuery('');
     setActive(selectedIndex >= 0 ? selectedIndex : 0);
@@ -154,10 +162,11 @@ export default function CountrySelect({
         aria-activedescendant={open && options.length ? optionId(activeIndex) : undefined}
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
-        className={`input w-full text-sm min-h-[38px] ${showFlag ? '!pl-9' : ''} ${value ? '!pr-14' : '!pr-9'}`}
+        className={`input w-full text-sm min-h-[38px] ${showFlag ? 'pl-9' : ''} ${value && !disabled ? 'pr-14' : 'pr-9'}`}
         value={open ? query : selectedName}
         placeholder={placeholder}
         autoComplete="off"
+        disabled={disabled}
         onFocus={(e) => e.target.select()}
         onClick={openList}
         onChange={(e) => {
@@ -167,7 +176,7 @@ export default function CountrySelect({
         }}
         onKeyDown={onKeyDown}
       />
-      {value ? (
+      {value && !disabled ? (
         <button
           type="button"
           onClick={clear}
@@ -192,7 +201,7 @@ export default function CountrySelect({
           id={listId}
           role="listbox"
           aria-label="Countries"
-          className="absolute z-30 mt-1 max-h-56 w-full overflow-auto rounded-[10px] border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 shadow-lg py-1"
+          className="absolute z-30 mt-1 max-h-56 w-full overflow-auto overscroll-contain rounded-[10px] border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 shadow-lg py-1"
         >
           {options.length === 0 ? (
             <li className="px-3 py-2 text-sm text-muted">No matches</li>

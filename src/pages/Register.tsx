@@ -1,9 +1,10 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Loader2 } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import * as api from '../api/endpoints';
 import { messageOf } from '../lib/notify';
 import AuthShell from '../components/auth/AuthShell';
+import Spinner from '../components/Spinner';
 
 type Field = 'username' | 'email' | 'password' | 'confirmPassword';
 type FieldErrors = Partial<Record<Field, string>>;
@@ -22,10 +23,12 @@ export default function RegisterPage() {
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState('');
+  const formErrorRef = useRef<HTMLParagraphElement>(null);
   const navigate = useNavigate();
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (loading) return;
 
     const next: FieldErrors = {};
     if (!username.trim()) next.username = 'Enter a username.';
@@ -51,35 +54,26 @@ export default function RegisterPage() {
         ok?: boolean;
         pendingApproval?: boolean;
       };
-      if (res?.pendingApproval) {
-        navigate('/login?message=Registration submitted. An admin must approve your account before you can sign in.');
-      } else {
-        navigate('/login?message=Registration successful! Please sign in.');
-      }
+      // The sign-in page shows a fixed notice for this key (never text carried in the URL).
+      navigate('/login', { state: { notice: res?.pendingApproval ? 'pending' : 'registered' } });
     } catch (err) {
       setFormError(messageOf(err, 'Failed to register. Please try again.'));
-    } finally {
       setLoading(false);
+      // The fields stayed read-only (never disabled), so focus is still on the page: move it to the message.
+      requestAnimationFrame(() => formErrorRef.current?.focus());
     }
   };
 
   return (
-    <AuthShell
-      mode="register"
-      title="Create your account"
-      subtitle="Set up credentials for the Engineer workspace."
-      footer={
-        <p className="auth-footer">
-          By creating an account, you agree to our{' '}
-          <a href="#" className="auth-footer-link">Terms</a>
-          {' '}and{' '}
-          <a href="#" className="auth-footer-link">Privacy Policy</a>.
-        </p>
-      }
-    >
-      <form onSubmit={submit} className="space-y-5" noValidate>
+    <AuthShell mode="register" title="Create your account" subtitle="Set up credentials for the Engineer workspace.">
+      <form onSubmit={submit} className="space-y-5" noValidate aria-busy={loading || undefined}>
         {formError && (
-          <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+          <p
+            ref={formErrorRef}
+            role="alert"
+            tabIndex={-1}
+            className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700 outline-none"
+          >
             {formError}
           </p>
         )}
@@ -87,16 +81,21 @@ export default function RegisterPage() {
           <label htmlFor="username" className="auth-label">Username</label>
           <input
             id="username"
+            name="username"
             className="auth-input"
             placeholder="How you appear in the app"
             type="text"
             autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="next"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             required
             aria-invalid={errors.username ? true : undefined}
             aria-describedby={errors.username ? 'username-error' : undefined}
-            disabled={loading}
+            readOnly={loading}
           />
           <FieldError id="username-error" message={errors.username} />
         </div>
@@ -105,16 +104,19 @@ export default function RegisterPage() {
           <label htmlFor="email" className="auth-label">Email</label>
           <input
             id="email"
+            name="email"
             className="auth-input"
             placeholder="you@company.com"
             type="email"
             autoComplete="email"
+            spellCheck={false}
+            enterKeyHint="next"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
             aria-invalid={errors.email ? true : undefined}
             aria-describedby={errors.email ? 'email-error' : undefined}
-            disabled={loading}
+            readOnly={loading}
           />
           <FieldError id="email-error" message={errors.email} />
         </div>
@@ -124,16 +126,18 @@ export default function RegisterPage() {
             <label htmlFor="password" className="auth-label">Password</label>
             <input
               id="password"
+              name="password"
               className="auth-input"
               placeholder="Min. 8 characters"
               type="password"
               autoComplete="new-password"
+              enterKeyHint="next"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
               aria-invalid={errors.password ? true : undefined}
               aria-describedby={errors.password ? 'password-hint password-error' : 'password-hint'}
-              disabled={loading}
+              readOnly={loading}
             />
             <p id="password-hint" className="auth-muted text-xs">At least 8 characters.</p>
             <FieldError id="password-error" message={errors.password} />
@@ -142,26 +146,28 @@ export default function RegisterPage() {
             <label htmlFor="confirmPassword" className="auth-label">Confirm password</label>
             <input
               id="confirmPassword"
+              name="confirmPassword"
               className="auth-input"
               placeholder="Repeat password"
               type="password"
               autoComplete="new-password"
+              enterKeyHint="go"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               required
               aria-invalid={errors.confirmPassword ? true : undefined}
               aria-describedby={errors.confirmPassword ? 'confirmPassword-error' : undefined}
-              disabled={loading}
+              readOnly={loading}
             />
             <FieldError id="confirmPassword-error" message={errors.confirmPassword} />
           </div>
         </div>
 
-        <button type="submit" className="auth-btn-primary w-full" disabled={loading}>
+        <button type="submit" className="auth-btn-primary w-full" disabled={loading} aria-busy={loading || undefined}>
           {loading ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-              Creating account
+              <Spinner size="sm" />
+              Creating account…
             </>
           ) : (
             <>

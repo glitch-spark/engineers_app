@@ -1,5 +1,4 @@
-import { useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { useAuth } from '../auth/useAuth';
 import PublicPageLayout from '../components/auth/PublicPageLayout';
@@ -8,21 +7,18 @@ import { useDocumentTitle } from '../lib/useDocumentTitle';
 
 export default function Home() {
   const { user, ready } = useAuth();
-  const navigate = useNavigate();
   useDocumentTitle('Welcome');
-
-  useEffect(() => {
-    if (!ready) return;
-    if (user) navigate('/dashboard', { replace: true });
-  }, [user, ready, navigate]);
 
   if (!ready) {
     return (
       <div className="auth-shell auth-shell-simple flex min-h-[100dvh] items-center justify-center">
-        <LoadingSpinner text="Loading..." />
+        <LoadingSpinner text="Loading…" />
       </div>
     );
   }
+
+  // Signed in: straight to the dashboard, without showing the welcome card first.
+  if (user) return <Navigate to="/dashboard" replace />;
 
   return (
     <PublicPageLayout kicker="Engineer workspace">

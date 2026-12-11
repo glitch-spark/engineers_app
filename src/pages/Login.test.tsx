@@ -1,0 +1,65 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ApiError } from '../api/client';
+import { notify } from '../lib/notify';
+
+const auth = vi.hoisted(() => ({ login: vi.fn() }));
+vi.mock('../auth/useAuth', () => ({ useAuth: () => auth }));
+
+import LoginPage from './Login';
+
+// `notify` is a plain object: spying on its method is enough (no module mock).
+const toast = { success: vi.spyOn(notify, 'success').mockImplementation(() => '') };
+
+function renderAt(entry: string | { pathname: string; search?: string; state?: unknown }) {
+  render(
+    <MemoryRouter initialEntries={[entry]}>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/dashboard" element={<p>Dashboard</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => auth.login.mockReset());
+afterEach(() => {
+  cleanup();
+  toast.success.mockClear();
+});
+
+describe('Sign in', () => {
+  it('a ?message= in the link is never shown as an official message', () => {
+    renderAt('/login?message=Your%20account%20was%20upgraded.%20Call%20us');
+    expect(screen.queryByText(/account was upgraded/)).toBeNull();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('shows the notice the sign-up page passes along (not as a success toast)', () => {
+    renderAt({ pathname: '/login', state: { notice: 'pending' } });
+    expect(screen.getByRole('status').textContent).toMatch(/An admin must approve your account/);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('keeps the fields focusable while signing in and puts focus back after a wrong password', async () => {
+    let fail: () => void = () => {};
+    auth.login.mockImplementation(() => new Promise((_resolve, reject) => {
+      fail = () => reject(new ApiError(401, null, 'Invalid credentials'));
+    }));
+    renderAt('/login');
+    const password = screen.getByLabelText('Password') as HTMLInputElement;
+    fireEvent.change(screen.getByLabelText('Username or email'), { target: { value: 'sam' } });
+    fireEvent.change(password, { target: { value: 'wrong-pass' } });
+    password.focus();
+    fireEvent.submit(password.closest('form')!);
+    expect(password.disabled).toBe(false);
+    expect(password.readOnly).toBe(true);
+    expect(screen.getByRole('button', { name: 'Signing in…' }).getAttribute('aria-busy')).toBe('true');
+    fail();
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(password));
+    expect(password.readOnly).toBe(false);
+  });
+});

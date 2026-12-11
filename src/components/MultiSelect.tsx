@@ -18,6 +18,8 @@ interface MultiSelectProps {
   ariaLabel?: string;
   ariaLabelledBy?: string;
   emptyText?: string;
+  /** Chip text for a picked value that is no longer among the options (e.g. "Unknown user"). */
+  unknownLabel?: string;
 }
 
 export default function MultiSelect({
@@ -30,6 +32,7 @@ export default function MultiSelect({
   ariaLabel,
   ariaLabelledBy,
   emptyText = 'No matches',
+  unknownLabel = 'Unknown',
 }: MultiSelectProps) {
   const autoId = useId();
   const inputId = id ?? `multiselect-${autoId}`;
@@ -104,7 +107,7 @@ export default function MultiSelect({
       }}
     >
       <div
-        className={`input flex flex-wrap items-center gap-1.5 !py-1.5 cursor-text focus-within:border-sky-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-sky-600 dark:focus-within:border-sky-400 dark:focus-within:bg-zinc-900 dark:focus-within:ring-sky-400 ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
+        className={`input flex flex-wrap items-center gap-1.5 py-1.5 cursor-text focus-within:border-sky-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-sky-600 dark:focus-within:border-sky-400 dark:focus-within:bg-zinc-900 dark:focus-within:ring-sky-400 ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
         onClick={() => {
           if (disabled) return;
           inputRef.current?.focus();
@@ -112,7 +115,7 @@ export default function MultiSelect({
         }}
       >
         {value.map((v) => {
-          const label = byValue.get(v)?.label ?? 'Unknown user';
+          const label = byValue.get(v)?.label ?? unknownLabel;
           return (
             <span
               key={v}
@@ -165,7 +168,7 @@ export default function MultiSelect({
           id={listId}
           role="listbox"
           aria-multiselectable="true"
-          className="absolute left-0 right-0 z-10 mt-1 max-h-56 overflow-auto rounded-xl border border-zinc-200 bg-white p-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
+          className="absolute left-0 right-0 z-10 mt-1 max-h-56 overflow-auto overscroll-contain rounded-xl border border-zinc-200 bg-white p-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
         >
           {filtered.length === 0 ? (
             <li className="px-3 py-2 text-xs text-faint">{emptyText}</li>

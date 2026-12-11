@@ -1,11 +1,18 @@
 import useSWR from 'swr';
-import { useState, useEffect, useId, useMemo } from 'react';
+import { useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import Modal from '../components/Modal';
 import Select from '../components/Select';
-import { Pencil, Trash2, Plus, Users, UserCheck, UserX, Shield, Check, CalendarCheck } from 'lucide-react';
+import { Pencil, Trash2, Plus, Users as UsersIcon, UserCheck, UserX, Shield, Check, CalendarCheck } from 'lucide-react';
 import * as api from '../api/endpoints';
-import { notify, messageOf } from '../lib/notify';
+import { friendlyMessage, notify } from '../lib/notify';
+import { formatDate } from '../lib/dates';
+import { useAsyncAction } from '../lib/useAsyncAction';
 import PageHeader from '../components/PageHeader';
+import Button from '../components/Button';
+import Spinner from '../components/Spinner';
+import NameWithAvatar from '../components/NameWithAvatar';
+import { EmptyState, ErrorState, TableStateRow } from '../components/states';
+import { useConfirmDialog } from '../components/useConfirmDialog';
 import FilterBar, { FilterField } from '../components/filters/FilterBar';
 import SearchFilter from '../components/filters/SearchFilter';
 import Pagination from '../components/Pagination';
@@ -32,131 +39,158 @@ interface User {
   slackUserId?: string | null;
 }
 
+type UserForm = {
+  name: string;
+  email: string;
+  role: string;
+  phone: string;
+  birthday: string;
+  slackUserId: string;
+  canRunScraper: boolean;
+};
+
+const EMPTY_FORM: UserForm = { name: '', email: '', role: 'staff', phone: '', birthday: '', slackUserId: '', canRunScraper: false };
+const COLUMNS = 6;
+
 const ROLE_OPTIONS = USER_ROLE_OPTIONS;
 const roleLabel = (role: string) => ROLE_OPTIONS.find((o) => o.value === role)?.label ?? role;
 
+/** Elevated roles (admin, interview manager) in the accent colour, staff neutral; the icon and the word tell them
+ *  apart (never colour alone). */
+function RoleBadge({ role }: { role: string }) {
+  const icon = role === 'admin' ? <Shield className="h-3.5 w-3.5" aria-hidden />
+    : role === 'interview_manager' ? <CalendarCheck className="h-3.5 w-3.5" aria-hidden />
+      : <UsersIcon className="h-3.5 w-3.5" aria-hidden />;
+  return (
+    <span className={`${role === 'admin' || role === 'interview_manager' ? 'badge-info' : 'badge-neutral'} gap-1`}>
+      {icon}
+      {roleLabel(role)}
+    </span>
+  );
+}
+
+const displayName = (u: User) => u.name || u.email;
+
 export default function UsersPage() {
   const filterId = useId();
+  const formId = useId();
   const [urlValues, patchUrl] = useUrlFilters(USER_URL_DEFAULTS);
   const filters = useMemo(() => parseUserValues(urlValues), [urlValues]);
   const canClear = userCanClear(filters);
+  const [confirm, confirmDialog] = useConfirmDialog();
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [form, setForm] = useState<UserForm>(EMPTY_FORM);
+  const nameRef = useRef<HTMLInputElement>(null);
 
-  const [form, setForm] = useState({
-    name: '',
-    email: '',
-    role: 'staff',
-    phone: '',
-    birthday: '',
-    slackUserId: '',
-    canRunScraper: false,
-  });
-
-  const { data, mutate, isLoading } = useSWR(
-    ['users', filters.q, filters.role, filters.status, filters.page, filters.size] as const,
-    () => api.listUsers(userListParams(filters)),
+  const listParams = userListParams(filters);
+  const listKey = JSON.stringify(listParams);
+  // A page or filter change keeps the rows on screen (dimmed, busy) until the next ones arrive; each answer carries
+  // the request it answers, so the page can tell the current rows from the previous ones.
+  const { data, error: listError, isLoading, isValidating, mutate } = useSWR(
+    ['users', listKey] as const,
+    async () => ({ ...(await api.listUsers(listParams)), forKey: listKey }),
+    { keepPreviousData: true },
   );
+  const listCurrent = data?.forKey === listKey;
+  const firstLoad = !data && !listError;
+  const refreshing = !!data && isLoading;
+  const showListError = !!listError && !listCurrent;
 
-  useEffect(() => {
-    if (editing) {
-      setForm({
-        name: editing.name || '',
-        email: editing.email || '',
-        role: editing.role || 'staff',
-        phone: editing.phone || '',
-        birthday: editing.birthday ? new Date(editing.birthday).toISOString().slice(0, 10) : '',
-        slackUserId: editing.slackUserId || '',
-        canRunScraper: !!editing.canRunScraper,
-      });
-    } else {
-      setForm({ name: '', email: '', role: 'staff', phone: '', birthday: '', slackUserId: '', canRunScraper: false });
-    }
-  }, [editing]);
-
-  const openAdd = () => { setEditing(null); setError(''); setOpen(true); };
-  const openEdit = (user: User) => { setEditing(user); setError(''); setOpen(true); };
-
-  const save = async () => {
+  // The form is filled when the dialog opens (never from the previous user), and empty for a new user.
+  const openAdd = () => {
+    setEditing(null);
+    setForm(EMPTY_FORM);
     setError('');
-    setSaving(true);
-    try {
+    setOpen(true);
+  };
+  const openEdit = (user: User) => {
+    setEditing(user);
+    setForm({
+      name: user.name || '',
+      email: user.email || '',
+      role: user.role || 'staff',
+      phone: user.phone || '',
+      birthday: user.birthday ? new Date(user.birthday).toISOString().slice(0, 10) : '',
+      slackUserId: user.slackUserId || '',
+      canRunScraper: !!user.canRunScraper,
+    });
+    setError('');
+    setOpen(true);
+  };
+
+  const save = useAsyncAction(
+    async () => {
       if (editing) {
         await api.updateUser(editing._id, { ...form, slackUserId: form.slackUserId.trim() || null });
-        notify.success(`User "${form.name || form.email}" updated`);
       } else {
         const { slackUserId: _slackUserId, canRunScraper: _canRunScraper, ...fields } = form; // set on edit, once the user exists
         await api.createUser(fields);
-        notify.success(`User "${form.name || form.email}" created`);
       }
-      await mutate();
-      setOpen(false);
-    } catch (e) {
-      setError(messageOf(e, 'Failed to save user'));
-    } finally {
-      setSaving(false);
-    }
+      return { name: form.name || form.email, created: !editing };
+    },
+    {
+      success: (r) => (r.created ? `User "${r.name}" created` : `User "${r.name}" updated`),
+      // Shown in the dialog (it stays open), not as a toast as well.
+      error: false,
+      onSuccess: () => {
+        setOpen(false);
+        setForm(EMPTY_FORM);
+        void mutate();
+      },
+      onError: (err) => setError(friendlyMessage(err, "Couldn't save the user. Try again.")),
+    },
+  );
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    void save.run();
   };
 
-  const remove = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this user? This action cannot be undone.')) return;
-    try {
-      await api.deleteUser(id);
-      notify.success('User deleted');
-      await mutate();
-    } catch (e) {
-      notify.error(e, 'Failed to delete user');
-    }
+  const remove = async (user: User) => {
+    const done = await confirm({
+      title: `Delete ${displayName(user)}?`,
+      body: <p>Their account is deleted and they can't sign in any more. This can't be undone.</p>,
+      confirmLabel: 'Delete user',
+      tone: 'danger',
+      action: () => api.deleteUser(user._id),
+    });
+    if (!done) return;
+    notify.success('User deleted');
+    void mutate();
   };
 
   const approve = async (user: User) => {
-    if (!confirm(`Approve ${user.name || user.email}? They will be able to log in.`)) return;
-    try {
-      await api.approveUser(user._id);
-      notify.success(`${user.name || user.email} approved`);
-      await mutate();
-    } catch (e) {
-      notify.error(e, 'Failed to approve user');
-    }
+    const done = await confirm({
+      title: `Approve ${displayName(user)}?`,
+      body: <p>They will be able to sign in.</p>,
+      confirmLabel: 'Approve user',
+      tone: 'default',
+      action: () => api.approveUser(user._id),
+    });
+    if (!done) return;
+    notify.success(`${displayName(user)} approved`);
+    void mutate();
   };
 
   const clearFilters = () => {
     patchUrl(Object.fromEntries(USER_CLEAR_KEYS.map((k) => [k, undefined])) as Partial<Record<UserKey, string>>);
   };
 
-  const getRoleBadgeColor = (role: string) => {
-    switch (role) {
-      case 'admin': return 'bg-red-100 text-red-800 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800';
-      case 'interview_manager': return 'bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800';
-      case 'staff': return 'bg-green-100 text-green-800 border-green-200 dark:bg-green-950/40 dark:text-green-300 dark:border-green-800';
-      default: return 'bg-zinc-100 dark:bg-zinc-800 text-strong border-zinc-200 dark:border-zinc-700';
-    }
-  };
-
-  const getRoleIcon = (role: string) => {
-    switch (role) {
-      case 'admin': return <Shield size={16} aria-hidden />;
-      case 'interview_manager': return <CalendarCheck size={16} aria-hidden />;
-      case 'staff': return <Users size={16} aria-hidden />;
-      default: return <Users size={16} aria-hidden />;
-    }
-  };
-
   const users = (data?.users as unknown as User[]) || [];
   const pagination = data?.pagination;
+
+  /** An action slot that keeps its place when the action doesn't apply to the row (docs/ui-ux-guidelines.md §9). */
+  const iconBtn = 'h-8 w-8 p-0';
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Users"
-        action={
-          <button type="button" className="btn" onClick={openAdd}>
-            <Plus size={16} className="mr-2" aria-hidden /> Add User
-          </button>
-        }
+        action={<Button icon={<Plus className="h-4 w-4" aria-hidden />} onClick={openAdd}>New user</Button>}
       />
 
       <FilterBar canClear={canClear} onClear={clearFilters}>
@@ -179,164 +213,210 @@ export default function UsersPage() {
           />
         </FilterField>
         <SearchFilter value={filters.q} onChange={(q) => patchUrl({ q })} placeholder="Search users…" />
+        {/* The next page or filter is on its way (the rows below are dimmed meanwhile). */}
+        <span className="flex h-[38px] w-4 items-center" aria-hidden="true">
+          {refreshing && <Spinner size="sm" className="text-sky-600 dark:text-sky-400" />}
+        </span>
       </FilterBar>
 
-      {pagination && (
-        <div className="text-sm text-muted" role="status">
-          {canClear ? (
-            <span>Found {pagination.total} user{pagination.total !== 1 ? 's' : ''} matching your criteria</span>
-          ) : (
-            <span>Showing {pagination.total} user{pagination.total !== 1 ? 's' : ''} total</span>
-          )}
+      {/* Space kept from the first paint, so the table doesn't move when the count arrives. */}
+      <div className="min-h-[1.25rem] text-sm text-muted" role="status">
+        {pagination && listCurrent && !showListError && (
+          canClear
+            ? <>Found {pagination.total} user{pagination.total !== 1 ? 's' : ''} matching your filters</>
+            : <>Showing {pagination.total} user{pagination.total !== 1 ? 's' : ''} total</>
+        )}
+      </div>
+
+      {listError && listCurrent && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-700 dark:text-red-400">
+          Couldn't refresh the list; these rows may be out of date.
+          <Button variant="outline" size="sm" onClick={() => void mutate()} busy={isValidating} busyLabel="Retrying…">
+            Retry
+          </Button>
         </div>
       )}
 
-      <div className="table-wrap">
+      <div
+        className="table-wrap refresh-region"
+        role="region"
+        aria-label="Users"
+        // Keyboard users can scroll the wide table (Modern Web Guidance `responsive-table`).
+        tabIndex={0}
+        aria-busy={refreshing || undefined}
+      >
         <table className="min-w-full text-sm">
           <thead className="table-head">
             <tr>
-              <th className="px-4 py-3 font-medium text-strong">User</th>
-              <th className="px-4 py-3 font-medium text-strong">Role</th>
-              <th className="px-4 py-3 font-medium text-strong">Status</th>
-              <th className="px-4 py-3 font-medium text-strong">Slack ID</th>
-              <th className="px-4 py-3 font-medium text-strong">Created</th>
-              <th className="px-4 py-3 font-medium text-strong w-32">Actions</th>
+              <th className="px-4 py-2.5">User</th>
+              <th className="px-4 py-2.5">Role</th>
+              <th className="px-4 py-2.5">Status</th>
+              <th className="px-4 py-2.5">Slack ID</th>
+              <th className="px-4 py-2.5">Created</th>
+              <th className="px-4 py-2.5 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="row-divider">
-            {isLoading ? (
+            {showListError ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-muted">
-                  <div role="status" className="flex items-center justify-center">
-                    <div className="spinner spinner-md mr-3" aria-hidden></div>
-                    Loading users...
-                  </div>
+                <td colSpan={COLUMNS}>
+                  <ErrorState compact title="Couldn't load users" error={listError} onRetry={() => void mutate()} retrying={isValidating} />
                 </td>
               </tr>
+            ) : firstLoad ? (
+              <TableStateRow colSpan={COLUMNS} loading skeletonRows={5} />
             ) : users.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-muted">
+                <td colSpan={COLUMNS}>
                   {canClear ? (
-                    <div>
-                      <p>No users found matching your search criteria.</p>
-                      <p className="text-sm mt-1">Try adjusting your search terms or filters.</p>
-                    </div>
+                    <EmptyState
+                      compact
+                      title="No users match these filters"
+                      action={<Button variant="outline" size="sm" onClick={clearFilters}>Clear filters</Button>}
+                    />
                   ) : (
-                    <div>
-                      <p>No users found.</p>
-                      <p className="text-sm mt-1">Get started by adding your first user.</p>
-                    </div>
+                    <EmptyState compact title="No users yet" description="People who create an account show up here for approval." />
                   )}
                 </td>
               </tr>
             ) : (
-              users.map(user => (
-                <tr key={user._id} className="table-row transition-colors">
-                  <td className="px-4 py-4">
-                    <div className="flex items-center">
-                      <div className="h-10 w-10 rounded-full bg-zinc-200 dark:bg-zinc-700 flex items-center justify-center mr-3">
-                        {user.image ? (
-                          <img src={user.image} alt="" className="h-10 w-10 rounded-full object-cover" />
-                        ) : (
-                          <span className="text-muted font-medium">
-                            {user.name ? user.name.charAt(0).toUpperCase() : user.email.charAt(0).toUpperCase()}
-                          </span>
+              users.map((user) => {
+                const name = displayName(user);
+                return (
+                  <tr key={user._id} className="table-row">
+                    <td className="px-4 py-2.5">
+                      <div className="min-w-0">
+                        <NameWithAvatar name={user.name || 'Unnamed user'} imageUrl={user.image} className="max-w-[16rem] font-medium text-strong" />
+                        {/* Lines up with the name, past the 24 px avatar and its gap. */}
+                        <div className="truncate pl-8 text-xs text-muted">{user.email}</div>
+                      </div>
+                    </td>
+
+                    <td className="px-4 py-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <RoleBadge role={user.role} />
+                        {user.canRunScraper && user.role === 'staff' && (
+                          <span className="text-xs text-muted" title="Can use Run now on the job scraper">Runs scraper</span>
                         )}
                       </div>
-                      <div>
-                        <div className="font-medium text-strong">{user.name || 'Unnamed User'}</div>
-                        <div className="text-muted text-xs">{user.email}</div>
+                    </td>
+
+                    <td className="px-4 py-2.5">
+                      {user.isActive === false ? (
+                        <span className="badge-warning gap-1">
+                          <UserX className="h-3.5 w-3.5" aria-hidden />
+                          Pending approval
+                        </span>
+                      ) : (
+                        <span className="badge-success gap-1">
+                          <UserCheck className="h-3.5 w-3.5" aria-hidden />
+                          Active
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="px-4 py-2.5">
+                      {user.slackUserId ? (
+                        <span className="font-mono select-all">{user.slackUserId}</span>
+                      ) : (
+                        <span className="text-muted">Not set</span>
+                      )}
+                    </td>
+
+                    <td className="px-4 py-2.5 whitespace-nowrap text-muted">{formatDate(user.createdAt)}</td>
+
+                    <td className="px-4 py-2.5">
+                      <div className="flex justify-end gap-1">
+                        {user.isActive === false ? (
+                          <Button
+                            variant="success"
+                            size="sm"
+                            className={iconBtn}
+                            icon={<Check className="h-4 w-4" aria-hidden />}
+                            onClick={() => void approve(user)}
+                            title="Approve: allow sign-in"
+                            aria-label={`Approve ${name}`}
+                          />
+                        ) : (
+                          <span className="inline-block h-8 w-8" aria-hidden="true" />
+                        )}
+                        <Button
+                          variant="icon"
+                          className={iconBtn}
+                          icon={<Pencil className="h-4 w-4" aria-hidden />}
+                          onClick={() => openEdit(user)}
+                          title="Edit user"
+                          aria-label={`Edit ${name}`}
+                        />
+                        <Button
+                          variant="icon"
+                          className={`${iconBtn} hover:text-red-700 dark:hover:text-red-400`}
+                          icon={<Trash2 className="h-4 w-4" aria-hidden />}
+                          onClick={() => void remove(user)}
+                          title="Delete user"
+                          aria-label={`Delete ${name}`}
+                        />
                       </div>
-                    </div>
-                  </td>
-
-                  <td className="px-4 py-4">
-                    <div className="flex items-center">
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border ${getRoleBadgeColor(user.role)}`}>
-                        {getRoleIcon(user.role)}
-                        <span className="ml-1">{roleLabel(user.role)}</span>
-                      </span>
-                      {user.canRunScraper && user.role === 'staff' && (
-                        <span className="ml-2 text-xs text-muted" title="Can use Run now on the job scraper">Runs scraper</span>
-                      )}
-                    </div>
-                  </td>
-
-                  <td className="px-4 py-4">
-                    {user.isActive === false ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
-                        <UserX size={12} aria-hidden />
-                        Pending approval
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border bg-green-100 text-green-800 border-green-200 dark:bg-green-950/40 dark:text-green-300 dark:border-green-800">
-                        <UserCheck size={12} aria-hidden />
-                        Active
-                      </span>
-                    )}
-                  </td>
-
-                  <td className="px-4 py-4 text-sm">
-                    {user.slackUserId ? (
-                      <span className="font-mono select-all">{user.slackUserId}</span>
-                    ) : (
-                      <span className="text-muted" title="Not set: Slack messages show their name without a ping">—</span>
-                    )}
-                  </td>
-
-                  <td className="px-4 py-4 text-muted text-sm">
-                    {user.createdAt ? new Date(user.createdAt).toLocaleDateString() : '—'}
-                  </td>
-
-                  <td className="px-4 py-4">
-                    <div className="flex gap-2">
-                      {user.isActive === false && (
-                        <button
-                          className="btn-success btn-sm"
-                          onClick={() => approve(user)}
-                          title="Approve user — allow login"
-                          aria-label={`Approve ${user.name || user.email} — allow login`}
-                        >
-                          <Check size={14} aria-hidden />
-                        </button>
-                      )}
-                      <button className="btn-icon" onClick={() => openEdit(user)} title="Edit User" aria-label={`Edit ${user.name || user.email}`}>
-                        <Pencil size={14} aria-hidden />
-                      </button>
-                      <button className="btn-icon hover:text-red-600" onClick={() => remove(user._id)} title="Delete User" aria-label={`Delete ${user.name || user.email}`}>
-                        <Trash2 size={14} aria-hidden />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
       </div>
 
-      <Pagination
-        info={pagination}
-        onPage={(page) => patchUrl({ page: String(page) })}
-        pageSize={filters.size}
-        onPageSize={(size) => patchUrl({ size: String(size) })}
-        label="Users pagination"
-      />
+      {!showListError && (
+        <Pagination
+          info={pagination}
+          onPage={(page) => patchUrl({ page: String(page) })}
+          pageSize={filters.size}
+          onPageSize={(size) => patchUrl({ size: String(size) })}
+          label="Users pagination"
+          loading={isLoading}
+        />
+      )}
 
-      <Modal open={open} onClose={() => setOpen(false)} title={editing ? 'Edit User' : 'Add New User'}>
-        <div className="space-y-4">
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={editing ? 'Edit user' : 'New user'}
+        busy={save.pending}
+        initialFocus={nameRef}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setOpen(false)} disabled={save.pending}>
+              Cancel
+            </Button>
+            <Button type="submit" form={`${formId}-form`} busy={save.pending} busyLabel={editing ? 'Saving…' : 'Creating…'}>
+              {editing ? 'Save changes' : 'Create user'}
+            </Button>
+          </>
+        }
+      >
+        {/* An admin types someone else's details here: autocomplete="off" keeps the admin's own data out. */}
+        <form id={`${formId}-form`} className="space-y-4" onSubmit={onSubmit} autoComplete="off">
+          {!editing && (
+            <p className="banner-info text-sm text-body">
+              People added here get no password, so they can't sign in, and their email can no longer be used to
+              sign up. To give someone access, ask them to create an account on the sign-up page, then approve them
+              in this list.
+            </p>
+          )}
           {error && (
-            <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded text-red-700 text-sm dark:bg-red-950/40 dark:border-red-900/50 dark:text-red-400">
+            <p role="alert" className="alert-error break-words">
               {error}
-            </div>
+            </p>
           )}
 
           <div>
-            <label className="block text-sm font-medium mb-2 text-body" htmlFor="user-name">Full Name</label>
+            <label className="form-label mb-1 block" htmlFor="user-name">Full name</label>
             <input
+              ref={nameRef}
               id="user-name"
               className="input w-full"
               type="text"
+              autoComplete="off"
               placeholder="Enter full name"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -344,19 +424,21 @@ export default function UsersPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2 text-body" htmlFor="user-email">Email Address</label>
+            <label className="form-label mb-1 block" htmlFor="user-email">Email</label>
             <input
               id="user-email"
               aria-describedby={editing ? 'user-email-note' : undefined}
               className="input w-full"
               type="email"
-              placeholder="Enter email address"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="name@company.com"
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
-              disabled={!!editing}
+              readOnly={!!editing}
             />
             {editing && (
-              <p id="user-email-note" className="text-xs text-muted mt-1">Email address cannot be changed for existing users</p>
+              <p id="user-email-note" className="hint mt-1">The email of an existing user can't be changed.</p>
             )}
           </div>
 
@@ -366,9 +448,10 @@ export default function UsersPage() {
               value={form.role}
               onChange={(value) => setForm({ ...form, role: value })}
               options={ROLE_OPTIONS}
+              ariaDescribedBy={form.role === 'interview_manager' ? 'user-role-note' : undefined}
             />
             {form.role === 'interview_manager' && (
-              <p className="text-xs text-muted mt-1">
+              <p id="user-role-note" className="hint mt-1">
                 Tagged on every caller interview in Slack and can view all interviews.
               </p>
             )}
@@ -387,7 +470,7 @@ export default function UsersPage() {
 
           {editing && (
             <div>
-              <label className="block text-sm font-medium mb-2 text-body" htmlFor="user-slack-id">Slack member ID</label>
+              <label className="form-label mb-1 block" htmlFor="user-slack-id">Slack member ID</label>
               <input
                 id="user-slack-id"
                 className="input w-full font-mono uppercase"
@@ -398,18 +481,19 @@ export default function UsersPage() {
                 onChange={(e) => setForm({ ...form, slackUserId: e.target.value })}
                 aria-describedby="user-slack-id-note"
               />
-              <p id="user-slack-id-note" className="text-xs text-muted mt-1">
+              <p id="user-slack-id-note" className="hint mt-1">
                 In Slack: their profile → <strong>⋮</strong> → <strong>Copy member ID</strong>. Leave blank to clear.
               </p>
             </div>
           )}
 
           <div>
-            <label className="block text-sm font-medium mb-2 text-body" htmlFor="user-phone">Phone Number</label>
+            <label className="form-label mb-1 block" htmlFor="user-phone">Phone</label>
             <input
               id="user-phone"
               className="input w-full"
               type="tel"
+              autoComplete="off"
               placeholder="Enter phone number"
               value={form.phone}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
@@ -417,26 +501,20 @@ export default function UsersPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2 text-body" htmlFor="user-birthday">Birthday</label>
+            <label className="form-label mb-1 block" htmlFor="user-birthday">Birthday</label>
             <input
               id="user-birthday"
               className="input w-full"
               type="date"
+              autoComplete="off"
               value={form.birthday}
               onChange={(e) => setForm({ ...form, birthday: e.target.value })}
             />
           </div>
-
-          <div className="flex gap-3 justify-end pt-4 border-t">
-            <button type="button" className="btn" onClick={() => setOpen(false)}>
-              Cancel
-            </button>
-            <button type="button" className="btn btn-primary" onClick={save} disabled={saving}>
-              {saving ? 'Saving...' : (editing ? 'Update User' : 'Create User')}
-            </button>
-          </div>
-        </div>
+        </form>
       </Modal>
+
+      {confirmDialog}
     </div>
   );
 }

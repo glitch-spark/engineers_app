@@ -26,7 +26,7 @@ export const big = (text: string, muted = false) => (
   <div className={`text-lg font-semibold tabular-nums ${muted ? 'text-muted' : 'text-strong'}`}>{text}</div>
 );
 
-export const sub = (text: string) => <div className="text-[11px] text-muted">{text}</div>;
+export const sub = (text: string) => <div className="text-micro text-muted">{text}</div>;
 
 /** `Yours X · All Y` under a card, with ▲ / ▼ against `cueAgainst` (All when loaded, else Yours; Bids: Yours only).
  * Parts with no value are left out; All shows a skeleton while it loads. */
@@ -42,11 +42,18 @@ export function CompareLine({ mine, yours, all, bench, fmt, cueAgainst = 'all' }
   const Icon = mine == null || against == null ? null : mine > against ? TrendingUp : mine < against ? TrendingDown : null;
   const parts: ReactNode[] = [];
   if (yours != null) parts.push(<span key="y">Yours {fmt(yours)}</span>);
-  if (bench.loading) parts.push(<span key="a" className="skeleton inline-block h-3 w-12 align-middle" aria-label="Loading all profiles" />);
-  else if (all != null) parts.push(<span key="a">All {fmt(all)}</span>);
+  if (bench.loading) {
+    // A label on a bare span is never read out: the bar is decorative and the words are sr-only text.
+    parts.push(
+      <span key="a">
+        <span className="skeleton inline-block h-3 w-12 animate-pulse align-middle" aria-hidden="true" />
+        <span className="sr-only">All profiles loading</span>
+      </span>,
+    );
+  } else if (all != null) parts.push(<span key="a">All {fmt(all)}</span>);
   if (parts.length === 0) return null;
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-muted">
+    <div className="mt-1 flex flex-wrap items-center gap-1 text-micro text-muted">
       {Icon && <Icon className="h-3 w-3 shrink-0" aria-hidden />}
       {parts.flatMap((p, i) => (i ? [<span key={`s${i}`} aria-hidden>·</span>, p] : [p]))}
     </div>
@@ -151,7 +158,14 @@ export function CompareTable({ compare, bench, range }: { compare: api.ProfileCo
   if (!me) return null;
   const peers = compare.peers;
   const allCell = (get: (s: api.CompareStats) => number | null, fmt: (n: number | null) => string) => {
-    if (bench.loading) return <div className="skeleton ml-auto h-4 w-10" aria-label="Loading" />;
+    if (bench.loading) {
+      return (
+        <>
+          <div className="skeleton ml-auto h-4 w-10 animate-pulse" aria-hidden="true" />
+          <span className="sr-only">Loading</span>
+        </>
+      );
+    }
     return bench.data && bench.data.profiles > 0 ? fmt(get(bench.data)) : '—';
   };
   const n = (s: api.CompareStats | null) => (s ? ` (${fmtCount(s.profiles)})` : '');

@@ -5,13 +5,14 @@ import { ApiError } from '../../api/client';
 import { useChartTheme } from '../../theme/useChartTheme';
 import { useTheme } from '../../theme/ThemeProvider';
 import { trendRows, WEAK_SCORE, type TrendRow } from '../../lib/scoreTrend';
+import { ErrorState } from '../states';
 
 /** Interview score of each evaluated round over time. Hidden when the viewer may not see the profile's trend (404). */
 export default function ScoreTrendChart({ accountId }: { accountId: string }) {
   const chart = useChartTheme();
   const { theme } = useTheme();
   const color = theme === 'dark' ? '#3987e5' : '#2a78d6';
-  const { data, error, isLoading } = useSWR(['evaluation-trend', accountId], () => api.getEvaluationTrend(accountId), {
+  const { data, error, isLoading, isValidating, mutate } = useSWR(['evaluation-trend', accountId], () => api.getEvaluationTrend(accountId), {
     shouldRetryOnError: false,
   });
   if (error instanceof ApiError && error.status === 404) return null;
@@ -21,10 +22,13 @@ export default function ScoreTrendChart({ accountId }: { accountId: string }) {
   return (
     <div>
       <h3 className="form-label mb-1">Interview score trend</h3>
-      {error ? (
-        <p role="status" className="text-sm text-muted">Couldn't load score trend</p>
+      {error && !data ? (
+        <ErrorState compact title="Couldn't load the score trend" error={error} onRetry={() => void mutate()} retrying={isValidating} />
       ) : isLoading ? (
-        <div className="skeleton h-[200px] w-full" aria-hidden />
+        <div>
+          <span role="status" className="sr-only">Loading the score trend…</span>
+          <div className="skeleton h-[200px] w-full animate-pulse" aria-hidden="true" />
+        </div>
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted">No evaluated rounds yet</p>
       ) : (

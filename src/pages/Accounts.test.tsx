@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 
@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
   getProfileMetrics: vi.fn(),
   getMetricsBenchmark: vi.fn(),
   lookupUsers: vi.fn(),
+  updateAccount: vi.fn(),
+  deleteAccount: vi.fn(),
 }));
 vi.mock('../api/endpoints', () => api);
 const auth = vi.hoisted(() => ({ user: { id: 'u1', role: 'user' } }));
@@ -159,5 +161,97 @@ describe("an admin's User filter: the first team member A–Z by default", () =>
     await waitFor(() => expect(api.listAccounts).toHaveBeenCalled());
     expect(api.listAccounts).toHaveBeenCalledWith({ page: 1, limit: 20, search: '', status: 'active' });
     expect(screen.queryByLabelText('User')).toBeNull();
+  });
+});
+
+const profile = (n: number, extra: Record<string, unknown> = {}) => ({ _id: `a${n}`, name: `Profile ${n}`, createdBy: 'u1', ...extra });
+const pageOf = (page: number) => ({ page, limit: 20, total: 45, totalPages: 3, hasPrev: page > 1, hasNext: page < 3 });
+
+describe('the Profiles list while it loads, fails or pages', () => {
+  it('a failed load shows the error with Retry, not "No profiles"', async () => {
+    api.listAccounts
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValue({ accounts: [profile(1)], pagination: pageOf(1) });
+    renderPage('/accounts');
+    expect(await screen.findByText("Couldn't load profiles")).toBeTruthy();
+    expect(screen.queryByText(/No profiles/)).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Profiles pagination' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Profile 1')).toBeTruthy();
+    expect(screen.queryByText("Couldn't load profiles")).toBeNull();
+  });
+
+  it('keeps the rows and the pager while the next page loads', async () => {
+    let releasePage2: () => void = () => {};
+    api.listAccounts.mockImplementation((p: { page: number }) => (p.page === 1
+      ? Promise.resolve({ accounts: [profile(1), profile(2)], pagination: pageOf(1) })
+      : new Promise((resolve) => {
+        releasePage2 = () => resolve({ accounts: [profile(21)], pagination: pageOf(2) });
+      })));
+    renderPage('/accounts');
+    expect(await screen.findByText('Profile 1')).toBeTruthy();
+    const pager = screen.getByRole('navigation', { name: 'Profiles pagination' });
+    fireEvent.click(within(pager).getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(api.listAccounts).toHaveBeenCalledWith(expect.objectContaining({ page: 2 })));
+
+    // The old rows stay (dimmed and busy), and the pager stays where it was.
+    expect(screen.getByText('Profile 1')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Profiles' }).getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('navigation', { name: 'Profiles pagination' })).toBe(pager);
+    expect(pager.getAttribute('aria-busy')).toBe('true');
+
+    releasePage2();
+    expect(await screen.findByText('Profile 21')).toBeTruthy();
+    expect(screen.queryByText('Profile 1')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Profiles' }).hasAttribute('aria-busy')).toBe(false);
+    expect(pager.hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it('says how to get profiles when there are none, with a New profile action', async () => {
+    renderPage('/accounts');
+    expect(await screen.findByText('No profiles yet')).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'New profile' }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the Generate checkbox (saves on change)', () => {
+  it('shows the new value at once, is disabled while it saves, and sends one request', async () => {
+    let shown = true;
+    api.listAccounts.mockImplementation(async () => ({
+      accounts: [profile(1, { showInGenerate: shown })], pagination: { ...pageOf(1), total: 1, totalPages: 1, hasNext: false },
+    }));
+    let release: () => void = () => {};
+    api.updateAccount.mockImplementation((_id: string, body: { showInGenerate: boolean }) => new Promise((resolve) => {
+      release = () => {
+        shown = body.showInGenerate;
+        resolve({});
+      };
+    }));
+    renderPage('/accounts');
+    const box = (await screen.findByRole('checkbox', { name: 'Show Profile 1 in Resume Generator' })) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+
+    fireEvent.click(box);
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(true);
+    fireEvent.click(box);
+    expect(api.updateAccount).toHaveBeenCalledTimes(1);
+    expect(api.updateAccount).toHaveBeenCalledWith('a1', { showInGenerate: false });
+
+    release();
+    await waitFor(() => expect(box.disabled).toBe(false));
+    expect(box.checked).toBe(false);
+  });
+
+  it('puts the old value back when the save fails', async () => {
+    api.listAccounts.mockResolvedValue({
+      accounts: [profile(1, { showInGenerate: true })], pagination: { ...pageOf(1), total: 1, totalPages: 1, hasNext: false },
+    });
+    api.updateAccount.mockRejectedValue(new Error('Profile is locked'));
+    renderPage('/accounts');
+    const box = (await screen.findByRole('checkbox', { name: 'Show Profile 1 in Resume Generator' })) as HTMLInputElement;
+    fireEvent.click(box);
+    await waitFor(() => expect(box.disabled).toBe(false));
+    expect(box.checked).toBe(true);
   });
 });
