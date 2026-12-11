@@ -421,7 +421,7 @@ export default function ResumeGeneratorPage() {
           </div>
         )}
         {missingPromptCount > 0 && (
-          <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+          <div className="banner-warning mt-3 flex items-start gap-2 p-3 text-sm">
             <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden />
             <div>
               {missingPromptCount} selected profile{missingPromptCount === 1 ? '' : 's'} have no

@@ -72,16 +72,14 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   if (isAuth) return <>{children}</>;
   return (
-    <div className="shell-content flex min-h-dvh flex-col transition-all duration-300">
+    <div className="shell-content flex min-h-dvh flex-col">
       <a href="#main" className="skip-link">Skip to main content</a>
       <Topbar />
       <Sidebar
         isCollapsed={collapsed}
         onToggle={isNarrow ? undefined : () => setIsSidebarCollapsed((v) => !v)}
       />
-      <div className={`flex-1 pt-16 transition-all duration-300 ${
-        collapsed ? 'pl-[4.75rem]' : 'pl-64'
-      }`}>
+      <div className={`flex-1 pt-16 ${collapsed ? 'pl-[4.75rem]' : 'pl-64'}`}>
         <main
           id="main"
           ref={mainRef}

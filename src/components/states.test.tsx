@@ -104,3 +104,17 @@ describe('ErrorState', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 });
+
+describe('TableStateRow retrying', () => {
+  it('passes retrying to the error row: Retry is busy and disabled', () => {
+    inTable(<TableStateRow colSpan={2} error={new Error('x')} onRetry={() => {}} retrying />);
+    const retry = screen.getByRole('button', { name: 'Retrying…' });
+    expect(retry.getAttribute('aria-busy')).toBe('true');
+    expect(retry).toHaveProperty('disabled', true);
+  });
+
+  it('keeps Retry usable when not retrying', () => {
+    inTable(<TableStateRow colSpan={2} error={new Error('x')} onRetry={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Retry' })).toHaveProperty('disabled', false);
+  });
+});

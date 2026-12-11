@@ -790,7 +790,7 @@ function ScreeningDetails({ job, onChanged }: { job: ResumeJob; onChanged: () =>
   return (
     <div className="space-y-5">
       {(job.resumeLlmFallbackReason || job.screeningLlmFallbackReason) && (
-        <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300">
+        <div className="banner-warning space-y-1.5 p-3 text-xs">
           <p className="font-semibold">Fallback details</p>
           {job.resumeLlmFallbackReason && (
             <p className="leading-snug [overflow-wrap:anywhere]">

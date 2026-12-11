@@ -34,17 +34,16 @@ export default function ModelSelect({
   return (
     <div>
       {providers.length > 1 && (
-        // The shared segmented control (one Tab stop, arrow keys). It has no disabled state of its own, so the
-        // fieldset disables its buttons natively while the picker is disabled; the control labels its own group.
-        <fieldset disabled={disabled} className="mb-2 min-w-0 border-0 p-0 disabled:opacity-50">
+        <div className="mb-2">
           <Segmented
             size="sm"
             label={`${label} provider`}
             value={provider || null}
             options={providers.map((p) => ({ value: p.id, label: p.label }))}
             onChange={setProvider}
+            disabled={disabled}
           />
-        </fieldset>
+        </div>
       )}
       <Select
         label={label}

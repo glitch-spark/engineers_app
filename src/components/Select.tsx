@@ -22,6 +22,8 @@ interface SelectProps {
   /** Accessible name when there is no visible `label` (and no external <label htmlFor>). */
   ariaLabel?: string;
   ariaDescribedBy?: string;
+  /** The value failed validation: sets `aria-invalid` (pair it with `ariaDescribedBy` pointing at the error). */
+  invalid?: boolean;
 }
 
 export default function Select({
@@ -38,6 +40,7 @@ export default function Select({
   id,
   ariaLabel,
   ariaDescribedBy,
+  invalid = false,
 }: SelectProps) {
   const autoId = useId();
   const selectId = id ?? autoId;
@@ -55,6 +58,7 @@ export default function Select({
           name={name}
           aria-label={label ? undefined : ariaLabel}
           aria-describedby={ariaDescribedBy}
+          aria-invalid={invalid || undefined}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           className={`select focus-ring ${className}`}

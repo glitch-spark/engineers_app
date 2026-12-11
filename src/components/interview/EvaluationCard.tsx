@@ -95,7 +95,7 @@ function Ready({ ev }: { ev: RoundEvaluation }) {
       )}
       {ev.summary && <p className="whitespace-pre-wrap text-sm text-body">{ev.summary}</p>}
       {ev.process.mismatch && ev.process.note && (
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+        <p className="banner-warning px-3 py-2 text-xs">
           Scheduled {ev.process.scheduled || 'round'} vs observed {ev.process.observed || 'round'}: {ev.process.note}
         </p>
       )}

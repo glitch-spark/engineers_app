@@ -149,7 +149,7 @@ export default function ResumeUnitsEditor({
                 {roles.map((r) => (
                   <span
                     key={r}
-                    className="inline-flex items-center gap-0.5 rounded-md bg-violet-100 py-0.5 pl-2 pr-0.5 text-xs font-semibold text-violet-800 dark:bg-violet-950/60 dark:text-violet-200"
+                    className="inline-flex items-center gap-0.5 badge-role gap-0.5 pl-2 pr-0.5 font-semibold"
                   >
                     {PROMPT_ROLE_LABEL[r]}
                     {/* A 24 px target around the 12 px icon (WCAG 2.5.8), without making the chip taller. */}

@@ -266,7 +266,7 @@ export default function InterviewForm({
     <form id={formId} onSubmit={submit} className="space-y-5" noValidate>
       {error && <div ref={errorRef} role="alert" className="alert-error break-words">{error}</div>}
       {linkWarned && asksJobLink && (
-        <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+        <p role="status" className="banner-warning p-3 text-sm">
           No job link or resume — this interview can't be counted in Statistics → Conversion. Add the job link or pick
           the resume below, or press {SUBMIT[mode].label} again to save anyway.
         </p>

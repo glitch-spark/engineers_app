@@ -74,12 +74,15 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export function setupStrip(acc: ProfileDoc, state: PromptsState): { parts: string[]; warnings: string[]; archived: boolean } {
   const parts: string[] = [];
   if (filled(acc.country)) parts.push(acc.country as string);
-  if (filled(acc.region)) parts.push(acc.region as string);
+  if (filled(acc.region) && acc.region !== acc.country) parts.push(acc.region as string);
   parts.push(plural(acc.resumes?.length ?? 0, 'fixed resume', 'fixed resumes'));
   const warnings: string[] = [];
   if (tailoringSetUp(state.prompts)) {
     const def = state.prompts.find((p) => p.id === state.defaultId);
-    parts.push(`${plural(state.prompts.length, 'tailoring unit', 'tailoring units')} (default: ${def?.name.trim() || 'Untitled'})`);
+    const defName = def?.name.trim();
+    const count = plural(state.prompts.length, 'tailoring unit', 'tailoring units');
+    // A unit literally named "Default" would read "(default: Default)": say nothing then.
+    parts.push(defName && defName.toLowerCase() !== 'default' ? `${count} (default: ${defName})` : count);
     for (const p of state.prompts) {
       const name = p.name.trim() || 'Untitled';
       if ((unitRoles(p).length > 0 || filled(p.body)) && !filled(p.templateHtml)) {

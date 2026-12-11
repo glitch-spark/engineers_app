@@ -303,6 +303,11 @@
     @apply dark:border-sky-900/80 dark:bg-sky-950/35;
   }
 
+  .banner-warning {
+    @apply rounded-[12px] border border-amber-200 bg-amber-50/60 p-4 text-amber-900;
+    @apply dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200;
+  }
+
   .alert-error {
     @apply panel border-red-200 p-4 text-sm text-red-700;
     @apply dark:border-red-900/50 dark:text-red-400;
@@ -441,6 +446,7 @@
   .link {
     @apply text-sky-700 underline-offset-2 hover:text-sky-800 hover:underline;
     @apply dark:text-sky-400 dark:hover:text-sky-300;
+    @apply disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-progress aria-busy:opacity-100;
   }
 
   .link-inline {
@@ -586,6 +592,11 @@
     @apply dark:border-sky-900/50 dark:bg-sky-950/40 dark:text-sky-300;
   }
 
+  .badge-role {
+    @apply badge border-violet-200 bg-violet-50 text-violet-700;
+    @apply dark:border-violet-900/50 dark:bg-violet-950/40 dark:text-violet-300;
+  }
+
   .stat-card {
     @apply panel p-5;
   }
@@ -693,6 +704,10 @@
     @apply flex min-h-[100dvh] items-center justify-center;
     background: #f8f8f6;
   }
+  :is(.dark) .auth-shell-simple { background: #09090b; }
+  /* Paint the reserved scrollbar gutter with the page colour too, so no strip shows beside the auth pages. */
+  html:has(.auth-shell-simple) { background: #f8f8f6; }
+  html.dark:has(.auth-shell-simple) { background: #09090b; }
 
   .auth-bg-ambient {
     @apply pointer-events-none absolute inset-0 overflow-hidden;
@@ -736,6 +751,11 @@
     background-size: 48px 48px;
     mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, black, transparent);
   }
+  :is(.dark) .auth-bg-grid {
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  }
 
   .auth-simple-inner {
     @apply relative z-10 w-full max-w-[400px] px-5 py-10 sm:px-6;
@@ -746,7 +766,7 @@
   }
 
   .auth-simple-kicker {
-    @apply mb-6 text-center text-micro font-medium uppercase tracking-[0.2em] text-zinc-500;
+    @apply mb-6 text-center text-micro font-medium uppercase tracking-[0.2em] text-zinc-500 dark:text-zinc-400;
   }
 
   .auth-form-inner {
@@ -756,6 +776,7 @@
   /* Public card — clean light panel */
   .auth-shell .auth-card-glass {
     @apply border border-zinc-200/80 bg-white text-zinc-900;
+    @apply dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 40px -16px rgba(15, 23, 42, 0.1);
   }
 
@@ -764,42 +785,44 @@
   }
 
   .auth-shell .auth-card-title {
-    @apply text-[1.55rem] font-semibold tracking-tight text-zinc-900 sm:text-[1.65rem];
+    @apply text-[1.55rem] font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 sm:text-[1.65rem];
     letter-spacing: -0.025em;
   }
 
   .auth-shell .auth-card-subtitle {
-    @apply mt-2 text-sm leading-relaxed text-zinc-500;
+    @apply mt-2 text-sm leading-relaxed text-zinc-500 dark:text-zinc-400;
   }
 
   .auth-shell .auth-card-glass .auth-label {
-    @apply text-zinc-500;
+    @apply text-zinc-500 dark:text-zinc-400;
   }
 
   .auth-shell .auth-card-glass .auth-muted {
-    @apply text-zinc-500;
+    @apply text-zinc-500 dark:text-zinc-400;
   }
 
   .auth-shell .auth-card-glass .auth-link-muted {
-    @apply text-zinc-500 hover:text-sky-700;
+    @apply text-zinc-500 hover:text-sky-700 dark:text-zinc-400 dark:hover:text-sky-300;
   }
 
   .auth-shell .auth-card-glass .auth-divider {
-    @apply mt-6 border-t border-zinc-100 pt-6;
+    @apply mt-6 border-t border-zinc-100 pt-6 dark:border-zinc-800;
   }
 
   .auth-shell .auth-card-glass .auth-input {
     @apply border-field bg-white text-zinc-900 shadow-sm;
     @apply placeholder:text-zinc-500 hover:border-zinc-500;
     @apply focus:border-sky-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-600;
+    @apply dark:bg-zinc-950 dark:text-zinc-100 dark:focus:bg-zinc-950 dark:focus:border-sky-400 dark:focus:ring-sky-400;
   }
 
   .auth-shell .auth-card-glass .auth-btn-secondary {
     @apply border-zinc-200/90 bg-zinc-50 text-zinc-700 hover:border-zinc-300 hover:bg-zinc-100;
+    @apply dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:border-zinc-600 dark:hover:bg-zinc-700;
   }
 
   .auth-label {
-    @apply block text-xs font-medium tracking-wide text-zinc-500;
+    @apply block text-xs font-medium tracking-wide text-zinc-500 dark:text-zinc-400;
   }
 
   .auth-input {
@@ -817,6 +840,7 @@
   .auth-btn-secondary {
     @apply inline-flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition;
     @apply border-zinc-200/90 bg-zinc-50 text-zinc-700 hover:border-zinc-300 hover:bg-zinc-100;
+    @apply dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:border-zinc-600 dark:hover:bg-zinc-700;
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:ring-offset-2 dark:focus-visible:ring-sky-400 dark:focus-visible:ring-offset-zinc-950;
     @apply disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-progress;
   }
@@ -860,7 +884,7 @@
 
   /* Route / page tab bars */
   .tab-nav {
-    @apply mb-5 flex flex-wrap items-center gap-1 border-b border-zinc-200/80 dark:border-zinc-700/60;
+    @apply mb-5 flex flex-nowrap items-center gap-1 border-b border-zinc-200/80 dark:border-zinc-700/60;
   }
 
   .tab-nav-link {

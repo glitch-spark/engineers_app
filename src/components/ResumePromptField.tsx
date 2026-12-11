@@ -46,6 +46,8 @@ export default function ResumePromptField({
   // Self-labelling so every caller (Shared prompts, AccountEdit) gets a linked label + hint.
   const id = useId();
   const [confirm, confirmDialog] = useConfirmDialog();
+  // A profile's empty box falls back to the global prompt; at the global level (Shared prompts) there is nothing above it.
+  const emptyNote = defaultSource === 'global' ? 'Leave empty to inherit.' : 'Leave empty to use no custom prompt.';
 
   const { run: loadDefault, pending: loadingDefault } = useAsyncAction(
     async () => {
@@ -106,10 +108,10 @@ export default function ResumePromptField({
         value={value}
         maxLength={MAX}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Leave empty to inherit."
+        placeholder={emptyNote}
       />
       <p id={`${id}-hint`} className="mt-1 text-xs text-muted">
-        {hint}<span className="sr-only"> Leave empty to inherit.</span>
+        {hint}<span className="sr-only"> {emptyNote}</span>
       </p>
       {confirmDialog}
     </div>

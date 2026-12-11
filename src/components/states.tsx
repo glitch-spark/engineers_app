@@ -125,6 +125,7 @@ export function TableStateRow({
   loading = false,
   error,
   onRetry,
+  retrying = false,
   empty,
   errorTitle = "Couldn't load this list",
   skeletonRows = 3,
@@ -133,6 +134,8 @@ export function TableStateRow({
   loading?: boolean;
   error?: unknown;
   onRetry?: () => void;
+  /** Retry is in flight: its button shows "Retrying…". */
+  retrying?: boolean;
   /** Shown when there is nothing to list: usually `<EmptyState compact … />`; falsy renders nothing. */
   empty?: ReactNode;
   errorTitle?: string;
@@ -162,7 +165,7 @@ export function TableStateRow({
     return (
       <tr>
         <td colSpan={colSpan}>
-          <ErrorState compact title={errorTitle} error={error} onRetry={onRetry} />
+          <ErrorState compact title={errorTitle} error={error} onRetry={onRetry} retrying={retrying} />
         </td>
       </tr>
     );

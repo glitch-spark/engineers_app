@@ -50,9 +50,13 @@ export default function NetIncomeCard({ userId, who }: { userId?: string; /** Wh
 
   if (isLoading || !data) {
     return (
-      <section className="panel p-4 space-y-3" aria-busy="true">
+      <section className="panel p-4" aria-busy="true">
         <span role="status" className="sr-only">Loading net income…</span>
-        <div aria-hidden="true" className="skeleton h-5 w-64 animate-pulse" />
+        {/* Same blocks as the loaded card (title, totals line, 260 px chart), so the page below doesn't jump. */}
+        <div aria-hidden="true" className="mb-3">
+          <div className="skeleton h-5 w-64 animate-pulse" />
+          <div className="skeleton mt-1 h-5 w-80 max-w-full animate-pulse" />
+        </div>
         <div aria-hidden="true" className="skeleton h-[260px] w-full animate-pulse" />
       </section>
     );

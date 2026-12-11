@@ -19,6 +19,7 @@ export default function Segmented<T extends string>({
   options,
   onChange,
   size = 'md',
+  disabled = false,
 }: {
   label: string;
   /** null checks no option. */
@@ -27,6 +28,8 @@ export default function Segmented<T extends string>({
   onChange: (value: T) => void;
   /** `sm` for dense toolbars and cards. */
   size?: 'sm' | 'md';
+  /** Every option is dimmed and can't be chosen (e.g. while the choice is being saved). */
+  disabled?: boolean;
 }) {
   const id = useId();
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -35,7 +38,7 @@ export default function Segmented<T extends string>({
 
   function onKeyDown(e: KeyboardEvent<HTMLButtonElement>, index: number) {
     const step = NEXT[e.key];
-    if (!step || options.length === 0) return;
+    if (disabled || !step || options.length === 0) return;
     e.preventDefault(); // the arrows would scroll the page
     const next = (index + step + options.length) % options.length;
     buttons.current[next]?.focus();
@@ -47,7 +50,12 @@ export default function Segmented<T extends string>({
       <span id={id} className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
         {label}
       </span>
-      <div role="radiogroup" aria-labelledby={id} className="segmented">
+      <div
+        role="radiogroup"
+        aria-labelledby={id}
+        aria-disabled={disabled || undefined}
+        className={`segmented ${disabled ? 'opacity-50' : ''}`}
+      >
         {options.map((o, i) => {
           const on = i === checked;
           return (
@@ -59,10 +67,11 @@ export default function Segmented<T extends string>({
               type="button"
               role="radio"
               aria-checked={on}
+              disabled={disabled}
               tabIndex={i === tabStop ? 0 : -1}
               onClick={() => onChange(o.value)}
               onKeyDown={(e) => onKeyDown(e, i)}
-              className={`segmented-btn ${size === 'md' ? 'px-3 text-sm' : ''} ${on ? 'segmented-btn-active' : ''}`}
+              className={`segmented-btn disabled:cursor-not-allowed ${size === 'md' ? 'px-3 text-sm' : ''} ${on ? 'segmented-btn-active' : ''}`}
             >
               {o.label}
               {o.count !== undefined && (

@@ -89,4 +89,11 @@ describe('AppShell', () => {
     expect(main.className).toMatch(/\bpx-3\b/);
     expect(main.className).not.toContain('w-[94%]');
   });
+
+  it('does not animate the layout: the content follows the sidebar at once', () => {
+    const { container } = renderShell();
+    const shell = container.firstElementChild as HTMLElement;
+    expect(shell.className).not.toMatch(/transition/);
+    expect(screen.getByRole('main').parentElement?.className).not.toMatch(/transition|duration/);
+  });
 });

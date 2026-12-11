@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import Segmented from './Segmented';
@@ -60,5 +60,23 @@ describe('Segmented', () => {
     expect(week.className).not.toMatch(/\bsegmented-btn-active\b/);
     expect(week.className).toMatch(/\bsegmented-btn\b/);
     expect(screen.getByRole('radiogroup').className).toMatch(/\bsegmented\b/);
+  });
+});
+
+describe('Segmented disabled', () => {
+  it('disables every option and ignores clicks and arrow keys', () => {
+    const onChange = vi.fn();
+    render(<Segmented label="Period" value="week" options={OPTIONS} onChange={onChange} disabled />);
+    const radios = screen.getAllByRole('radio');
+    expect(radios.every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
+    fireEvent.click(radios[1]);
+    fireEvent.keyDown(radios[0], { key: 'ArrowRight' });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('radiogroup').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('stays enabled by default', () => {
+    render(<Harness initial="week" />);
+    expect((screen.getAllByRole('radio')[0] as HTMLButtonElement).disabled).toBe(false);
   });
 });

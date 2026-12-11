@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 /**
  * The one filter bar every list page uses: a panel of controls, each with its label above it, and a Clear button at
  * the end. Put the controls in this order: who (User / Owner), page-specific filters, search, date range.
- * Wrap each control in `FilterField` so the labels line up. `sticky` pins the bar under the top bar (Statistics).
+ * Wrap each control in `FilterField` so the labels line up. `sticky` pins the bar under the top bar from `md` up (Statistics); on a phone it scrolls away instead of covering the page.
  * Show `Clear` (via `canClear`) only when something differs from the page's default.
  */
 export default function FilterBar({
@@ -21,7 +21,7 @@ export default function FilterBar({
     <div
       role="group"
       aria-label="Filters"
-      className={`panel flex flex-wrap items-end gap-3 px-4 py-3 ${sticky ? 'sticky top-16 z-20' : ''}`}
+      className={`panel flex flex-wrap items-end gap-3 px-4 py-3 ${sticky ? 'md:sticky md:top-16 md:z-20' : ''}`}
     >
       {children}
       {canClear && (
