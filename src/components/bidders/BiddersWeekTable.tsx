@@ -18,7 +18,7 @@ export function sortRows<K extends string>(
   rows: BidPerformanceRow[], sort: SortState<K>, value: (r: BidPerformanceRow, key: K) => number | null,
 ): BidPerformanceRow[] {
   if (!sort) return rows;
-  return [...rows].sort((a, b) => {
+  return rows.toSorted((a, b) => {
     const x = value(a, sort.key);
     const y = value(b, sort.key);
     if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1;
@@ -27,8 +27,8 @@ export function sortRows<K extends string>(
 }
 
 export function sortByName(rows: BidPerformanceRow[], dir: 'asc' | 'desc'): BidPerformanceRow[] {
-  const byName = [...rows].sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
-  return dir === 'desc' ? byName.reverse() : byName;
+  const byName = rows.toSorted((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+  return dir === 'desc' ? byName.toReversed() : byName;
 }
 
 /** A sortable column header: the whole label is the button. */
@@ -59,10 +59,10 @@ export function BidderName({ r, onOpen, status }: { r: BidPerformanceRow; onOpen
         onClick={(e) => { e.stopPropagation(); onOpen(); }}>
         {r.country && <span aria-hidden className="mr-1.5">{countryFlag(r.country)}</span>}{r.name}
       </button>
-      <div className="text-[11px] text-muted whitespace-nowrap">
+      <div className="text-micro text-muted whitespace-nowrap">
         {[r.profileName, r.rate != null ? `${usd(r.rate)}/bid` : null].filter(Boolean).join(' · ')}
       </div>
-      <div className="text-[11px]">{status}</div>
+      <div className="text-micro">{status}</div>
     </th>
   );
 }
@@ -123,7 +123,7 @@ export default function BiddersWeekTable({
               <SortHead key={c.key} k={`t${i}`} sort={sort} onSort={onSort} className="text-center">
                 <span className="flex flex-col items-center leading-tight">
                   <span className={c.isToday ? 'text-sky-700 dark:text-sky-300' : ''}>{c.label}</span>
-                  {c.sub && <span className="text-[10px] font-normal normal-case text-muted">{c.sub}</span>}
+                  {c.sub && <span className="text-micro font-normal normal-case text-muted">{c.sub}</span>}
                 </span>
               </SortHead>
             ))}

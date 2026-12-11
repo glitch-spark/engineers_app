@@ -10,6 +10,11 @@ import {
   setOwnWeek, setTarget, weekStatus, type BidKey, type Column, type GridState, type Scope,
 } from '../../lib/teamGrid';
 import ActionMenu from '../ActionMenu';
+import Button from '../Button';
+import { SkeletonTable } from '../LoadingSpinner';
+import { EmptyState, ErrorState } from '../states';
+import Switch from '../Switch';
+import { friendlyMessage, notify } from '../../lib/notify';
 import OwnItemsCell from './OwnItemsCell';
 import { daysLabel } from '../../lib/planDays';
 import SetupItemForm, { typeName, type ItemFormMode, type ItemFormValues } from './SetupItemForm';
@@ -42,15 +47,13 @@ const STICKY = 'sticky left-0 z-10 w-36 min-w-[9rem] max-w-[9rem] bg-white !text
 /** No spinner arrows: they hide digits in a narrow box. */
 const NO_SPIN = '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 const NUM =
-  `h-8 w-[4.5rem] rounded-md border border-zinc-300 bg-white px-1.5 text-center text-sm tabular-nums placeholder:text-zinc-400 focus:border-accent-500 focus:outline-none focus:ring-2 focus:ring-accent-500/30 dark:border-zinc-700 dark:bg-zinc-900 ${NO_SPIN}`;
+  `h-8 w-[4.5rem] rounded-md border border-zinc-300 bg-white px-1.5 text-center text-sm tabular-nums placeholder:text-zinc-500 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600 dark:border-zinc-700 dark:bg-zinc-900 dark:focus:border-sky-400 dark:focus:ring-sky-400 ${NO_SPIN}`;
 const SCOPES: Scope[] = ['routine', 'goal'];
 /** A coloured stripe per group on its headers (the body stays plain). */
 const HEAD_TINT: Record<Scope, string> = { routine: 'border-t-2 border-t-violet-400', goal: 'border-t-2 border-t-cyan-400' };
 const TINT: Record<Scope, string> = { routine: '', goal: '' };
 /** The "Own plan" switch, hidden for now: everyone is admin-planned. Each person's setting is kept and re-sent. */
 const SHOW_OWN_PLAN = false;
-const TOGGLE =
-  "relative h-4 w-7 cursor-pointer appearance-none rounded-full bg-zinc-300 transition-colors before:absolute before:left-0.5 before:top-0.5 before:h-3 before:w-3 before:rounded-full before:bg-white before:transition-transform before:content-[''] checked:bg-accent-500 checked:before:translate-x-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500 dark:bg-zinc-600";
 
 /** `was`: last week's value when it changed ('—' = new this week: no note, nothing new to compare). */
 function Td({ was, scope, children }: { was?: string | null; scope?: Scope; children: ReactNode }) {
@@ -58,7 +61,7 @@ function Td({ was, scope, children }: { was?: string | null; scope?: Scope; chil
   return (
     <td data-group={scope} className={`${TD} ${note ? 'bg-amber-50/70 dark:bg-amber-900/10' : ''}`} title={note ? `Last week: ${note}` : undefined}>
       {children}
-      {note && <span className="block text-[10px] leading-tight text-amber-700 dark:text-amber-300">was {note}</span>}
+      {note && <span className="block text-micro leading-tight text-amber-700 dark:text-amber-300">was {note}</span>}
     </td>
   );
 }
@@ -69,7 +72,7 @@ export default function SetupGrid({ week, onDirtyChange }: { week: string; onDir
   const [state, setState] = useState<GridState | null>(null);
   const [snapshot, setSnapshot] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [publishError, setPublishError] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
   const [menuError, setMenuError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<ItemFormMode | null>(null);
@@ -125,22 +128,20 @@ export default function SetupGrid({ week, onDirtyChange }: { week: string; onDir
     [prevUsers],
   );
 
-  if (cur.error) {
-    return (
-      <div className="panel p-4 text-sm text-red-600 dark:text-red-400" role="alert">
-        Couldn&apos;t load the team.{' '}
-        <button type="button" className="underline" onClick={() => cur.mutate()}>Retry</button>
-      </div>
-    );
+  if (cur.error && !cur.data) {
+    return <ErrorState title="Couldn't load the team" error={cur.error} onRetry={() => void cur.mutate()} retrying={cur.isValidating} />;
   }
   if (!state || !cur.data) {
     return (
-      <div className="panel space-y-2 p-4" aria-busy="true">
-        {Array.from({ length: 5 }, (_, i) => <div key={i} className="skeleton h-8 w-full" />)}
+      <div className="panel p-4" aria-busy="true">
+        <span role="status" className="sr-only">Loading the week grid…</span>
+        <SkeletonTable rows={5} />
       </div>
     );
   }
-  if (!state.users.length) return <div className="panel p-4 text-sm text-muted">No teammates yet.</div>;
+  if (!state.users.length) {
+    return <EmptyState title="No teammates yet" description="People show up here once an admin approves their account." />;
+  }
 
   const saved = cur.data.users;
   const toSave = rowsToSave(saved, state);
@@ -214,8 +215,9 @@ export default function SetupGrid({ week, onDirtyChange }: { week: string; onDir
   };
 
   const publish = async () => {
+    if (saving) return;
     setSaving(true);
-    setPublishError(false);
+    setPublishError(null);
     try {
       const res = await api.putTeamWeek(week, toSave);
       const failed = Object.fromEntries(
@@ -226,8 +228,12 @@ export default function SetupGrid({ week, onDirtyChange }: { week: string; onDir
       const fresh = await cur.mutate();
       // An unchanged (or failed) re-read never reaches the effect: the edited rows are still in place, so forget them.
       if (!fresh || JSON.stringify(fresh.users) === JSON.stringify(saved)) keep.current = new Set();
-    } catch {
-      setPublishError(true);
+      const failedCount = Object.keys(failed).length;
+      if (failedCount === 0) notify.success('Week published');
+      else notify.warn(`Published, except ${failedCount} ${failedCount === 1 ? 'person' : 'people'}: see the grid`);
+    } catch (e) {
+      // Keep the server's reason (a network error becomes a sentence; never "HTTP 500").
+      setPublishError(friendlyMessage(e, 'Check your connection and try again.'));
     } finally {
       setSaving(false);
     }
@@ -327,7 +333,7 @@ export default function SetupGrid({ week, onDirtyChange }: { week: string; onDir
           <small className="block max-w-[10rem] truncate font-normal text-muted" title={c.options?.join(' / ')}>
             {typeName(c.kind)}{c.options?.length ? ` · ${c.options.join(' / ')}` : ''}
             {c.scope === 'routine' && c.days && (
-              <span className="ml-1 rounded bg-violet-100 px-1 text-[10px] font-semibold text-violet-800 dark:bg-violet-900/40 dark:text-violet-200">{daysLabel(c.days)}</span>
+              <span className="ml-1 rounded bg-zinc-100 px-1 text-micro font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">{daysLabel(c.days)}</span>
             )}
           </small>
           {isNew && <span className="sr-only"> (new this week)</span>}
@@ -346,28 +352,35 @@ export default function SetupGrid({ week, onDirtyChange }: { week: string; onDir
         <button type="button" className="btn-outline ml-auto text-sm" disabled={saving} onClick={() => openForm({ mode: 'add', userId: null })}>
           + Add item
         </button>
-        <button type="button" className="btn text-sm" disabled={saving || toSave.length === 0 || formOptionsBad} onClick={publish}
+        <Button disabled={toSave.length === 0 || formOptionsBad} onClick={() => void publish()} busy={saving} busyLabel="Publishing…"
           title={formOptionsBad ? 'Fix the Choice options in the form first.' : undefined}>
-          {saving ? 'Publishing…' : 'Publish week'}
-        </button>
+          Publish week
+        </Button>
       </div>
+      {formOptionsBad && <p className="text-xs text-red-700 dark:text-red-400">Fix the Choice options in the form first.</p>}
 
-      {publishError && <p className="text-sm text-red-600 dark:text-red-400" role="alert">Could not publish the week.</p>}
-      {menuError && <p className="text-sm text-red-600 dark:text-red-400" role="alert">{menuError}</p>}
+      {publishError && (
+        <p className="break-words text-sm text-red-700 dark:text-red-400" role="alert">
+          <span className="font-medium">Could not publish the week.</span> {publishError}
+        </p>
+      )}
+      {menuError && <p className="break-words text-sm text-red-700 dark:text-red-400" role="alert">{menuError}</p>}
       {/* Locked while publishing: the re-read replaces every saved row, so later typing would be lost. */}
       <fieldset disabled={saving} className="m-0 min-w-0 space-y-3 border-0 p-0">
         {form && (
           <SetupItemForm key={JSON.stringify(form)} form={form} people={people} columns={cols} onSubmit={submitForm} onCancel={() => setForm(null)} onOptionsInvalid={onOptionsInvalid} />
         )}
 
-        <div className="overflow-x-auto">
+        {/* The grid scrolls sideways inside its own box: positioned, so the screen-reader-only words of its far
+            columns stay inside it instead of widening the whole page. */}
+        <div className="relative overflow-x-auto overscroll-x-contain">
           <table className="min-w-full border-collapse text-sm">
             <thead className="bg-zinc-50 text-muted dark:bg-zinc-900">
               <tr>
                 <th scope="col" rowSpan={2} className={`${TH} ${STICKY}`}>Person</th>
                 {SHOW_OWN_PLAN && <th scope="col" rowSpan={2} className={`${TH} w-14`} title="On: the person plans their own week. Off: you plan it and they see it view-only.">Own plan</th>}
                 {SCOPES.map((sc) => (
-                  <th key={sc} scope="colgroup" colSpan={BUILTIN[sc].length + byScope(sc).length + 1} data-group={sc} className={`${TH} ${HEAD_TINT[sc]} text-[11px] uppercase tracking-wide`}>
+                  <th key={sc} scope="colgroup" colSpan={BUILTIN[sc].length + byScope(sc).length + 1} data-group={sc} className={`${TH} ${HEAD_TINT[sc]} text-micro uppercase tracking-wide`}>
                     {sc === 'routine' ? 'Daily to-dos' : 'Weekly to-dos'}
                   </th>
                 ))}
@@ -411,13 +424,17 @@ export default function SetupGrid({ week, onDirtyChange }: { week: string; onDir
                     <th scope="row" className={`${TD} ${STICKY} px-3 font-medium text-strong`}>
                       <span className="block truncate" title={name}>{name}</span>
                       {errors[u.userId] && (
-                        <p className="whitespace-normal text-xs font-normal text-red-600 dark:text-red-400" role="alert">{errors[u.userId]}</p>
+                        <p className="whitespace-normal break-words text-xs font-normal text-red-700 dark:text-red-400" role="alert">{errors[u.userId]}</p>
                       )}
                     </th>
                     {SHOW_OWN_PLAN && (
                       <td className={TD}>
-                        <input type="checkbox" role="switch" className={TOGGLE} aria-label={`${name} plans own week`} checked={u.plansOwnWeek}
-                          onChange={(e) => setState(setOwnWeek(state, u.userId, e.target.checked))} />
+                        {/* The shared Switch (Modern Web Guidance switch); the column header names it, so its own label is
+                            for screen readers only. */}
+                        <div className="inline-flex [&_label]:sr-only [&>div]:gap-0">
+                          <Switch label={`${name} plans own week`} checked={u.plansOwnWeek}
+                            onChange={(on) => setState(setOwnWeek(state, u.userId, on))} />
+                        </div>
                       </td>
                     )}
                     {SCOPES.map((sc) => [

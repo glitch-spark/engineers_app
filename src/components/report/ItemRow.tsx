@@ -68,12 +68,12 @@ export default function ItemRow({
         <label className="flex items-center gap-2 text-sm text-body">
           {/* done follows the answer; the box only mirrors it */}
           <input type="checkbox" className="h-4 w-4" disabled checked={result.done} readOnly />
-          <span className={cls}>{item.text}</span>{removed}
+          <span className={`min-w-0 break-words ${cls}`}>{item.text}</span>{removed}
           {progress}
           {note && <span className="ml-auto text-xs text-muted">{note}</span>}
         </label>
         {disabled ? (
-          <p className="ml-6 whitespace-pre-wrap text-sm text-body">
+          <p className="ml-6 whitespace-pre-wrap break-words text-sm text-body">
             {item.kind === 'text' ? answer : [pick, answer].filter(Boolean).join(' — ')}
             {!(item.kind === 'text' ? answer : pick || answer) && <span className="text-muted">No answer</span>}
           </p>
@@ -81,7 +81,7 @@ export default function ItemRow({
           <div className="ml-6 mt-1">
             <textarea
               aria-label={`${item.text} answer`}
-              className="input min-h-[3.5rem] w-full"
+              className="input min-h-[3.5rem] max-h-60 w-full [field-sizing:content]"
               maxLength={MAX_TEXT}
               value={answer}
               onChange={(e) => onChange({ ...result, done: e.target.value.trim() !== '', text: e.target.value, textChanged: true })}
@@ -92,7 +92,7 @@ export default function ItemRow({
           <div className="ml-6 mt-1 space-y-1.5">
             <div role="group" aria-label={item.text} className="flex flex-wrap gap-1.5">
               {stale && (
-                <button type="button" disabled aria-pressed className="btn-outline text-xs opacity-70 ring-1 ring-accent-500">
+                <button type="button" disabled aria-pressed className="btn-outline btn-sm ring-1 ring-sky-600 dark:ring-sky-400">
                   {pick} (no longer an option)
                 </button>
               )}
@@ -101,7 +101,7 @@ export default function ItemRow({
                   key={o}
                   type="button"
                   aria-pressed={pick === o}
-                  className={`text-xs ${pick === o ? 'btn' : 'btn-outline'}`}
+                  className={`btn-sm ${pick === o ? 'btn' : 'btn-outline'}`}
                   onClick={() => choose(pick === o ? null : o)}
                 >
                   {o}
@@ -129,7 +129,7 @@ export default function ItemRow({
         <label className="flex items-center gap-2 text-sm text-body">
           {/* done follows the entries; the box only mirrors it */}
           <input type="checkbox" className="h-4 w-4" disabled checked={result.done} readOnly />
-          <span className={cls}>{item.text}</span>{removed}
+          <span className={`min-w-0 break-words ${cls}`}>{item.text}</span>{removed}
           {progress}
           {note && <span className="ml-auto text-xs text-muted">{note}</span>}
         </label>
@@ -153,7 +153,7 @@ export default function ItemRow({
             checked={result.done}
             onChange={(e) => onChange({ done: e.target.checked, value: null })}
           />
-          <span className={cls}>{item.text}</span>{removed}
+          <span className={`min-w-0 break-words ${cls}`}>{item.text}</span>{removed}
           {progress}
           {note && <span className="ml-auto text-xs text-muted">{note}</span>}
         </label>
@@ -170,11 +170,11 @@ export default function ItemRow({
         checked={result.done}
         onChange={(e) => onChange({ done: e.target.checked, value: result.value })}
       />
-      <span className={`min-w-0 ${cls}`}>{item.text}{removed}</span>
+      <span className={`min-w-0 break-words ${cls}`}>{item.text}{removed}</span>
       {/* the number and its target share one box, next to the text they belong to (user, 2026-11-20) */}
       <span
         data-count-box
-        className="inline-flex shrink-0 items-center rounded-lg border border-zinc-300 bg-white pr-2 focus-within:border-sky-500 focus-within:ring-1 focus-within:ring-sky-500 dark:border-zinc-700 dark:bg-zinc-900"
+        className="inline-flex shrink-0 items-center rounded-lg border border-zinc-300 bg-white pr-2 focus-within:border-sky-600 focus-within:ring-2 focus-within:ring-sky-600 dark:border-zinc-700 dark:bg-zinc-900 dark:focus-within:border-sky-400 dark:focus-within:ring-sky-400"
       >
         <input
           aria-label={item.text}
@@ -197,7 +197,7 @@ export default function ItemRow({
         <span aria-hidden className="hidden h-1.5 w-20 shrink-0 overflow-hidden rounded bg-zinc-100 sm:block dark:bg-zinc-800">
           <span
             data-count-bar
-            className={`block h-full rounded ${reached ? 'bg-green-500 dark:bg-green-400' : 'bg-sky-500 dark:bg-sky-400'}`}
+            className={`block h-full rounded ${reached ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-sky-600 dark:bg-sky-400'}`}
             style={{ width: `${Math.min(100, Math.round(((result.value ?? 0) / target!) * 100))}%` }}
           />
         </span>

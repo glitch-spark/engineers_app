@@ -35,14 +35,14 @@ export default function OwnItemsCell({
                 items={[{ label: 'Move into column…', onSelect: () => onMove(o) }]}
               />
             )}
-            <button type="button" className="ml-1 text-muted hover:text-red-600" aria-label={`Remove ${o.item.text} from ${name}`}
+            <button type="button" className="ml-1 text-muted hover:text-red-700 dark:hover:text-red-400" aria-label={`Remove ${o.item.text} from ${name}`}
               onClick={() => onRemove(o)}>
               ✕
             </button>
           </span>
         ))}
         <button type="button" aria-label={`Add ${word} for ${name}`} title={`Add a ${word} for ${name} only`} onClick={onAdd}
-          className="h-6 w-6 rounded-md border border-dashed border-zinc-300 text-sm leading-none text-muted hover:border-zinc-500 hover:text-strong focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 dark:border-zinc-700">
+          className="h-6 w-6 rounded-md border border-dashed border-zinc-400 text-sm leading-none text-muted hover:border-zinc-500 hover:text-strong dark:border-zinc-600">
           +
         </button>
       </div>

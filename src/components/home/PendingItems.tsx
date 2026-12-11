@@ -9,6 +9,7 @@ import { stageLabel } from '../../lib/stageBadge';
 import { useInterviewTimezone } from '../../lib/useInterviewTimezone';
 import { daysWithoutResult, needsInputKey, shortDay, useNeedsInputActions } from '../interview/useNeedsInputActions';
 import { asNeedsInput, roundKey, roundState, useNow } from './TodayRound';
+import { InlineError } from '../insights/loadParts';
 
 const RED = 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300';
 const AMBER = 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300';
@@ -20,7 +21,7 @@ const NEEDS: { need: NeedsInputItem['need']; tag: string; color: string }[] = [
   { need: 'heard_back', tag: 'Heard back?', color: BLUE },
   { need: 'reason', tag: 'No reason', color: GREY },
 ];
-const LABEL = 'text-[11px] font-medium uppercase tracking-wider text-muted';
+const LABEL = 'text-micro font-medium uppercase tracking-wider text-muted';
 const LINE = 'flex flex-wrap items-center gap-x-2 gap-y-1.5 py-1.5 text-sm text-body';
 const num = (n: number) => n.toLocaleString('en-US');
 /** "48, 52 and 40" */
@@ -62,7 +63,13 @@ export function usePending(mode: 'owner' | 'admin', userId: string | undefined, 
     rows, followUps, profiles, bidders, unmarkedToday, total: rows.length + profiles.length + bidders.length,
     loading: !pending.data && (!pending.error || (!list.data && !list.error)),
     failed: !pending.data && !!pending.error && !list.data && !!list.error,
-    retry: () => pending.mutate(),
+    /** Why it failed (the pending read's error). */
+    error: pending.error as unknown,
+    retrying: pending.isValidating || list.isValidating,
+    retry: () => {
+      void pending.mutate();
+      void list.mutate();
+    },
   };
 }
 
@@ -90,12 +97,20 @@ export default function PendingItems({
 }) {
   const id = useId();
   const { tz } = useInterviewTimezone();
-  const { rows, profiles, bidders, unmarkedToday, total } = usePending(mode, userId, today, apart);
+  const { rows, profiles, bidders, unmarkedToday, total, failed, error, retrying, retry } = usePending(mode, userId, today, apart);
   const { dialog, ask, button, resultButtons, outcomeButtons } = useNeedsInputActions(onSaved);
   const [open, setOpen] = useState(mode === 'admin'); // the owner's block starts folded
   // admin only: the groups folded, and the groups shown past their first rows
   const [folded, setFolded] = useState<string[]>([]);
   const [whole, setWhole] = useState<string[]>([]);
+  // A failed read says so (with Retry) instead of looking like "nothing waits".
+  if (failed) {
+    return (
+      <div className="panel p-4">
+        <InlineError title="Couldn't load pending items" error={error} onRetry={retry} retrying={retrying} />
+      </div>
+    );
+  }
   if (!total) return dialog;
 
   const interviewText = (row: NeedsInputItem) => {
@@ -140,8 +155,8 @@ export default function PendingItems({
 
   const line = (key: string, tag: string, color: string, who: string, text: string, end: ReactNode) => (
     <li key={key} className={LINE}>
-      <span className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${color}`}>{tag}</span>
-      <span className="min-w-0 flex-1 basis-52">
+      <span className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-micro font-semibold ${color}`}>{tag}</span>
+      <span className="min-w-0 flex-1 basis-52 break-words">
         <span className="font-medium text-strong">{who}</span>
         <span className="text-muted"> · {text}</span>
       </span>
@@ -184,14 +199,14 @@ export default function PendingItems({
     <div role="group" aria-labelledby={id} className="panel p-4">
       {dialog}
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-        <h3 id={id} className="card-title">
+        <h2 id={id} className="card-title">
           {mode === 'admin' ? `Pending items (${total})` : (
             <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
               <span aria-hidden>{open ? '▾ ' : '▸ '}</span>Pending items{' '}
-              <span className="rounded-full bg-red-100 px-1.5 text-[11px] font-bold text-red-700 dark:bg-red-950 dark:text-red-300">{total}</span>
+              <span className="rounded-full bg-red-100 px-1.5 text-micro font-bold text-red-700 dark:bg-red-950 dark:text-red-300">{total}</span>
             </button>
           )}
-        </h3>
+        </h2>
         <span className="text-xs text-muted">{mode === 'admin' ? `Things waiting on ${name || 'this person'}` : `Older things waiting on ${userId ? name || 'this person' : 'you'}`}</span>
       </div>
       {open && (

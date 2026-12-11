@@ -1,8 +1,15 @@
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import type { TeamRow } from '../../api/endpoints';
+import { inertWhile } from '../../lib/motion';
 import { dateParam, isLogStale, mondayOf, parseDateParam } from '../../lib/reportWeek';
+import { SkeletonTable } from '../LoadingSpinner';
+import { EmptyState, ErrorState } from '../states';
 import GoalDone from './GoalDone';
+
+/** The name column stays in view when the table scrolls sideways on a phone (opaque, over the scrolled cells). */
+const PIN = 'sticky left-0 z-10 bg-white dark:bg-zinc-950';
+const PIN_HEAD = 'sticky left-0 z-10 bg-zinc-50 dark:bg-zinc-900';
 
 function lastLog(row: TeamRow, week: string): { text: string; stale: boolean } {
   const isCurrentWeek = week === dateParam(mondayOf(new Date()));
@@ -14,38 +21,38 @@ function lastLog(row: TeamRow, week: string): { text: string; stale: boolean } {
   return { text, stale };
 }
 
-/** Team overview (every signed-in user): everyone's Goal vs Done for the week; a row opens that person's board. */
+/** Team overview (every signed-in user): everyone's Goal vs Done for the week; a row opens that person's board. A week
+ *  step keeps the shown week on screen (dimmed) until the next one is in. */
 export default function TeamTable({ week, onOpenUser }: { week: string; onOpenUser: (userId: string) => void }) {
-  const { data, error, mutate } = useSWR(['team-report', week], () => api.getTeamReport(week));
+  const { data, error, mutate, isLoading, isValidating } = useSWR(['team-report', week], () => api.getTeamReport(week), {
+    keepPreviousData: true,
+  });
+  const stale = isLoading && !!data;
 
-  if (error) {
-    return (
-      <div className="panel p-4 text-sm text-red-600 dark:text-red-400" role="alert">
-        Couldn&apos;t load the team.{' '}
-        <button type="button" className="underline" onClick={() => mutate()}>Retry</button>
-      </div>
-    );
+  if (error && (!data || stale)) {
+    return <ErrorState title="Couldn't load the team" error={error} onRetry={() => void mutate()} retrying={isValidating} />;
   }
   if (!data) {
     return (
-      <div className="panel space-y-2 p-4" aria-busy="true">
-        {Array.from({ length: 5 }, (_, i) => <div key={i} className="skeleton h-8 w-full" />)}
+      <div className="table-wrap p-4" aria-busy="true">
+        <span role="status" className="sr-only">Loading the team…</span>
+        <SkeletonTable rows={5} />
       </div>
     );
   }
   if (!data.users.length) {
-    return <div className="panel p-4 text-sm text-muted">No teammates yet.</div>;
+    return <EmptyState title="No teammates yet" description="People show up here once an admin approves their account." />;
   }
 
   return (
-    <section className="panel overflow-x-auto p-0" aria-label="Team progress">
+    <section className="table-wrap refresh-region p-0" aria-label="Team progress" aria-busy={stale || undefined} {...inertWhile(stale)}>
       <table className="w-full min-w-[560px] text-sm">
-        <thead>
-          <tr className="border-b border-zinc-200 text-left text-xs text-muted dark:border-zinc-800">
-            <th scope="col" className="px-4 py-2 font-medium">Teammate</th>
-            <th scope="col" className="px-3 py-2 font-medium">Bids</th>
-            <th scope="col" className="px-3 py-2 font-medium">Interviews</th>
-            <th scope="col" className="px-3 py-2 font-medium">Goals done</th>
+        <thead className="table-head">
+          <tr>
+            <th scope="col" className={`px-4 py-2 font-medium ${PIN_HEAD}`}>Teammate</th>
+            <th scope="col" className="px-3 py-2 text-right font-medium">Bids</th>
+            <th scope="col" className="px-3 py-2 text-right font-medium">Interviews</th>
+            <th scope="col" className="px-3 py-2 text-right font-medium">Goals done</th>
             <th scope="col" className="px-3 py-2 font-medium">Last follow-up</th>
           </tr>
         </thead>
@@ -53,34 +60,30 @@ export default function TeamTable({ week, onOpenUser }: { week: string; onOpenUs
           {data.users.map((row) => {
             const log = lastLog(row, week);
             return (
-              <tr
-                key={row.userId}
-                className="cursor-pointer border-b border-zinc-100 last:border-0 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900"
-                onClick={() => onOpenUser(row.userId)}
-              >
-                <th scope="row" className="px-4 py-2 text-left font-medium">
+              <tr key={row.userId} className="table-row cursor-pointer" onClick={() => onOpenUser(row.userId)}>
+                <th scope="row" className={`px-4 py-2 text-left font-medium ${PIN}`}>
                   <button type="button" className="text-left text-strong underline-offset-2 hover:underline focus-ring"
                     onClick={(e) => { e.stopPropagation(); onOpenUser(row.userId); }}>
                     {row.name || row.email}
                   </button>
                   {!row.hasWeeklyPlan && <span className="ml-2 text-xs font-normal text-muted">no week goals</span>}
                 </th>
-                <td className="px-3 py-2">
+                <td className="px-3 py-2 text-right">
                   <GoalDone done={row.done.bidsSelf + row.done.bidsBidder} goal={row.goal.bidsSelf + row.goal.bidsBidder} />
                 </td>
-                <td className="px-3 py-2">
+                <td className="px-3 py-2 text-right">
                   <GoalDone
                     done={row.done.interviewsSelf + row.done.interviewsCaller}
                     goal={row.goal.interviewsSelf + row.goal.interviewsCaller}
                   />
                 </td>
-                <td className="px-3 py-2">
+                <td className="px-3 py-2 text-right">
                   {row.itemsTotal ? <GoalDone done={row.itemsDone} goal={row.itemsTotal} /> : <span className="text-muted">—</span>}
                 </td>
                 <td className="px-3 py-2 whitespace-nowrap">
                   {log.text}
                   {log.stale && (
-                    <span className="ml-1 text-amber-700 dark:text-amber-400" title="No follow-up for over a working day">
+                    <span className="ml-1 text-amber-700 dark:text-amber-300" title="No follow-up for over a working day">
                       ⚠<span className="sr-only"> no recent follow-up</span>
                     </span>
                   )}

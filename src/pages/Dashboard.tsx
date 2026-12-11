@@ -4,6 +4,9 @@ import PageHeader from '../components/PageHeader';
 import Select from '../components/Select';
 import FilterBar, { FilterField } from '../components/filters/FilterBar';
 import MyHome from '../components/home/MyHome';
+import WeekStepper from '../components/report/WeekStepper';
+import { InlineError } from '../components/insights/loadParts';
+import { EmptyState } from '../components/states';
 import { useAuth } from '../auth/useAuth';
 import { addDays, dayDate, dayLabel, mondayOf, monthDay, todayInputValue } from '../lib/week';
 import { teamMembersAZ, useTeamLookup } from '../lib/useFirstTeamMember';
@@ -34,13 +37,12 @@ function usePickedDay() {
   return { params, patch, today, home, day: workday(asked), pickDay: (d: string) => patch({ day: d === home ? null : d }) };
 }
 
-const FIELD_LABEL = 'mb-1 block text-xs text-muted'; // as FilterField's, for a control that is a group of buttons
-const ARROW = 'flex items-center px-2.5 text-body hover:bg-zinc-50 disabled:text-zinc-300 disabled:hover:bg-transparent dark:hover:bg-zinc-800 dark:disabled:text-zinc-600';
+const FIELD_LABEL = 'form-label mb-1 block'; // as FilterField's, for a control that is a group of buttons
 
 /**
  * The Week and Day filters and Back to today: step back any number of weeks (never past the current one), then one
  * of the week's six days (Mon–Sat); a day still to come cannot be picked. Picking a week picks its Saturday, or today in the
- * current week.
+ * current week. The week stepper is the app's one week navigator (`WeekStepper`).
  */
 function WeekAndDay({ today, home, day, pickDay }: { today: string; home: string; day: string; pickDay: (day: string) => void }) {
   const id = useId();
@@ -51,20 +53,18 @@ function WeekAndDay({ today, home, day, pickDay }: { today: string; home: string
     <>
       <div role="group" aria-labelledby={`${id}w`}>
         <span id={`${id}w`} className={FIELD_LABEL}>Week</span>
-        <div data-control className="inline-flex h-[38px] items-stretch overflow-hidden rounded-xl border border-field bg-white text-sm shadow-sm dark:bg-zinc-900">
-          <button type="button" aria-label="Previous week" className={`border-r border-zinc-200 dark:border-zinc-700 ${ARROW}`} onClick={() => pickDay(addDays(monday, -2))}>‹</button>
-          <span className="flex items-center whitespace-nowrap px-3 font-medium text-body" aria-live="polite">{monthDay(monday)} – {monthDay(addDays(monday, 5))}</span>
-          <button
-            type="button" aria-label="Next week" disabled={current} className={`border-l border-zinc-200 dark:border-zinc-700 ${ARROW}`}
-            onClick={() => pickDay(nextMonday === mondayOf(home) ? home : addDays(nextMonday, 5))}
-          >
-            ›
-          </button>
-        </div>
+        <WeekStepper
+          className="h-[38px]"
+          label={`${monthDay(monday)} – ${monthDay(addDays(monday, 5))}`}
+          onPrev={() => pickDay(addDays(monday, -2))}
+          onNext={() => pickDay(nextMonday === mondayOf(home) ? home : addDays(nextMonday, 5))}
+          canNext={!current}
+        />
       </div>
       <div role="radiogroup" aria-labelledby={`${id}d`}>
         <span id={`${id}d`} className={FIELD_LABEL}>Day</span>
-        <div className="flex gap-1.5">
+        {/* The six days wrap on a phone instead of widening the page. */}
+        <div className="flex flex-wrap gap-1.5">
           {[0, 1, 2, 3, 4, 5].map((i) => {
             const date = addDays(monday, i);
             return (
@@ -75,7 +75,7 @@ function WeekAndDay({ today, home, day, pickDay }: { today: string; home: string
                 />
                 <span
                   data-control
-                  className="flex h-[38px] min-w-[3.25rem] cursor-pointer items-center justify-center gap-1 rounded-xl border border-field bg-white px-2.5 text-xs text-muted shadow-sm dark:bg-zinc-900 peer-checked:border-zinc-900 peer-checked:bg-zinc-900 peer-checked:text-zinc-300 peer-focus-visible:ring-2 peer-focus-visible:ring-accent-500 peer-disabled:cursor-default peer-disabled:opacity-40 dark:peer-checked:border-zinc-100 dark:peer-checked:bg-zinc-100 dark:peer-checked:text-zinc-600"
+                  className="flex h-[38px] min-w-[3.25rem] cursor-pointer items-center justify-center gap-1 rounded-xl border border-field bg-white px-2.5 text-xs text-muted shadow-sm dark:bg-zinc-900 peer-checked:border-zinc-900 peer-checked:bg-zinc-900 peer-checked:text-zinc-300 peer-focus-visible:ring-2 peer-focus-visible:ring-sky-600 dark:peer-focus-visible:ring-sky-400 peer-disabled:cursor-default peer-disabled:opacity-40 dark:peer-checked:border-zinc-100 dark:peer-checked:bg-zinc-100 dark:peer-checked:text-zinc-600"
                 >
                   {date === today ? 'Today' : dayDate(date).toLocaleDateString('en-US', { weekday: 'short' })}
                   <b className="text-sm">{dayDate(date).getDate()}</b>
@@ -125,9 +125,7 @@ function PeopleHome() {
       <FilterBar canClear={!self && (!!picked || day !== home)} onClear={() => patch({ user: null, day: null })}>
         <FilterField label="User" htmlFor={userId} width="w-52">
           {lookup.error && !lookup.data ? (
-            <p className="text-sm text-muted">
-              Couldn&rsquo;t load the team. <button type="button" className="underline" onClick={() => lookup.mutate()}>Retry</button>
-            </p>
+            <InlineError title="Couldn't load the team" onRetry={() => void lookup.mutate()} retrying={lookup.isValidating} />
           ) : (
             <Select
               id={userId}
@@ -150,7 +148,7 @@ function PeopleHome() {
         // the person's own Home, read for them, on the picked day (user, 2026-11-21: one view, no switch)
         <MyHome key={picked} userId={picked} name={pickedName} day={day} readOnly={!admin} />
       ) : (
-        <p className="panel p-6 text-sm text-muted">Pick a person to see their bids, interviews, to-dos, goals and pending items.</p>
+        <EmptyState title="Nobody picked yet" description="Pick a person to see their bids, interviews, to-dos, goals and pending items." />
       )}
     </>
   );

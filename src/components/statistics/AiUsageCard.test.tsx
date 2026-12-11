@@ -118,6 +118,29 @@ describe('AiUsageCard breakdown', () => {
     expect(claude.className).not.toContain('opacity-50');
   });
 
+  it('keeps the table while a filter change loads: no skeleton, a busy region and a spinner in the bar', async () => {
+    show();
+    const tile = await screen.findByRole('button', { name: /OpenAI/, pressed: false });
+    getAiUsage.mockImplementation(() => new Promise(() => {})); // the filtered report never answers here
+    fireEvent.click(tile);
+    await waitFor(() => expect(getAiUsage).toHaveBeenCalledTimes(2));
+    const priya = screen.getByRole('button', { name: /Priya/ });
+    expect(priya.closest('[aria-busy="true"]')).toBeTruthy();
+    expect(document.querySelector('.skeleton')).toBeNull();
+    const spinner = screen.getByText('Loading AI usage…').closest('[role="status"]')!;
+    expect(screen.getByLabelText('Filters').contains(spinner)).toBe(true);
+  });
+
+  it('a failed load shows ErrorState with Retry, not the empty text', async () => {
+    getAiUsage.mockRejectedValueOnce(new Error('The usage service is down'));
+    show();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("Couldn't load AI usage");
+    expect(screen.queryByText('No AI calls in this period.')).toBeNull();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: /Priya/ })).toBeTruthy();
+  });
+
   it('empty rows show the empty message', async () => {
     getAiUsage.mockResolvedValue({ ...REPORT, rows: [], totals: { ...REPORT.totals, costUsd: 0, calls: 0 } });
     show();

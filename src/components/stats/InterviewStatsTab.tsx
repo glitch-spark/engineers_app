@@ -3,17 +3,19 @@ import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import type { ConversionParams, InterviewGroup, InterviewStatsReport } from '../../api/endpoints';
 import { useAuth } from '../../auth/useAuth';
+import { ErrorState, LoadingState } from '../states';
+import { RefreshSpinner } from '../insights/loadParts';
 import { ServerUpdateNote } from '../statistics/rateShared';
 import { StatsFilterBar } from '../statistics/statsFilters';
 import { CARDS_LABEL, Card, EveryoneList, KeyFindings, Muted, VsMedian, rankText, type EveryoneMetric } from './ConversionSummary';
 import { ScopeSwitch, useConversionFilters } from './ConversionTab';
 import ConversionTable, { rateLegend, type RateTableSpec } from './ConversionTable';
 
-const n = (v: number) => v.toLocaleString();
+const n = (v: number) => v.toLocaleString('en-US');
 const pct = (v: number | null) => (v == null ? '—' : `${v}%`);
 const width = (v: number, of: number) => `${+((v / (of || 1)) * 100).toFixed(2)}%`;
-const GOOD = 'text-green-600 dark:text-green-400';
-const BAD = 'text-red-600 dark:text-red-400';
+const GOOD = 'text-emerald-700 dark:text-emerald-400';
+const BAD = 'text-red-700 dark:text-red-400';
 
 type Summary = InterviewStatsReport['summary'];
 
@@ -46,7 +48,7 @@ function InterviewCards({ cards, team }: { cards: Summary['cards']; team: boolea
 }
 
 type Person = Summary['everyone'][number];
-const FEW = <span role="img" aria-label="Too few to tell" title="Too few decided rounds to tell" className="text-amber-600 dark:text-amber-400">⚠</span>;
+const FEW = <span role="img" aria-label="Too few to tell" title="Too few decided rounds to tell" className="text-amber-700 dark:text-amber-300">⚠</span>;
 const EVERYONE: EveryoneMetric<Person>[] = [
   { key: 'companies', label: 'Companies', head: 'Companies', value: (r) => r.companies, cell: (r) => n(r.companies) },
   { key: 'held', label: 'Rounds held', head: 'Rounds held', value: (r) => r.held, cell: (r) => n(r.held) },
@@ -73,10 +75,10 @@ const GROUP_SPEC: RateTableSpec<InterviewGroup> = {
 };
 
 const OUTCOMES: { key: 'passed' | 'rejected' | 'noAnswer' | 'waiting' | 'canceled'; label: string; color: string }[] = [
-  { key: 'passed', label: 'Passed', color: 'bg-green-500 dark:bg-green-400' },
+  { key: 'passed', label: 'Passed', color: 'bg-emerald-500 dark:bg-emerald-400' },
   { key: 'rejected', label: 'Rejected', color: 'bg-red-500 dark:bg-red-400' },
   { key: 'noAnswer', label: 'No answer', color: 'bg-amber-500 dark:bg-amber-400' },
-  { key: 'waiting', label: 'Waiting', color: 'bg-blue-300 dark:bg-blue-500' },
+  { key: 'waiting', label: 'Waiting', color: 'bg-sky-300 dark:bg-sky-500' },
   { key: 'canceled', label: 'Canceled', color: 'bg-zinc-300 dark:bg-zinc-600' },
 ];
 
@@ -269,22 +271,24 @@ export default function InterviewStatsTab() {
   return (
     <div className="space-y-4">
       <StatsFilterBar f={f} viewing before={<ScopeSwitch f={f} scope={scope} />}>
-        {res.isLoading && d && <span className="spinner spinner-sm mb-2.5" role="status" aria-label="Loading" />}
+        {res.isLoading && d && <RefreshSpinner label="Loading statistics…" className="mb-2.5" />}
       </StatsFilterBar>
       {!params ? (
         <p className="panel p-6 text-sm text-muted">Pick a valid date range to see statistics.</p>
       ) : res.error ? (
-        <p className="panel p-6 text-sm text-red-700 dark:text-red-400">Couldn’t load the statistics. Try again.</p>
+        <ErrorState title="Couldn’t load the statistics" error={res.error} onRetry={() => void res.mutate()} retrying={res.isValidating} />
       ) : !d ? (
-        <p className="panel flex items-center gap-2 p-6 text-sm text-muted" role="status">
-          <span className="spinner spinner-sm" aria-hidden /> Loading statistics…
-        </p>
+        <LoadingState className="panel" label="Loading statistics…" />
       ) : !d.totals || !d.summary?.cards ? <ServerUpdateNote />
         : d.totals.rounds === 0 ? (
           <p className="panel p-6 text-sm text-muted">
             {d.window?.startClamped ? 'No data before Oct 6, 2026 — pick a later period.' : 'No interview rounds in this period.'}
           </p>
-        ) : <Report d={d} team={scope === 'team'} allRegions={params.region === 'all'} onPick={isAdmin ? (id) => f.patch({ user: id }) : undefined} />}
+        ) : (
+          <div className="refresh-region space-y-4" aria-busy={(res.isLoading && !!d) || undefined}>
+            <Report d={d} team={scope === 'team'} allRegions={params.region === 'all'} onPick={isAdmin ? (id) => f.patch({ user: id }) : undefined} />
+          </div>
+        )}
     </div>
   );
 }

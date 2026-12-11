@@ -1,32 +1,30 @@
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import { usd } from '../../lib/money';
+import { SkeletonTable } from '../LoadingSpinner';
+import { EmptyState, ErrorState } from '../states';
 import { FOLDER_TIP } from './TeamWeekTable';
 import { dayParts } from './weekDates';
 
 /** Past pay weeks from the stored weekly reports, newest first; a row opens that week. */
 export default function HistoryTab({ bidderId, onOpenWeek }: { bidderId: string; onOpenWeek: (week: string) => void }) {
-  const { data, error, mutate } = useSWR(['bidder-reports', bidderId, 'weekly'] as const, () =>
+  const { data, error, mutate, isValidating } = useSWR(['bidder-reports', bidderId, 'weekly'] as const, () =>
     api.bidderReports(bidderId, 'weekly', 30),
   );
 
   if (error) {
-    return (
-      <div className="panel p-4 text-sm text-red-600 dark:text-red-400" role="alert">
-        Couldn&apos;t load history.{' '}
-        <button type="button" className="underline" onClick={() => mutate()}>Retry</button>
-      </div>
-    );
+    return <ErrorState title="Couldn't load past weeks" error={error} onRetry={() => void mutate()} retrying={isValidating} />;
   }
   if (!data) {
     return (
-      <div className="panel space-y-2 p-4" aria-busy="true">
-        {Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton h-8 w-full" />)}
+      <div className="table-wrap p-4" aria-busy="true">
+        <span role="status" className="sr-only">Loading past weeks…</span>
+        <SkeletonTable rows={4} />
       </div>
     );
   }
   if (data.reports.length === 0) {
-    return <div className="panel p-6 text-center text-sm text-muted">No weekly reports yet — the first one posts at the next weekly cutoff.</div>;
+    return <EmptyState title="No weekly reports yet" description="The first one posts at the next weekly cutoff." />;
   }
 
   return (
@@ -59,14 +57,14 @@ export default function HistoryTab({ bidderId, onOpenWeek }: { bidderId: string;
                   {folder && !r.error && <span className="ml-2 text-xs font-normal text-muted" title={FOLDER_TIP}>not reviewed</span>}
                 </th>
                 {r.error ? (
-                  <td className="px-3 py-2.5 text-amber-700 dark:text-amber-400" colSpan={5}>⚠ {r.error}</td>
+                  <td className="break-words px-3 py-2.5 text-amber-700 dark:text-amber-300" colSpan={5}>⚠ {r.error}</td>
                 ) : (
                   <>
                     <td className="px-3 py-2.5 text-right tabular-nums">{r.count ?? '—'}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{r.pending ?? <span className="text-muted">—</span>}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{r.rejected ?? <span className="text-muted">—</span>}</td>
-                    <td className="px-3 py-2.5 text-right">{usd(r.rate)}</td>
-                    <td className="px-3 py-2.5 text-right font-medium text-strong">{r.amount == null ? '—' : usd(r.amount)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{usd(r.rate)}</td>
+                    <td className="px-3 py-2.5 text-right font-medium tabular-nums text-strong">{r.amount == null ? '—' : usd(r.amount)}</td>
                   </>
                 )}
               </tr>

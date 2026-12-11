@@ -27,6 +27,7 @@ export default function BiddersBand({ insights, whose, total, onOpenBidder, open
   const lines = tops ? bidderTopLines(tops) : [];
   const cell = (key: (typeof cells)[number]['key']) => cells.find((c) => c.key === key)?.mine ?? '—';
   const heading = `${whose} ${plural(total, 'bidder', 'bidders')} vs the platform`;
+  const label = `${whose} bidders compared with the platform average`;
   const toggle = (
     <button type="button" className="btn-outline btn-sm" onClick={onToggle} aria-expanded={open}>
       {open ? 'Hide details' : 'Show details'}
@@ -35,7 +36,7 @@ export default function BiddersBand({ insights, whose, total, onOpenBidder, open
   if (!open) {
     // Folded (the default): one summary line of this owner's pooled numbers.
     return (
-      <section className="panel flex flex-wrap items-center justify-between gap-2 px-4 py-2.5" aria-label="Your bidders compared with the platform average">
+      <section className="panel flex flex-wrap items-center justify-between gap-2 px-4 py-2.5" aria-label={label}>
         <p className="text-sm">
           <span className="font-medium text-strong">{heading}</span>
           {` · Days at 50+ ${cell('hit')} · Approval ${cell('approval')} · Interviews ${cell('per100')} per 100 · Cost per interview ${cell('cost')}`}
@@ -45,17 +46,17 @@ export default function BiddersBand({ insights, whose, total, onOpenBidder, open
     );
   }
   return (
-    <section className="panel p-4 space-y-4" aria-label="Your bidders compared with the platform average">
+    <section className="panel p-4 space-y-4" aria-label={label}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-sm font-medium">{heading} average</h2>
+          <h2 className="card-title">{heading} average</h2>
           <p className="text-xs text-muted">
             Averages count only bidders with bids: {mine.bidders} of {whose === 'Your' ? 'yours' : 'these'},{' '}
             {platform.bidders} on the platform ({whose === 'Your' ? 'yours' : 'these'} included).
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="rounded-full bg-black/5 px-2.5 py-1 text-xs text-muted dark:bg-white/10">{insights.label}</span>
+          <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-xs text-muted dark:bg-zinc-800">{insights.label}</span>
           {toggle}
         </div>
       </div>
@@ -63,13 +64,13 @@ export default function BiddersBand({ insights, whose, total, onOpenBidder, open
         {cells.map((c) => <CompareCell key={c.key} c={c} />)}
       </dl>
       {lines.length > 0 && (
-        <div className="border-t border-black/5 pt-3 dark:border-white/10">
+        <div className="border-t border-zinc-200 pt-3 dark:border-zinc-800">
           <h3 className="text-xs font-medium text-muted">Top bidders</h3>
           <div className="mt-2 overflow-x-auto">
             <table className="w-full text-xs">
               <tbody>
                 {lines.map((l) => (
-                  <tr key={l.key} className="border-t border-black/5 first:border-t-0 dark:border-white/5">
+                  <tr key={l.key} className="border-t border-zinc-100 first:border-t-0 dark:border-zinc-800">
                     <th scope="row" className="py-1.5 pr-3 text-left font-medium whitespace-nowrap">{l.label}</th>
                     <td className="py-1.5 pr-3 whitespace-nowrap">
                       {l.mine ? (

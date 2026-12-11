@@ -176,7 +176,8 @@ describe('Home', () => {
     // one line per button, the same height as the other filters; today's reads "Today" where the others read the weekday
     const dayTexts = within(screen.getByRole('radiogroup', { name: 'Day' })).getAllByRole('radio').map((r) => r.parentElement!.textContent);
     expect(dayTexts).toEqual(['Mon16', 'Tue17', 'Wed18', 'Thu19', 'Today20', 'Sat21']);
-    expect(screen.getByRole('group', { name: 'Week' }).querySelector('[data-control]')!.className).toContain('h-[38px]');
+    // The week is the app's one week navigator (WeekStepper), as tall as the other filters.
+    expect(screen.getByRole('group', { name: 'Week' }).lastElementChild!.className).toContain('h-[38px]');
     expect(screen.getByRole('radio', { name: 'Mon, Nov 16' }).parentElement!.querySelector('[data-control]')!.className).toContain('h-[38px]');
     expect(screen.queryByRole('button', { name: 'Back to today' })).toBeNull();
     expect(shown()).toBe('2026-11-20|2026-11-20');

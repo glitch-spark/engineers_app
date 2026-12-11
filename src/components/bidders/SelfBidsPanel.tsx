@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
+import { formatDateTime } from '../../lib/dates';
 import { safeHref } from '../../lib/safeHref';
 import Modal from '../Modal';
 import StepViewer from '../bids/StepViewer';
@@ -34,7 +35,7 @@ export default function SelfBidsPanel({ scope, onClose }: { scope: SelfScope | n
   const [open, setOpen] = useState<api.BidReviewItem | null>(null);
   const [step, setStep] = useState(0);
   const shots = useSWR(open ? (['bid-shots', open.id] as const) : null, () => api.bidScreenshots(open!.id));
-  const bids = list.data ? [...list.data.bids].reverse() : undefined;  // oldest first, as the day panel shows
+  const bids = list.data?.bids.toReversed(); // oldest first, as the day panel shows
 
   return (
     <>
@@ -44,6 +45,8 @@ export default function SelfBidsPanel({ scope, onClose }: { scope: SelfScope | n
         subtitle={scope?.ownerName ? `${scope.ownerName}'s own bids from Bid Track` : 'Your own bids from Bid Track'}
         bids={bids}
         error={list.error}
+        onRetry={() => void list.mutate()}
+        retrying={list.isValidating}
         busy={false}
         readOnly
         onClose={onClose}
@@ -59,13 +62,12 @@ export default function SelfBidsPanel({ scope, onClose }: { scope: SelfScope | n
         {open && (
           <div className="space-y-2">
             <p className="text-xs text-muted">
-              {[open.profileName, new Date(open.firstAt).toLocaleString()].filter(Boolean).join(' · ')}
+              {[open.profileName, formatDateTime(open.firstAt)].filter(Boolean).join(' · ')}
             </p>
             {open.jobUrl && (
               <p className="break-all text-xs">
                 {safeHref(open.jobUrl) ? (
-                  <a href={safeHref(open.jobUrl)} target="_blank" rel="noopener noreferrer"
-                    className="text-sky-700 underline underline-offset-2 dark:text-sky-400">
+                  <a href={safeHref(open.jobUrl)} target="_blank" rel="noopener noreferrer" className="link underline">
                     {open.jobUrl}
                   </a>
                 ) : (
@@ -77,6 +79,7 @@ export default function SelfBidsPanel({ scope, onClose }: { scope: SelfScope | n
               bidId={open.id}
               shots={shots.data}
               error={shots.error}
+              retrying={shots.isValidating}
               index={step}
               onSelect={setStep}
               onRetry={() => void shots.mutate()}

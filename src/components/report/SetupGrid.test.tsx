@@ -344,13 +344,14 @@ describe('SetupGrid', () => {
     expect(off(screen.getByRole('button', { name: '+ Add item' }))).toBe(true);
   });
 
-  it('a thrown publish error shows "Could not publish the week."', async () => {
+  it('a thrown publish error shows "Could not publish the week." with the reason, as an alert', async () => {
     show();
     await ready();
     type('Ana Bids / day', '650');
-    putTeamWeek.mockRejectedValueOnce(new Error('boom'));
+    putTeamWeek.mockRejectedValueOnce(new Error('The week is locked'));
     fireEvent.click(publishBtn());
-    expect((await screen.findByText('Could not publish the week.')).getAttribute('role')).toBe('alert');
+    const alert = (await screen.findByText('Could not publish the week.')).closest('[role="alert"]')!;
+    expect(alert.textContent).toBe('Could not publish the week. The week is locked');
     expect(input('Ana Bids / day').value).toBe('650');
   });
 
@@ -381,7 +382,7 @@ describe('SetupGrid', () => {
   it('load failure shows "Couldn\'t load the team." with Retry', async () => {
     getTeamWeek.mockRejectedValue(new Error('down'));
     show();
-    expect((await screen.findByRole('alert')).textContent).toMatch("Couldn't load the team.");
+    expect((await screen.findByRole('alert')).textContent).toMatch("Couldn't load the team");
     serve(team());
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await ready();

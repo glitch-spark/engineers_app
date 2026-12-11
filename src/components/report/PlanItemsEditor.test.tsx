@@ -38,6 +38,18 @@ describe('PlanItemsEditor', () => {
     expect(spy.mock.lastCall![0][2]).toMatchObject({ text: '', addedBy: 'self' });
   });
 
+  it('Enter in a row adds the next row, but not while an IME is composing (Enter confirms the characters then)', () => {
+    const spy = vi.fn();
+    render(<Harness initial={[{ text: 'にほん', kind: 'check', target: null, archived: false }]} scope="routine" spy={spy} />);
+    const text = screen.getByLabelText('Daily to-do item 1');
+    fireEvent.keyDown(text, { key: 'Enter', isComposing: true });
+    expect(spy).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Daily to-do item 2')).toBeNull();
+    fireEvent.keyDown(text, { key: 'Enter' });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Daily to-do item 2')).toBeTruthy();
+  });
+
   it('without lockedFor the button reads "Add item" and the new row has no addedBy', () => {
     const spy = vi.fn();
     render(<PlanItemsEditor items={[]} scope="routine" onChange={spy} />);

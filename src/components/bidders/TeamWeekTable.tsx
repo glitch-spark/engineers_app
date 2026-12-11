@@ -10,7 +10,7 @@ export const FOLDER_TIP = 'Folder count, not reviewed';
 /** One day's approved count with an amber pending badge; "–" for future days, greyed for folder counts. */
 export function DayCount({ c, future }: { c: api.BidCounts & { source?: string; error?: string | null }; future: boolean }) {
   if (future) return <span className="text-muted">–</span>;
-  if (c.error) return <span title={c.error} className="text-amber-700 dark:text-amber-400">⚠<span className="sr-only"> {c.error}</span></span>;
+  if (c.error) return <span title={c.error} className="text-amber-700 dark:text-amber-300">⚠<span className="sr-only"> {c.error}</span></span>;
   const folder = c.source === 'folders';
   return (
     <span className="inline-flex items-center gap-1" title={folder ? FOLDER_TIP : undefined}>
@@ -70,7 +70,7 @@ export default function TeamWeekTable({
                       <span title={straddleTip} aria-label={straddleTip}><Info size={12} aria-hidden /></span>
                     )}
                   </span>
-                  <span className="block text-[11px] font-normal normal-case text-muted">{p.date}</span>
+                  <span className="block text-micro font-normal normal-case text-muted">{p.date}</span>
                 </th>
               );
             })}

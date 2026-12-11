@@ -75,13 +75,14 @@ describe('PayTab', () => {
     expect(screen.getByRole('heading', { level: 3 }).textContent).toContain('· so far');
   });
 
-  it('lists a block per week in the order served, each with its own Copy button', () => {
+  it('lists a block per week in the order served, each with its own Copy button (none for a week with no bidders)', () => {
     const older = week({ weekEnd: '2026-11-22', label: 'Week ending Sun Nov 22', bidders: [], totals: { approved: 0, pending: 0, pay: 0, errors: 0 } });
     render(<PayTab data={data([week(), older])} allOwners={false} onReview={vi.fn()} />);
     const heads = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(heads[0]).toMatch(/^Pay week ending Sun Nov 29/);
     expect(heads[1]).toMatch(/^Pay week ending Sun Nov 22/);
-    expect(screen.getAllByRole('button', { name: 'Copy pay summary' })).toHaveLength(2);
+    // The older week has no bidders: nothing to copy (it said $0.00 before).
+    expect(screen.getAllByRole('button', { name: 'Copy pay summary' })).toHaveLength(1);
     expect(screen.getByText('No approved or pending bids in this pay week.')).toBeTruthy();
   });
 

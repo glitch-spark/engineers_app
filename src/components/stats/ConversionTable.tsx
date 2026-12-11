@@ -26,10 +26,10 @@ export interface RateTableSpec<T> {
   empty: string;
 }
 
-const num = (v: number) => v.toLocaleString();
+const num = (v: number) => v.toLocaleString('en-US');
 const tipFor = (g: ConversionGroup, teamRate?: number | null) => (g.fewReason === 'expected' && teamRate
-  ? `Only about ${((g.matured * teamRate) / 100).toFixed(1)} interviews expected from ${g.matured.toLocaleString()} matured bids at the team rate — this rate can swing a lot.`
-  : `Only ${g.matured.toLocaleString()} matured bids — this rate can swing a lot.`);
+  ? `Only about ${((g.matured * teamRate) / 100).toFixed(1)} interviews expected from ${g.matured.toLocaleString('en-US')} matured bids at the team rate — this rate can swing a lot.`
+  : `Only ${g.matured.toLocaleString('en-US')} matured bids — this rate can swing a lot.`);
 
 /** ⚠ on a `few` rate: `title` on hover, the text for screen readers, and a click / tap toggles the explanation as a
  * line under the row (no popover, so the table's scroll box can't clip it). */
@@ -37,21 +37,21 @@ function FewWarning({ tip, open, onToggle }: { tip: string; open: boolean; onTog
   const id = useId();
   return (
     <button type="button" title={tip} aria-label={`Thin evidence: ${tip}`} aria-describedby={id} aria-expanded={open}
-      onClick={onToggle} className="ml-1 cursor-help text-amber-600 dark:text-amber-400">
+      onClick={onToggle} className="ml-1 cursor-help text-amber-700 dark:text-amber-300">
       ⚠<span id={id} className="sr-only">{tip}</span>
     </button>
   );
 }
 
 const MARK = {
-  best: <span role="img" aria-label="Best group" title="Best group" className="ml-1 text-yellow-600 dark:text-yellow-400">★</span>,
-  weak: <span role="img" aria-label="Weakest group" title="Weakest group" className="ml-1 text-amber-600 dark:text-amber-400">⚠</span>,
+  best: <span role="img" aria-label="Best group" title="Best group" className="ml-1 text-emerald-700 dark:text-emerald-400">★</span>,
+  weak: <span role="img" aria-label="Weakest group" title="Weakest group" className="ml-1 text-amber-700 dark:text-amber-300">⚠</span>,
 };
 const pctOf = (v: number, max: number) => `${+((v / max) * 100).toFixed(2)}%`;
 
 type Tone = 'good' | 'bad' | 'same';
 const TONE_CLASS: Record<Tone, string> = {
-  good: 'bg-green-500 dark:bg-green-400', bad: 'bg-red-500 dark:bg-red-400', same: 'bg-zinc-400 dark:bg-zinc-500',
+  good: 'bg-emerald-500 dark:bg-emerald-400', bad: 'bg-red-500 dark:bg-red-400', same: 'bg-zinc-400 dark:bg-zinc-500',
 };
 /** Clearly above / below the team rate (1.5x / 0.5x, and not too few to tell), else about the same. */
 function toneOf(g: { few: boolean; rate: number | null }, teamRate?: number | null): Tone {

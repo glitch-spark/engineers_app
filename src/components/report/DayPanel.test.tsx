@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import DayPanel from './DayPanel';
@@ -157,6 +157,43 @@ describe('DayPanel', () => {
     setup(plan({ followUps }));
     await screen.findByText('Check inbox');
     expect(screen.queryByText(/Follow-ups/)).toBeNull();
+  });
+
+  it('posting an empty follow-up asks first in an in-app dialog: Cancel sends nothing, Post anyway sends it', async () => {
+    const native = vi.spyOn(window, 'confirm');
+    setup(plan({ bidsBidderAuto: 0, items: [item({ id: 'r1', text: 'Check inbox' })], progress: {}, focus: [] }));
+    await screen.findByText('Check inbox');
+    fireEvent.click(screen.getByRole('button', { name: 'Post update' }));
+    const ask = () => screen.findByRole('dialog', { name: 'Post an empty follow-up?' });
+    fireEvent.click(within(await ask()).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Post an empty follow-up?' })).toBeNull());
+    expect(api.putDayPlan).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Post update' }));
+    fireEvent.click(within(await ask()).getByRole('button', { name: 'Post anyway' }));
+    await waitFor(() => expect(api.putDayPlan).toHaveBeenCalledTimes(1));
+    expect(native).not.toHaveBeenCalled();
+    native.mockRestore();
+  });
+
+  it('Delete asks in an in-app dialog and sends one request on a double click; only Delete reads "Deleting…"', async () => {
+    let done: () => void = () => {};
+    vi.mocked(api.deleteDayPlan).mockImplementation(() => new Promise<void>((r) => { done = r; }) as never);
+    const native = vi.spyOn(window, 'confirm');
+    setup(plan({ loggedAt: '2026-11-17T20:00:00Z', submitted: true }));
+    await screen.findByText('Check inbox');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete follow-up?' });
+    const confirm = within(dialog).getByRole('button', { name: 'Delete follow-up' });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(api.deleteDayPlan).toHaveBeenCalledTimes(1);
+    expect(api.deleteDayPlan).toHaveBeenCalledWith('2026-11-17');
+    expect(confirm.getAttribute('aria-busy')).toBe('true');
+    expect(screen.getAllByText('Deleting…').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Saving…')).toBeNull();
+    await act(async () => done());
+    expect(native).not.toHaveBeenCalled();
+    native.mockRestore();
   });
 
   it('saving the day does not send the follow-ups', async () => {

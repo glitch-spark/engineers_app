@@ -1,6 +1,7 @@
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import RateTable, { NoMaturedNote, noneMatured } from './RateTable';
+import { ErrorState, LoadingState } from '../states';
 
 const tzLabel = (tz: string) => `${(tz.split('/').pop() ?? tz).replace(/_/g, ' ')} time`;
 
@@ -20,20 +21,14 @@ function TimingCard({ d, team, onShowLastMonth }: { d: api.TimingReport; team: b
 
 /** The "When to bid" card (Bidder quality was removed, user 2026-11-19). */
 export default function TimingSection({ params, user, onShowLastMonth }: { onShowLastMonth?: () => void; params: api.ConversionParams | null; user: string }) {
-  const { data, error, isLoading } = useSWR(
+  const { data, error, isLoading, isValidating, mutate } = useSWR(
     params ? ['stats-timing', params.period, params.date, params.to, params.region, params.scope, params.profile, user] : null,
     () => api.getTiming({ ...params!, ...(user ? { user } : {}) }),
     { keepPreviousData: true },
   );
   if (!params) return null;
-  if (error) return <p className="panel p-6 text-sm text-red-700 dark:text-red-400">Couldn’t load the timing report. Try again.</p>;
-  if (!data) {
-    return isLoading ? (
-      <p className="panel flex items-center gap-2 p-6 text-sm text-muted" role="status">
-        <span className="spinner spinner-sm" aria-hidden /> Loading timing…
-      </p>
-    ) : null;
-  }
+  if (error) return <ErrorState title="Couldn’t load the timing report" error={error} onRetry={() => void mutate()} retrying={isValidating} />;
+  if (!data) return isLoading ? <LoadingState className="panel" label="Loading timing…" /> : null;
   return (
     <>
       <TimingCard d={data} team={params.scope === 'team'} onShowLastMonth={onShowLastMonth} />

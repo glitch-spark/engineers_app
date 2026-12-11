@@ -94,6 +94,18 @@ describe('WeekTable (This week, read-only)', () => {
     expect(screen.getByText('Hooli').className).toContain('line-through');
   });
 
+  it("the Interviews row's day cells line up right, like the day headers and the numbers above; the cards keep their text left", () => {
+    show(full());
+    const table = screen.getByRole('table', { name: 'This week' });
+    const heads = [...table.querySelectorAll('thead th')].slice(1, 6);
+    expect(heads.every((h) => h.className.includes('text-right'))).toBe(true);
+    const days = within(rowOf(/^Interviews/)).getAllByRole('cell').slice(0, 5);
+    expect(days.every((c) => c.className.includes('text-right') && !c.className.includes('text-left'))).toBe(true);
+    expect(screen.getByText('Acme').parentElement?.className).toContain('text-left');
+    // Its scroll box is positioned, so the table's screen-reader-only words can't widen the page on a phone.
+    expect(table.parentElement?.className).toContain('relative');
+  });
+
   it('Daily to-dos: a heading row, then each routine with its marks, days done and days planned', () => {
     show(full());
     expect(screen.getByRole('rowheader', { name: 'Daily to-dos' })).toBeTruthy();

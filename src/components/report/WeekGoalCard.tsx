@@ -6,7 +6,7 @@ import { preSplitSelf, selfRegionsTotal, SELF_REGIONS } from '../../lib/reportWe
 import { dayDate, weekdayShort } from '../../lib/week';
 import { dayCell } from '../home/WeekTable';
 
-const MINE = <span className="ml-1.5 rounded bg-accent-50 px-1 text-[10px] font-bold text-accent-700 dark:bg-accent-900/30 dark:text-accent-300">MINE</span>;
+const MINE = <span className="ml-1.5 rounded bg-sky-50 px-1 text-micro font-bold text-sky-700 dark:bg-sky-900/30 dark:text-sky-300">MINE</span>;
 const unit = (i: PlanItem) => (i.kind === 'hours' ? 'h' : '');
 
 const AUTO_BIDS: { key: 'bidsSelf' | 'bidsBidder'; text: string }[] = [
@@ -32,7 +32,7 @@ function TargetRow({ label, done, goal, pace }: { label: string; done: number; g
   const met = done >= goal;
   const expected = pace == null ? null : Math.ceil(goal * pace);
   const status = met ? '✓ done' : expected == null ? `${goal - done} to go` : done >= expected ? 'on pace' : `${expected - done} behind`;
-  const tone = met || status === 'on pace' ? 'text-success-700 dark:text-success-400' : expected != null ? 'text-amber-600 dark:text-amber-400' : 'text-muted';
+  const tone = met || status === 'on pace' ? 'text-emerald-700 dark:text-emerald-400' : expected != null ? 'text-amber-700 dark:text-amber-300' : 'text-muted';
   return (
     <div className="grid grid-cols-[8.5rem_1fr_6rem] items-center gap-3 py-1.5">
       <span className="truncate text-sm text-body">{label}</span>
@@ -45,7 +45,7 @@ function TargetRow({ label, done, goal, pace }: { label: string; done: number; g
         aria-valuenow={done}
         aria-valuetext={`${done} of ${goal}`}
       >
-        <div className={`h-full rounded-full ${met ? 'bg-success-500' : 'bg-accent-500'}`} style={{ width: `${Math.min(100, (done / goal) * 100)}%` }} />
+        <div className={`h-full rounded-full ${met ? 'bg-emerald-600' : 'bg-sky-600'}`} style={{ width: `${Math.min(100, (done / goal) * 100)}%` }} />
         {pace != null && !met && (
           <span className="absolute -top-1 h-4 w-0.5 bg-zinc-700 opacity-50 dark:bg-zinc-300" style={{ left: `${Math.min(100, pace * 100)}%` }} aria-hidden />
         )}
@@ -61,9 +61,10 @@ function TargetRow({ label, done, goal, pace }: { label: string; done: number; g
 /** The routines × days of the week, coloured as Home's table. */
 function RoutineGrid({ rows, mine, today }: { rows: DashboardRoutineRow[]; mine: Set<string>; today: string }) {
   const dates = rows[0]?.days.map((d) => d.date) ?? [];
-  const TH = 'px-1.5 py-1 text-center text-[11px] font-medium text-muted';
+  const TH = 'px-1.5 py-1 text-center text-micro font-medium text-muted';
   return (
-    <div className="overflow-x-auto">
+    // Scrolls inside its own (positioned) box on a phone; the to-do names stay in view (Modern Web Guidance responsive-table).
+    <div className="relative overflow-x-auto" role="region" aria-label="Daily to-dos by day, scrolls sideways" tabIndex={0}>
       <table aria-label="Daily to-dos by day" className="w-full min-w-[30rem] border-collapse text-sm">
         <thead>
           <tr>
@@ -79,7 +80,7 @@ function RoutineGrid({ rows, mine, today }: { rows: DashboardRoutineRow[]; mine:
         <tbody>
           {rows.map((row) => (
             <tr key={row.id} className="border-t border-zinc-100 dark:border-zinc-800">
-              <th scope="row" className="py-1.5 pr-2 text-left font-normal text-body">{row.text}{mine.has(row.id) && MINE}</th>
+              <th scope="row" className="sticky left-0 z-10 max-w-[12rem] break-words bg-white py-1.5 pr-2 text-left font-normal text-body dark:bg-zinc-950">{row.text}{mine.has(row.id) && MINE}</th>
               {row.days.map((d) => {
                 const [text, name, color] = dayCell(d);
                 return (
@@ -220,9 +221,9 @@ export default function WeekGoalCard({
                           <li key={r.id}>
                             <button type="button" className="flex w-full items-center gap-2 py-2 text-sm hover:bg-zinc-50 dark:hover:bg-zinc-900" onClick={() => onOpenDay(today)}
                               title={r.id === 'auto-bidsSelf' ? regionNote : undefined}>
-                              {ok ? <CheckCircle2 size={16} className="shrink-0 text-success-600" aria-hidden /> : <Circle size={16} className="shrink-0 text-zinc-300 dark:text-zinc-600" aria-hidden />}
+                              {ok ? <CheckCircle2 size={16} className="shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden /> : <Circle size={16} className="shrink-0 text-zinc-300 dark:text-zinc-600" aria-hidden />}
                               <span className={ok ? 'text-muted' : 'text-body'}>{r.text}</span>
-                              <span className="rounded bg-zinc-100 px-1 text-[10px] font-semibold text-muted dark:bg-zinc-800">AUTO</span>
+                              <span className="rounded bg-zinc-100 px-1 text-micro font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">AUTO</span>
                               <span className="sr-only">{ok ? '(done)' : '(not done)'}</span>
                               <span className="ml-auto text-xs tabular-nums text-muted">{c?.value ?? 0} / {c?.target ?? 0} today</span>
                             </button>
@@ -235,11 +236,11 @@ export default function WeekGoalCard({
                         const label = (
                           <>
                             {ok ? (
-                              <CheckCircle2 size={16} className="shrink-0 text-success-600" aria-hidden />
+                              <CheckCircle2 size={16} className="shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
                             ) : (
                               <Circle size={16} className="shrink-0 text-zinc-300 dark:text-zinc-600" aria-hidden />
                             )}
-                            <span className={`text-left ${ok ? 'text-muted' : 'text-body'}`}>{item.text}{mine.has(item.id) && MINE}</span>
+                            <span className={`min-w-0 break-words text-left ${ok ? 'text-muted' : 'text-body'}`}>{item.text}{mine.has(item.id) && MINE}</span>
                             {current && <span className="sr-only">{ok ? '(done)' : '(not done)'}</span>}
                             <span className="ml-auto text-xs tabular-nums text-muted">
                               {cell?.state === 'short'
@@ -268,8 +269,8 @@ export default function WeekGoalCard({
                   )}
                   {current && grid.length > 0 && (
                     <>
-                      <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-accent-700 dark:text-accent-300" aria-expanded={gridOpen} onClick={() => setGridOpen(!gridOpen)}>
-                        {gridOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />} Show week by day
+                      <button type="button" className="link-inline mt-1 text-xs font-medium" aria-expanded={gridOpen} onClick={() => setGridOpen(!gridOpen)}>
+                        {gridOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />} {gridOpen ? 'Hide week by day' : 'Show week by day'}
                       </button>
                       {gridOpen && <div className="mt-2"><RoutineGrid rows={rows} mine={mine} today={today} /></div>}
                     </>
@@ -277,7 +278,7 @@ export default function WeekGoalCard({
                 </div>
               )}
               {addOwn && (
-                <button type="button" className="text-sm font-medium text-accent-700 dark:text-accent-300" onClick={onOpen}>+ Add my own item</button>
+                <button type="button" className="link text-sm font-medium" onClick={onOpen}>+ Add my own item</button>
               )}
 
               {(goals.length > 0 || interviews.length > 0) && (
@@ -285,7 +286,7 @@ export default function WeekGoalCard({
                   <h3 className="form-label mb-1">Weekly to-dos</h3>
                   {interviews.map((t) => <TargetRow key={t.label} {...t} pace={pace} />)}
                   {interviews.length > 0 && (
-                    <p className="text-[11px] text-muted">
+                    <p className="text-micro text-muted">
                       Counted from the Interviews page{pace != null ? '; the tick is where you should be by the end of today' : ''}.
                     </p>
                   )}
@@ -296,11 +297,11 @@ export default function WeekGoalCard({
                       return (
                         <li key={item.id} className="flex items-center gap-2 py-2 text-sm">
                           {p?.done ? (
-                            <CheckCircle2 size={16} className="shrink-0 text-success-600" aria-hidden />
+                            <CheckCircle2 size={16} className="shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
                           ) : (
                             <Circle size={16} className="shrink-0 text-zinc-300 dark:text-zinc-600" aria-hidden />
                           )}
-                          <span className={p?.done ? 'text-muted line-through' : 'text-body'}>{item.text}{mine.has(item.id) && MINE}</span>
+                          <span className={`min-w-0 break-words ${p?.done ? 'text-muted line-through' : 'text-body'}`}>{item.text}{mine.has(item.id) && MINE}</span>
                           <span className="sr-only">{p?.done ? '(done)' : '(not done)'}</span>
                           {hasTarget(item.kind) && (
                             <>
@@ -313,7 +314,7 @@ export default function WeekGoalCard({
                                 aria-valuenow={p?.value ?? 0}
                                 aria-valuetext={`${p?.value ?? 0} of ${target}`}
                               >
-                                <div className={`h-full rounded-full ${p?.done ? 'bg-success-500' : 'bg-accent-500'}`} style={{ width: `${target ? Math.min(100, ((p?.value ?? 0) / target) * 100) : 0}%` }} />
+                                <div className={`h-full rounded-full ${p?.done ? 'bg-emerald-600' : 'bg-sky-600'}`} style={{ width: `${target ? Math.min(100, ((p?.value ?? 0) / target) * 100) : 0}%` }} />
                               </div>
                               <span className="w-16 shrink-0 text-right text-xs tabular-nums text-muted">{p?.value ?? 0} / {target}{unit(item)}</span>
                             </>
@@ -330,7 +331,7 @@ export default function WeekGoalCard({
               {week.recapNotes && (
                 <div className="border-t border-zinc-100 pt-3 dark:border-zinc-800">
                   <h3 className="form-label mb-1">Recap</h3>
-                  <p className="line-clamp-2 whitespace-pre-wrap text-sm text-body">{week.recapNotes}</p>
+                  <p className="line-clamp-2 whitespace-pre-wrap break-words text-sm text-body">{week.recapNotes}</p>
                 </div>
               )}
             </div>

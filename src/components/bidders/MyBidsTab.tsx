@@ -6,6 +6,7 @@ import type { BidPerformance, SelfBidRow } from '../../api/endpoints';
 import { BASE_URL } from '../../api/client';
 import { timeColumns, type TimeColumn } from '../../lib/bidderPage';
 import { fmtCount } from '../../lib/profileMetrics';
+import { EmptyState } from '../states';
 import type { SelfScope } from './SelfBidsPanel';
 
 const colName = (c: TimeColumn) => [c.label, c.sub].filter(Boolean).join(' ');
@@ -47,7 +48,7 @@ function OwnerBlock({ row, cols, weekStart, heading, onOpen }: {
               {cols.map((c) => (
                 <th key={c.key} scope="col" title={c.title} className="px-1 py-2 text-center font-medium">
                   {c.label}
-                  {c.sub && <span className="block text-[11px] font-normal text-muted">{c.sub}</span>}
+                  {c.sub && <span className="block text-micro font-normal text-muted">{c.sub}</span>}
                 </th>
               ))}
               <th scope="col" className="px-3 py-2 text-right">Total</th>
@@ -99,10 +100,11 @@ export default function MyBidsTab({ data, allOwners, onOpen }: {
     <div className="space-y-4">
       <p className="text-sm text-muted">Your own bids from Bid Track · {data.label}</p>
       {rows.length === 0 ? (
-        <div className="panel space-y-2 p-6 text-center text-sm text-muted">
-          <p>No own bids in this period. Jobs you apply to with Bid Track signed in as yourself show up here.</p>
-          <a className="btn-outline inline-flex" href={`${BASE_URL}/ext/download`}>Download Bid Track</a>
-        </div>
+        <EmptyState
+          title="No own bids in this period"
+          description="Jobs you apply to with Bid Track signed in as yourself show up here."
+          action={<a className="btn-outline" href={`${BASE_URL}/ext/download`}>Download Bid Track</a>}
+        />
       ) : rows.map((r) => (
         <OwnerBlock key={r.ownerId} row={r} cols={cols} weekStart={weekStart} heading={allOwners} onOpen={onOpen} />
       ))}

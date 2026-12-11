@@ -29,7 +29,7 @@ export default function LogEntries({
         <div key={i} className="flex items-center gap-2">
           {e.profileId !== null && (
             <select
-              className="input !w-40 shrink-0"
+              className="input w-40 shrink-0"
               aria-label={`Profile ${i + 1}`}
               disabled={disabled}
               value={e.profileId}
@@ -58,7 +58,7 @@ export default function LogEntries({
         </div>
       ))}
       {!disabled && entries.length < MAX_ENTRIES && (
-        <button type="button" className="text-sm font-medium text-accent-700 underline-offset-2 hover:underline dark:text-accent-300" onClick={add}>
+        <button type="button" className="link text-sm font-medium" onClick={add}>
           <Plus size={14} className="mr-1 inline" aria-hidden />Add profile
         </button>
       )}

@@ -6,7 +6,7 @@ import GoalDone from './GoalDone';
 type BidPart = { label: string; done: number; goal: number };
 
 /** LATAM, EU, US, then Bidder, the order the daily follow-up reads them. */
-const SPLIT_REGIONS = [...SELF_REGIONS].reverse();
+const SPLIT_REGIONS = SELF_REGIONS.toReversed();
 
 /** The day's bids by region and bidder; self bids saved before the region
  *  split show as "Self". Parts with neither goal nor done are left out. */
@@ -124,7 +124,8 @@ export default function DayRow({
   } else if (state === 'follow-up') {
     body = (
       <>
-        {canEdit && <span className="btn text-xs">Follow up</span>}
+        {/* One filled button per page: in a list of days the call to action is the outline look. */}
+        {canEdit && <span className="btn-outline btn-sm">Follow up</span>}
         {hasGoal ? goalText : <span className="text-muted">No daily goal yet</span>}
         {interviews > 0 && interviewsText}
       </>

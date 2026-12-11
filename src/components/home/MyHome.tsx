@@ -3,7 +3,12 @@ import { Link } from 'react-router-dom';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import type { DayItem } from '../../api/endpoints';
+import { notify } from '../../lib/notify';
 import { stageLabel } from '../../lib/stageBadge';
+import Button from '../Button';
+import { ErrorState } from '../states';
+import { InlineError } from '../insights/loadParts';
+import { inertWhile } from '../../lib/motion';
 import { useInterviewTimezone } from '../../lib/useInterviewTimezone';
 import { addDays, dayDate, dayLabel, mondayOf, monthDay, todayInputValue } from '../../lib/week';
 import { daysWithoutResult, needsInputKey, useNeedsInputActions } from '../interview/useNeedsInputActions';
@@ -31,8 +36,24 @@ const num = (n: number) => n.toLocaleString('en-US');
 const bidderSplit = (approved: number | undefined, pending: number | undefined, label: 'approved' | '✓') =>
   approved === undefined || pending === undefined || approved + pending === 0 ? ''
     : ` (${num(approved)} ${label}${pending ? ` · ${num(pending)} pending` : ''})`;
-const UNDER = 'font-semibold text-amber-600 dark:text-amber-400';
-const REACHED = 'font-semibold text-emerald-600 dark:text-emerald-400';
+const UNDER = 'font-semibold text-amber-700 dark:text-amber-300';
+const REACHED = 'font-semibold text-emerald-700 dark:text-emerald-400';
+type Autosave = 'saving' | 'saved' | 'failed' | null;
+const AUTOSAVE_TEXT: Record<NonNullable<Autosave>, string> = { saving: 'Saving…', saved: 'Saved', failed: "Couldn't save" };
+
+/** Home's first load, shaped like Today (a heading line and the rows), announced once. */
+function TodaySkeleton() {
+  return (
+    <section className="panel space-y-3 p-4" aria-busy="true">
+      <span role="status" className="sr-only">Loading today…</span>
+      <div aria-hidden="true" className="flex items-center justify-between">
+        <div className="skeleton h-5 w-48 animate-pulse" />
+        <div className="skeleton h-4 w-24 animate-pulse" />
+      </div>
+      {Array.from({ length: 5 }, (_, i) => <div key={i} aria-hidden="true" className="skeleton h-9 w-full animate-pulse" />)}
+    </section>
+  );
+}
 const LINE = 'flex flex-wrap items-center gap-2 px-1 py-2 text-sm text-body';
 const NAME = 'w-24 shrink-0 font-semibold text-strong';
 const AMOUNT = 'min-w-0 flex-1 basis-52 tabular-nums';
@@ -61,16 +82,22 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
   const now = useNow();
   const { tz } = useInterviewTimezone();
   const { mutate: globalMutate } = useSWRConfig();
-  const { data: plan, error, isLoading, mutate } = useSWR(['home-day', day, ...who], () => api.getDayPlan(day, userId), { revalidateOnFocus: false });
+  // A day or week step (the admin's view of a person) keeps the shown day and week on screen until the next arrive.
+  const { data: plan, error, isLoading, isValidating, mutate } = useSWR(
+    ['home-day', day, ...who], () => api.getDayPlan(day, userId), { revalidateOnFocus: false, keepPreviousData: true },
+  );
   const week = useSWR(
     ['home-week', today, ...who, ...(thisWeek ? [] : [mondayOf(day)])],
     () => api.getDashboardWeek({ today, ...(userId ? { userId } : {}), ...(thisWeek ? {} : { weekOf: day }) }),
+    { keepPreviousData: true },
   );
+  const dayStale = isLoading && !!plan;
+  const weekStale = week.isLoading && !!week.data;
   const pipeline = useSWR(['person-pipeline', userId ?? ''], () => api.getInterviewPipeline(userId));
   const [pipelineOpen, setPipelineOpen] = useState(false); // reference, not a to-do: one line until opened
   const rounds = plan?.todayInterviews ?? [];
   const nowRounds = isToday ? rounds : []; // what the day block answers for Pending items: only today's
-  const { followUps } = usePending(mode, userId, nowRounds, isToday);
+  const { followUps, loading: pendingLoading } = usePending(mode, userId, nowRounds, isToday);
   // What the page shows besides the day: the week and the pending items (follow-ups included).
   const refreshRest = () => globalMutate((key) => Array.isArray(key) && ['home-week', 'home-pending', 'interviews-needs-input', 'person-pipeline'].includes(key[0]));
   const refresh = () => Promise.all([mutate(), refreshRest()]);
@@ -80,56 +107,70 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
   const [failedUntick, setFailedUntick] = useState<Record<string, string>>({}); // goal id -> day it was done on
   const [failed, setFailed] = useState<Record<string, Result>>({}); // last attempt per failed item, for Retry
   const timers = useRef<Record<string, { t: ReturnType<typeof setTimeout>; r: Result }>>({});
+  // The autosave status line (Saving… / Saved / Couldn't save): what is waiting or in flight, and what failed.
+  const [autosave, setAutosave] = useState<Autosave>(null);
+  const inFlight = useRef(0);
+  const failing = useRef(new Set<string>());
+  // Saves run one after another: each answer is the whole day, so the last answer always holds every earlier tick (an
+  // older answer arriving after a newer one could otherwise put back a box that was just ticked).
+  const chain = useRef<Promise<void>>(Promise.resolve());
   // Leaving the page (e.g. to the Daily plan) must not lose a pending edit: send it now,
-  // then refresh the Daily plan's cache so it never opens (and re-posts) stale data.
+  // then refresh the Daily plan's cache so it never opens (and re-posts) stale data. A failure says so (a toast:
+  // the page is gone), so the edit is never lost without notice.
   useEffect(() => () => {
     for (const [id, { t, r }] of Object.entries(timers.current)) {
       clearTimeout(t);
       api.putDayProgress(today, { results: { [id]: body(r) } })
         .then((next) => globalMutate(['day-plan', today, 'me'], next, false))
-        .catch((e) => console.error('Today: flush on leave failed', e));
+        .catch((e) => notify.error(e, "Couldn't save your last change on Home"));
     }
     timers.current = {};
   }, [today, globalMutate]);
 
-  if (error && !plan) {
-    return (
-      <section className="panel p-4">
-        <h2 className="card-title mb-3">Today</h2>
-        <p className="text-sm text-muted mb-3">Couldn&rsquo;t load today.</p>
-        <button type="button" className="btn-outline" onClick={() => mutate()}>Retry</button>
-      </section>
-    );
+  // A failed read, also of another day while the last one is still on screen (its date isn't the asked day).
+  if (error && (!plan || plan.date !== day)) {
+    return <ErrorState title="Couldn't load today" error={error} onRetry={() => void mutate()} retrying={isValidating} />;
   }
-  if (isLoading || !plan) {
-    return (
-      <section className="panel p-4 space-y-3">
-        <div className="skeleton h-5 w-48" />
-        <div className="skeleton h-10 w-full" />
-        <div className="skeleton h-10 w-full" />
-      </section>
-    );
-  }
+  // Today waits for the pending read too: Pending items sits above it, so arriving later it would push the to-dos
+  // down under the pointer.
+  if (!plan || pendingLoading) return <TodaySkeleton />;
 
-  const save = async (id: string, r: Result) => {
+  const settleAutosave = () => {
+    if (inFlight.current > 0 || Object.keys(timers.current).length > 0) return;
+    setAutosave(failing.current.size ? 'failed' : 'saved');
+  };
+  const save = (id: string, r: Result) => {
     delete timers.current[id];
-    try {
-      const next = await api.putDayProgress(today, { results: { [id]: body(r) } });
-      await mutate(next, false);
-      refreshRest();
-      setFailed(({ [id]: _, ...rest }) => rest);
-      // keep newer typing, and a log row still being typed (a blank row isn't saved),
-      // and a text with edge whitespace (the server stores it stripped, which would eat the space between words)
-      if (!timers.current[id] && !r.entries?.some((e) => !e.note.trim()) && (r.text ?? '') === (r.text ?? '').trim()) setLocal(({ [id]: _, ...rest }) => rest);
-    } catch {
-      setFailed((f) => ({ ...f, [id]: r }));
-      if (!timers.current[id]) setLocal(({ [id]: _, ...rest }) => rest); // back to the last saved result
-    }
+    inFlight.current += 1;
+    setAutosave('saving');
+    const attempt = async () => {
+      try {
+        const next = await api.putDayProgress(today, { results: { [id]: body(r) } });
+        await mutate(next, false);
+        refreshRest();
+        failing.current.delete(id);
+        setFailed(({ [id]: _, ...rest }) => rest);
+        // keep newer typing, and a log row still being typed (a blank row isn't saved),
+        // and a text with edge whitespace (the server stores it stripped, which would eat the space between words)
+        if (!timers.current[id] && !r.entries?.some((e) => !e.note.trim()) && (r.text ?? '') === (r.text ?? '').trim()) setLocal(({ [id]: _, ...rest }) => rest);
+      } catch {
+        failing.current.add(id);
+        setFailed((f) => ({ ...f, [id]: r }));
+        if (!timers.current[id]) setLocal(({ [id]: _, ...rest }) => rest); // back to the last saved result
+      } finally {
+        inFlight.current -= 1;
+        settleAutosave();
+      }
+    };
+    // Nothing else in flight: start now; else after the save before it.
+    chain.current = inFlight.current === 1 ? attempt() : chain.current.then(attempt);
+    return chain.current;
   };
   const change = (id: string, r: Result) => {
     setLocal((l) => ({ ...l, [id]: r }));
+    setAutosave('saving');
     clearTimeout(timers.current[id]?.t);
-    timers.current[id] = { t: setTimeout(() => save(id, r), DEBOUNCE_MS), r };
+    timers.current[id] = { t: setTimeout(() => void save(id, r), DEBOUNCE_MS), r };
   };
   const untick = async (id: string, doneOn: string) => {
     setUnticking((u) => ({ ...u, [id]: true }));
@@ -209,8 +250,9 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
           onChange={(r) => (earlier ? untick(item.id, earlier) : change(item.id, met ? { ...r, done: item.result?.done ?? false } : r))}
         />
         {(failedUntick[item.id] || (failed[item.id] && !local[item.id])) && (
-          <li className="text-xs text-red-600">
-            Couldn't save — <button type="button" className="underline" onClick={() => retry(item.id)}>Retry</button>
+          <li role="alert" className="flex flex-wrap items-center gap-2 px-1 py-1 text-xs text-red-700 dark:text-red-400">
+            <span className="min-w-0 break-words">Couldn&rsquo;t save {item.text}.</span>
+            <Button variant="outline" size="sm" onClick={() => void retry(item.id)}>Retry</Button>
           </li>
         )}
       </Fragment>
@@ -223,7 +265,7 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
       <input type="checkbox" disabled checked={checked} readOnly aria-label={`${name} — ticks itself`} className="sr-only" />
       <span
         aria-hidden
-        className={`flex h-4 w-4 items-center justify-center rounded text-[11px] font-bold leading-none text-white ${checked ? 'bg-success-500' : 'border border-dashed border-zinc-400 dark:border-zinc-500'}`}
+        className={`flex h-4 w-4 items-center justify-center rounded text-micro font-bold leading-none text-white ${checked ? 'bg-emerald-600' : 'border border-dashed border-zinc-400 dark:border-zinc-500'}`}
       >
         {checked && '✓'}
       </span>
@@ -234,16 +276,21 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
     <>
       {dialog}
       <PendingItems mode={mode} userId={userId} name={name} today={nowRounds} apart={isToday} onSaved={refresh} readOnly={readOnly} />
-      <section className="panel p-4">
+      {/* A day step keeps this day on screen, dimmed and out of reach, until the next one is in. */}
+      <section className="panel refresh-region p-4" aria-busy={dayStale || undefined} {...inertWhile(dayStale)}>
         <header className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-base font-semibold text-heading">{isToday ? `Today · ${dayLabel(day)}` : dayLabel(day)}</h2>
           <span className="text-xs text-muted">
             <b className="font-semibold text-body">{boxes.length - toGo} of {boxes.length} done</b>{toGo > 0 && ` · ${toGo} to go`}
           </span>
         </header>
+        {/* The autosave line: always on the page (empty at first), so each change of its text is announced. */}
+        <p role="status" className={`min-h-[1rem] text-right text-xs ${autosave === 'failed' ? 'text-red-700 dark:text-red-400' : 'text-muted'}`}>
+          {autosave ? AUTOSAVE_TEXT[autosave] : ''}
+        </p>
         {!plan.weekSaved && !userId && (
           <p className="mt-2 text-sm text-muted">
-            No plan for this week yet — <Link to="/plans" className="underline">Set this week's plan</Link>
+            No plan for this week yet — <Link to="/plans" className="link underline">Set this week's plan</Link>
           </p>
         )}
         <ul aria-label="Daily" className="mt-2 divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -267,7 +314,7 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
                   aria-valuenow={Math.min(100, Math.round((bids.total / bids.target) * 100))}
                   className="mt-1 h-1.5 max-w-xs overflow-hidden rounded bg-zinc-100 dark:bg-zinc-800"
                 >
-                  <div className={`h-full ${bidsOk ? 'bg-success-500' : 'bg-amber-500'}`} style={{ width: `${Math.min(100, (bids.total / bids.target) * 100)}%` }} />
+                  <div className={`h-full ${bidsOk ? 'bg-emerald-600' : 'bg-amber-500'}`} style={{ width: `${Math.min(100, (bids.total / bids.target) * 100)}%` }} />
                 </div>
               )}
             </div>
@@ -350,7 +397,7 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
                   <b className="font-medium text-strong">{row.companyName || 'Untitled company'}</b> · {stageLabel(row.stage)}
                   <span className="text-muted"> · {days === null ? 'no result yet' : `no result for ${days} days`}</span>
                 </span>
-                {i === 0 && <span className="rounded-full border border-zinc-200 px-2 py-0.5 text-[11px] text-muted dark:border-zinc-700">{userId ? 'theirs to tick' : 'tick when you have followed up'}</span>}
+                {i === 0 && <span className="rounded-full border border-zinc-200 px-2 py-0.5 text-micro text-muted dark:border-zinc-700">{userId ? 'theirs to tick' : 'tick when you have followed up'}</span>}
               </li>
             );
           })}
@@ -362,28 +409,37 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
           </p>
         )}
       </section>
-      <section className="panel p-4">
+      <section className="panel refresh-region p-4" aria-busy={weekStale || undefined}>
         <header className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-base font-semibold text-heading">{thisWeek ? 'This week' : 'Week'} · {monthDay(monday)} – {monthDay(addDays(monday, 5))}</h2>
           <span className="text-xs text-muted">
             {weekly.length > 0 && <b className="font-semibold text-body">{count(weekly)}</b>}{weekly.length > 0 && daysLeft && ' · '}{daysLeft}
           </span>
         </header>
-        {w ? <WeekTable week={w} today={today} /> : week.error ? (
-          <p className="mt-2 text-sm text-muted">
-            Couldn&rsquo;t load this week. <button type="button" className="underline" onClick={() => week.mutate()}>Retry</button>
-          </p>
-        ) : week.isLoading && <div className="skeleton mt-3 h-24 w-full" />}
+        {week.error && (!w || weekStale) ? (
+          <InlineError className="mt-2" title="Couldn't load this week" error={week.error} onRetry={() => void week.mutate()} retrying={week.isValidating} />
+        ) : w ? <WeekTable week={w} today={today} /> : (
+          // Sized like the table (a header, three bid rows, Interviews, the legend), so the to-dos below don't jump.
+          <div className="mt-3 space-y-2" aria-busy="true">
+            <span role="status" className="sr-only">Loading the week…</span>
+            {Array.from({ length: 6 }, (_, i) => <div key={i} aria-hidden="true" className="skeleton h-7 w-full animate-pulse" />)}
+          </div>
+        )}
         {weekly.length > 0 && (
           <>
-            <div className="mt-4 text-[11px] font-medium uppercase tracking-wider text-muted">
+            <div className="mt-4 text-micro font-medium uppercase tracking-wider text-muted">
               <span>Weekly to-dos</span><span className="normal-case tracking-normal"> · {count(weekly)}</span>
             </div>
             <ul aria-label="Weekly to-dos" className="space-y-0.5">{weekly.map(row)}</ul>
           </>
         )}
       </section>
-      {/* every open interview as it stands now, last on the page and folded (user, 2026-11-21) */}
+      {/* every open interview as it stands now, last on the page and folded (user, 2026-11-21); a failed read says so */}
+      {pipeline.error && !pipeline.data && (
+        <section aria-label="Interview pipeline" className="panel p-4">
+          <InlineError title="Couldn't load the interview pipeline" error={pipeline.error} onRetry={() => void pipeline.mutate()} retrying={pipeline.isValidating} />
+        </section>
+      )}
       {open.length > 0 && (
         <section aria-label="Interview pipeline" className="panel p-4">
           <header className="flex flex-wrap items-baseline justify-between gap-2">

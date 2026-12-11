@@ -11,7 +11,11 @@ import { useAuth } from '../../auth/useAuth';
 import { matchesBidderSearch, type BidderPeriodRequest } from '../../lib/bidderFilters';
 import { cardOpen } from '../../lib/bidderPage';
 import type { BidsLens } from '../../lib/bidsUrl';
+import Button from '../Button';
 import Segmented from '../Segmented';
+import { SkeletonTable } from '../LoadingSpinner';
+import { EmptyState, ErrorState } from '../states';
+import { InlineError, SlotSkeleton } from '../insights/loadParts';
 import BiddersBand from './BiddersBand';
 import BiddersPerformanceTable from './BiddersPerformanceTable';
 import BiddersWeekTable from './BiddersWeekTable';
@@ -46,7 +50,11 @@ type Props = {
   /** The period the bar asks for (null while a Custom range is incomplete or invalid), and its performance result. */
   request: BidderPeriodRequest | null;
   data: BidPerformance | undefined;
+  /** `data` is the last period's, kept on screen (dimmed, busy) while the asked one loads. */
+  refreshing?: boolean;
   error: unknown;
+  /** Retry is running. */
+  retrying?: boolean;
   onRetry: () => void;
   /** The bar's search: narrows the table (not the totals) to bidders whose name or profile contains it. */
   search: string;
@@ -54,7 +62,8 @@ type Props = {
 };
 
 export default function BiddersOverview({
-  lens, onLensChange, wholePayWeeks, ownerId, allOwners, onOpenBidder, onReview, onOpenPay, renderStatus, renderActions, empty, request, data, error, onRetry, search, onClearSearch,
+  lens, onLensChange, wholePayWeeks, ownerId, allOwners, onOpenBidder, onReview, onOpenPay, renderStatus, renderActions, empty, request, data,
+  refreshing = false, error, retrying = false, onRetry, search, onClearSearch,
 }: Props) {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
@@ -82,12 +91,14 @@ export default function BiddersOverview({
       ? null
       : (['bid-insights', request.period, request.date ?? '', request.to ?? '', request.weeks ?? 1, ownerId] as const),
     () => api.getBidInsights({ ...request!, ownerId: ownerId || undefined }),
-    { revalidateOnFocus: false },
+    // A period change keeps the band (folded or open) in place until the next one is in.
+    { revalidateOnFocus: false, keepPreviousData: true },
   );
   // A day inside the shown period: the pay week's first report day (week mode), else the period's end.
   const anchor = data ? (data.payWeek?.days[0]?.day ?? data.end) : '';
   const shown = data ? data.bidders.filter((b) => matchesBidderSearch(b, search)) : [];
   const searchMiss = !!data && !!search.trim() && shown.length === 0;
+  const insightsOn = lens === 'performance' && !!request && !(isAdmin && !ownerId);
 
   return (
     <section className="space-y-4" aria-label="Bidders">
@@ -97,30 +108,38 @@ export default function BiddersOverview({
       {!request ? (
         <div className="panel p-4 text-sm text-muted">Pick a valid date range to see bidders.</div>
       ) : error ? (
-        <div className="panel p-4 text-sm text-red-600 dark:text-red-400" role="alert">
-          Couldn&apos;t load bidders.{' '}
-          <button type="button" className="underline" onClick={onRetry}>Retry</button>
-        </div>
+        <ErrorState title="Couldn't load bidders" error={error} onRetry={onRetry} retrying={retrying} />
       ) : !data ? (
-        <div className="space-y-3" aria-busy="true">
-          <div className="skeleton h-10 w-full" />
-          <div className="skeleton h-40 w-full" />
-          <div className="skeleton h-64 w-full" />
+        <div className="table-wrap p-4" aria-busy="true">
+          <span role="status" className="sr-only">Loading bidders…</span>
+          <SkeletonTable rows={5} />
         </div>
       ) : data.bidders.length === 0 ? (
         empty
       ) : (
-        <>
-          {lens === 'performance' && insights.data?.mine && insights.data.platform && (
-            <BiddersBand
-              insights={insights.data}
-              whose={isAdmin && ownerId && ownerId !== user?.id ? 'These' : 'Your'}
-              total={data.bidders.filter((b) => b.status === 'active').length}
-              onOpenBidder={(id) => onOpenBidder(id, anchor)}
-              open={open}
-              onToggle={toggleCard}
+        <div className="refresh-region space-y-4" aria-busy={refreshing || undefined}>
+          {/* The comparison band keeps its one-line place while it loads, so the table below doesn't jump. */}
+          {insightsOn && (insights.data ? (
+            insights.data.mine && insights.data.platform && (
+              <BiddersBand
+                insights={insights.data}
+                whose={isAdmin && ownerId && ownerId !== user?.id ? 'These' : 'Your'}
+                total={data.bidders.filter((b) => b.status === 'active').length}
+                onOpenBidder={(id) => onOpenBidder(id, anchor)}
+                open={open}
+                onToggle={toggleCard}
+              />
+            )
+          ) : insights.error ? (
+            <InlineError
+              title="Couldn't load the comparison with the platform"
+              error={insights.error}
+              onRetry={() => void insights.mutate()}
+              retrying={insights.isValidating}
             />
-          )}
+          ) : (
+            <SlotSkeleton label="Loading the comparison…" />
+          ))}
 
           {lens === 'week' && !wholePayWeeks && (
             <div className="flex flex-wrap items-center gap-3">
@@ -136,10 +155,10 @@ export default function BiddersOverview({
           )}
 
           {searchMiss ? (
-            <div className="empty-state">
-              <p className="font-medium text-strong">No bidders match &ldquo;{search.trim()}&rdquo;.</p>
-              <button type="button" className="btn mt-4" onClick={onClearSearch}>Clear search</button>
-            </div>
+            <EmptyState
+              title={`No bidders match “${search.trim()}”.`}
+              action={<Button variant="outline" onClick={onClearSearch}>Clear search</Button>}
+            />
           ) : (
             lens === 'performance' ? (
               <BiddersPerformanceTable
@@ -164,7 +183,7 @@ export default function BiddersOverview({
               />
             )
           )}
-        </>
+        </div>
       )}
     </section>
   );

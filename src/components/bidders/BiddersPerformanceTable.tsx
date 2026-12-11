@@ -17,8 +17,8 @@ const dollars = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 function Change({ value }: { value: number | null }) {
   if (value == null) return null;
   const n = Math.round(Math.abs(value) * 100);
-  if (value > 0 && n > 0) return <div className="text-[11px] text-emerald-700 dark:text-emerald-300">↑ {n}%</div>;
-  if (value < 0 && n > 0) return <div className="text-[11px] text-red-700 dark:text-red-300">↓ {n}%</div>;
+  if (value > 0 && n > 0) return <div className="text-micro text-emerald-700 dark:text-emerald-300">↑ {n}%</div>;
+  if (value < 0 && n > 0) return <div className="text-micro text-red-700 dark:text-red-300">↓ {n}%</div>;
   return null;
 }
 
@@ -98,12 +98,12 @@ export default function BiddersPerformanceTable({
                 </td>
                 <td className="px-3 py-2 text-right">
                   <div>{pct(r.hitRate)}</div>
-                  {r.weekdays > 0 && <div className="whitespace-nowrap text-[11px] text-muted">{r.hitDays} of {r.weekdays}</div>}
+                  {r.weekdays > 0 && <div className="whitespace-nowrap text-micro text-muted">{r.hitDays} of {r.weekdays}</div>}
                 </td>
                 <td className="px-3 py-2 text-right">
                   <div>{r.interviews == null ? '—' : fmtCount(r.interviews)}</div>
                   {r.per100 != null && (
-                    <div className="whitespace-nowrap text-[11px] text-muted">
+                    <div className="whitespace-nowrap text-micro text-muted">
                       {r.per100.toFixed(2)} per 100
                       {dir && platformPer100 != null && (
                         <Arrow dir={dir} title={`${r.per100.toFixed(2)} per 100 bids · platform average ${platformPer100.toFixed(2)}`} />
@@ -115,7 +115,7 @@ export default function BiddersPerformanceTable({
                   {r.approvalRate == null ? <span className="text-muted">—</span> : (
                     <>
                       <div>{pct(r.approvalRate)}</div>
-                      <div className="whitespace-nowrap text-[11px] text-muted">{fmtCount(r.approved)} of {fmtCount(r.reviewed ?? 0)}</div>
+                      <div className="whitespace-nowrap text-micro text-muted">{fmtCount(r.approved)} of {fmtCount(r.reviewed ?? 0)}</div>
                     </>
                   )}
                 </td>
@@ -124,6 +124,8 @@ export default function BiddersPerformanceTable({
                 </td>
                 <td className={`px-3 py-2 text-right whitespace-nowrap ${isStale ? 'text-amber-700 dark:text-amber-300' : ''}`}>
                   {r.lastBidAt ? relativeTime(r.lastBidAt, now) : <span className="text-muted">—</span>}
+                  {/* Not by colour alone: a stale last bid says so. */}
+                  {isStale && <span className="sr-only">, stale</span>}
                 </td>
                 <td className="px-2 py-2" onClick={(e) => e.stopPropagation()}>{renderActions(r)}</td>
               </tr>
@@ -138,7 +140,7 @@ export default function BiddersPerformanceTable({
             <td className="px-3 py-2 text-right">{pct(t.hitRate)}</td>
             <td className="px-3 py-2 text-right">
               <div>{fmtCount(t.interviews)}</div>
-              {t.per100 != null && <div className="whitespace-nowrap text-[11px] font-normal text-muted">{t.per100.toFixed(2)} per 100</div>}
+              {t.per100 != null && <div className="whitespace-nowrap text-micro font-normal text-muted">{t.per100.toFixed(2)} per 100</div>}
             </td>
             <td className="px-3 py-2 text-right">{pct(t.approvalRate)}</td>
             <td className="px-3 py-2 text-right">{t.costPerInterview == null ? '—' : dollars(t.costPerInterview)}</td>

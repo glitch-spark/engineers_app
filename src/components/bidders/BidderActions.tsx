@@ -2,18 +2,21 @@ import { useState } from 'react';
 import * as api from '../../api/endpoints';
 import { ARCHIVE_CONFIRM } from '../../lib/bidsWords';
 import { notify } from '../../lib/notify';
+import { useAsyncAction } from '../../lib/useAsyncAction';
 import ActionMenu from '../ActionMenu';
-import ConfirmDialog from '../ConfirmDialog';
+import Button from '../Button';
+import { useConfirmDialog } from '../useConfirmDialog';
 import BidderFormModal from './BidderFormModal';
 import InviteDialog from './InviteDialog';
-
-const FAILED = { reset: 'Failed to reset login', archive: 'Failed to archive bidder', restore: 'Failed to restore bidder' };
 
 /**
  * One bidder's actions with their dialogs. `row` (a list row): the ⋯ menu with Edit, New invite code, Reset login,
  * Archive; an archived bidder offers Restore. (Past weeks is a tab of the bidder page, so there is no History item.)
  * `page` (the bidder page's header): Edit and Invite code (invited) or Reset login (active) are visible buttons, and
  * the ⋯ menu holds only Archive (or Restore).
+ *
+ * Every request runs once per click: a new invite code is busy ("Creating code…") until it answers (each call mints a
+ * code, and the dialog says it is shown only once), and the confirms keep their dialog open and busy until done.
  */
 export default function BidderActions({
   bidder,
@@ -26,49 +29,67 @@ export default function BidderActions({
 }) {
   const [editing, setEditing] = useState(false);
   const [invite, setInvite] = useState<api.BidderInvite | null>(null);
-  const [confirm, setConfirm] = useState<'reset' | 'archive' | 'restore' | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [confirm, confirmDialog] = useConfirmDialog();
 
-  const newInvite = async () => {
-    try {
-      setInvite(await api.newBidderInvite(bidder._id));
+  const { run: newInvite, pending: issuing } = useAsyncAction(() => api.newBidderInvite(bidder._id), {
+    error: 'Failed to create invite code',
+    onSuccess: (fresh) => {
+      setInvite(fresh);
       onChanged();
-    } catch (err) {
-      notify.error(err, 'Failed to create invite code');
-    }
+    },
+  });
+
+  const resetLogin = async () => {
+    let fresh: api.BidderInvite | null = null;
+    const done = await confirm({
+      title: 'Reset login',
+      body: `Reset ${bidder.name}'s login? Their extension stops uploading until they register again with the new code. Their folder and bid history stay.`,
+      confirmLabel: 'Reset login',
+      tone: 'danger',
+      action: async () => {
+        fresh = await api.resetBidderLogin(bidder._id);
+      },
+    });
+    if (!done) return;
+    setInvite(fresh);
+    onChanged();
   };
 
-  const run = async () => {
-    setBusy(true);
-    try {
-      if (confirm === 'reset') {
-        const fresh = await api.resetBidderLogin(bidder._id);
-        setConfirm(null);
-        setInvite(fresh);
-      } else if (confirm === 'restore') {
-        await api.restoreBidder(bidder._id);
-        notify.success(`${bidder.name} restored`);
-        setConfirm(null);
-      } else {
-        await api.archiveBidder(bidder._id);
-        notify.success(`${bidder.name} archived`);
-        setConfirm(null);
-      }
-      onChanged();
-    } catch (err) {
-      notify.error(err, FAILED[confirm ?? 'archive']);
-    } finally {
-      setBusy(false);
-    }
+  const archive = async () => {
+    const done = await confirm({
+      title: ARCHIVE_CONFIRM.title,
+      body: ARCHIVE_CONFIRM.body(bidder.name),
+      confirmLabel: ARCHIVE_CONFIRM.confirmLabel,
+      tone: ARCHIVE_CONFIRM.tone,
+      action: () => api.archiveBidder(bidder._id),
+    });
+    if (!done) return;
+    notify.success(`${bidder.name} archived`);
+    onChanged();
+  };
+
+  const restore = async () => {
+    const done = await confirm({
+      title: 'Restore bidder',
+      body: bidder.registeredAt
+        ? `Restore ${bidder.name}? They're back in lists and reports, and sign in to the extension again with their username and password.`
+        : `Restore ${bidder.name}? They're back in lists and reports. Use New invite code so they can register the extension.`,
+      confirmLabel: 'Restore',
+      tone: 'default',
+      action: () => api.restoreBidder(bidder._id),
+    });
+    if (!done) return;
+    notify.success(`${bidder.name} restored`);
+    onChanged();
   };
 
   const items = bidder.archivedAt
-    ? [{ label: 'Restore', onSelect: () => setConfirm('restore') }]
+    ? [{ label: 'Restore', onSelect: () => void restore() }]
     : [
         { label: 'Edit', onSelect: () => setEditing(true) },
-        ...(bidder.status === 'invited' ? [{ label: 'New invite code', onSelect: newInvite }] : []),
-        ...(bidder.status === 'active' ? [{ label: 'Reset login', onSelect: () => setConfirm('reset') }] : []),
-        { label: 'Archive', danger: true, onSelect: () => setConfirm('archive') },
+        ...(bidder.status === 'invited' ? [{ label: 'New invite code', busy: issuing, onSelect: () => void newInvite() }] : []),
+        ...(bidder.status === 'active' ? [{ label: 'Reset login', onSelect: () => void resetLogin() }] : []),
+        { label: 'Archive', danger: true, onSelect: () => void archive() },
       ];
 
   const archived = !!bidder.archivedAt;
@@ -76,19 +97,21 @@ export default function BidderActions({
     ? (
       <div className="flex flex-wrap items-center gap-2">
         {!archived && (
-          <button type="button" className="btn-outline btn-sm" onClick={() => setEditing(true)}>Edit</button>
+          <Button variant="outline" size="sm" onClick={() => setEditing(true)}>Edit</Button>
         )}
         {!archived && bidder.status === 'invited' && (
-          <button type="button" className="btn-outline btn-sm" onClick={() => void newInvite()}>Invite code</button>
+          <Button variant="outline" size="sm" busy={issuing} busyLabel="Creating code…" onClick={() => void newInvite()}>
+            Invite code
+          </Button>
         )}
         {!archived && bidder.status === 'active' && (
-          <button type="button" className="btn-outline btn-sm" onClick={() => setConfirm('reset')}>Reset login</button>
+          <Button variant="outline" size="sm" onClick={() => void resetLogin()}>Reset login</Button>
         )}
         <ActionMenu
           label={`More actions for ${bidder.name}`}
           items={archived
-            ? [{ label: 'Restore', onSelect: () => setConfirm('restore') }]
-            : [{ label: 'Archive', danger: true, onSelect: () => setConfirm('archive') }]}
+            ? [{ label: 'Restore', onSelect: () => void restore() }]
+            : [{ label: 'Archive', danger: true, onSelect: () => void archive() }]}
         />
       </div>
     )
@@ -111,40 +134,7 @@ export default function BidderActions({
 
       <InviteDialog open={!!invite} bidderName={bidder.name} invite={invite} onClose={() => setInvite(null)} />
 
-      <ConfirmDialog
-        open={confirm === 'reset'}
-        title="Reset login"
-        body={`Reset ${bidder.name}'s login? Their extension stops uploading until they register again with the new code. Their folder and bid history stay.`}
-        confirmLabel="Reset login"
-        tone="danger"
-        busy={busy}
-        onConfirm={run}
-        onCancel={() => setConfirm(null)}
-      />
-
-      <ConfirmDialog
-        open={confirm === 'archive'}
-        title={ARCHIVE_CONFIRM.title}
-        body={ARCHIVE_CONFIRM.body(bidder.name)}
-        confirmLabel={ARCHIVE_CONFIRM.confirmLabel}
-        tone={ARCHIVE_CONFIRM.tone}
-        busy={busy}
-        onConfirm={run}
-        onCancel={() => setConfirm(null)}
-      />
-
-      <ConfirmDialog
-        open={confirm === 'restore'}
-        title="Restore bidder"
-        body={bidder.registeredAt
-          ? `Restore ${bidder.name}? They're back in lists and reports, and sign in to the extension again with their username and password.`
-          : `Restore ${bidder.name}? They're back in lists and reports. Use New invite code so they can register the extension.`}
-        confirmLabel="Restore"
-        tone="default"
-        busy={busy}
-        onConfirm={run}
-        onCancel={() => setConfirm(null)}
-      />
+      {confirmDialog}
     </>
   );
 }

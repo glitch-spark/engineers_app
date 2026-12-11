@@ -1,52 +1,42 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { stepPayWeekDay, type ShownWeeks } from '../../lib/bidderFilters';
+import WeekStepper from '../report/WeekStepper';
 
 /**
- * Pay-week navigator: prev / next, "This week" and the label. `shown` is the shown week's first and last report day
- * (the server's days: 1 to 8); null while loading. It steps like the Bidders list
- * (`stepPayWeekDay`): back to the day before the first, forward to the day after the last. `isCurrent` disables next and hides
- * "This week".
+ * Pay-week navigator (the app's one week-navigator look, `WeekStepper`): prev / next, "This week" and the label.
+ * `shown` is the shown week's first and last report day (the server's days: 1 to 8); null while loading. It steps like
+ * the Bidders list (`stepPayWeekDay`): back to the day before the first, forward to the day after the last.
+ * `isCurrent` disables next and hides "This week". `loading`: the next week is on its way while the page keeps this one
+ * on screen; the buttons keep their focus and ignore clicks until it is in.
  */
 export default function WeekNav({
   shown,
   label,
   isCurrent,
   onChange,
+  loading = false,
 }: {
   shown: ShownWeeks | null;
   label: string | null;
   isCurrent: boolean;
   onChange: (week: string | null) => void;
+  loading?: boolean;
 }) {
   return (
-    <div className="toolbar flex items-center gap-2">
-      <button
-        type="button"
-        className="btn-icon"
-        aria-label="Previous week"
-        disabled={!shown}
-        onClick={() => shown && onChange(stepPayWeekDay(shown, -1))}
-      >
-        <ChevronLeft size={18} aria-hidden />
-      </button>
-      <span className="min-w-0 flex-1 text-center font-medium text-strong sm:min-w-[13rem] sm:flex-none" aria-live="polite">
-        {label ?? <span className="skeleton inline-block h-4 w-40 align-middle" />}
-        {label && <span className="hidden font-normal text-muted sm:inline"> · pay week</span>}
-      </span>
-      <button
-        type="button"
-        className="btn-icon"
-        aria-label="Next week"
-        disabled={!shown || isCurrent}
-        onClick={() => shown && onChange(stepPayWeekDay(shown, 1))}
-      >
-        <ChevronRight size={18} aria-hidden />
-      </button>
-      {shown && !isCurrent && (
-        <button type="button" className="btn-outline text-xs" onClick={() => onChange(null)}>
-          This week
-        </button>
+    <WeekStepper
+      label={label ? (
+        <>
+          {label}
+          <span className="hidden font-normal text-muted sm:inline"> · pay week</span>
+        </>
+      ) : (
+        <span className="skeleton inline-block h-4 w-40 animate-pulse align-middle" aria-hidden />
       )}
-    </div>
+      canPrev={!!shown}
+      canNext={!!shown && !isCurrent}
+      onPrev={() => shown && onChange(stepPayWeekDay(shown, -1))}
+      onNext={() => shown && onChange(stepPayWeekDay(shown, 1))}
+      onThisWeek={shown && !isCurrent ? () => onChange(null) : undefined}
+      loading={loading}
+    />
   );
 }

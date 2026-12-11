@@ -173,3 +173,45 @@ describe('FocusReview over a server queue', () => {
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
   });
 });
+
+describe('FocusReview is a modal dialog', () => {
+  it('is named and aria-modal, takes focus on open and gives it back to the opener on close', async () => {
+    const opener = document.createElement('button');
+    opener.textContent = 'Review all';
+    document.body.appendChild(opener);
+    opener.focus();
+    const { unmount } = renderReview();
+    const dialog = screen.getByRole('dialog', { name: 'Bid review' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await screen.findByText('Job x1');
+    expect(document.documentElement.classList.contains('dialog-open')).toBe(true); // the page behind can't scroll
+    unmount();
+    expect(document.activeElement).toBe(opener);
+    expect(document.documentElement.classList.contains('dialog-open')).toBe(false);
+    opener.remove();
+  });
+
+  it('A approves from the keyboard while focus is in the review', async () => {
+    vi.mocked(api.getBid).mockResolvedValue(pendingBid('x1'));
+    vi.mocked(api.reviewBid).mockResolvedValue(pendingBid('x1', { status: 'approved' }));
+    renderReview();
+    await screen.findByText('Job x1');
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Bid review' }), { key: 'a' });
+    await waitFor(() => expect(api.reviewBid).toHaveBeenCalledWith('x1', expect.objectContaining({ status: 'approved' })));
+  });
+
+  it('Escape closes an open Reject first, then the review', async () => {
+    const onExit = vi.fn();
+    renderReview({ onExit });
+    await screen.findByText('Job x1');
+    const dialog = screen.getByRole('dialog', { name: 'Bid review' });
+    fireEvent.keyDown(dialog, { key: 'r' });
+    expect(screen.getByRole('group', { name: 'Reject reason' })).toBeTruthy();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Reject reason' })).toBeNull();
+    expect(onExit).not.toHaveBeenCalled();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onExit).toHaveBeenCalledTimes(1);
+  });
+});

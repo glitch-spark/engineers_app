@@ -26,7 +26,7 @@ export default function SummaryTiles({ tiles }: { tiles: Tile[] }) {
           <p className={`stat-card-value mt-1 ${TONE[t.tone ?? 'default']}`}>{t.value}</p>
           {t.hint && <p className="mt-1 text-xs text-muted">{t.hint}</p>}
           {t.action && (
-            <button type="button" className="btn-outline mt-3 self-start text-xs" onClick={t.action.onClick}>
+            <button type="button" className="btn-outline btn-sm mt-3 self-start" onClick={t.action.onClick}>
               {t.action.label}
             </button>
           )}

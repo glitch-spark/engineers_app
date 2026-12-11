@@ -81,7 +81,7 @@ export default function SetupItemForm({
   };
 
   const title = form.mode === 'add' ? 'Add item' : form.mode === 'move' ? `Move ${col?.text} for ${form.personName}` : form.mode === 'rename' ? `Rename ${col?.text}` : daysOnly ? `Days for ${col?.text}` : `Change type of ${col?.text}`;
-  const names = [...new Set([...columns].sort((a, b) => Number(b.scope === v.scope) - Number(a.scope === v.scope)).map((c) => c.text))];
+  const names = [...new Set(columns.toSorted((a, b) => Number(b.scope === v.scope) - Number(a.scope === v.scope)).map((c) => c.text))];
 
   return (
     <form
@@ -175,10 +175,10 @@ export default function SetupItemForm({
         <p className="basis-full text-xs text-muted">Uses the column&apos;s options: {joinsOptions.join(' / ')}</p>
       )}
       <div className="flex gap-2">
-        <button type="submit" className="btn text-sm" disabled={optionsBad}>{form.mode === 'add' ? 'Add' : form.mode === 'move' ? 'Move' : 'Save'}</button>
         <button type="button" className="btn-outline text-sm" onClick={onCancel}>Cancel</button>
+        <button type="submit" className="btn text-sm" disabled={optionsBad}>{form.mode === 'add' ? 'Add' : form.mode === 'move' ? 'Move' : 'Save'}</button>
       </div>
-      {error && <p className="w-full text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>}
+      {error && <p className="w-full text-sm text-red-700 dark:text-red-400" role="alert">{error}</p>}
     </form>
   );
 }
