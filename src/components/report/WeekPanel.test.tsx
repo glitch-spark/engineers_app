@@ -133,17 +133,46 @@ describe('WeekPanel', () => {
     expect(screen.getByText('50')).toBeTruthy();
   });
 
-  it('own + plansOwnWeek false: read-only plan, note, recap editable, Save sends the recap', async () => {
+  const SAVED_BANNER = 'Planned by your admin. You can change the numbers and add your own to-dos.';
+
+  it('own + plansOwnWeek false + saved: the numbers and the recap are editable, Save sends both', async () => {
     vi.mocked(api.putWeekPlan).mockResolvedValue(plan as never);
-    renderPanel('own', { plansOwnWeek: false });
-    expect(await screen.findByText('Planned by your admin')).toBeTruthy();
-    expect(screen.queryByLabelText(/bids bidder goal/i)).toBeNull();
+    renderPanel('own', { plansOwnWeek: false, ...week }); // 1,100 = 200 a day Mon-Fri + 100 on Saturday
+    expect(await screen.findByText(SAVED_BANNER)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Bids / day'), { target: { value: '250' } });
+    fireEvent.change(screen.getByLabelText('Saturday extra bids'), { target: { value: '120' } });
+    fireEvent.change(screen.getByLabelText('Bidder bids / day'), { target: { value: '30' } });
+    fireEvent.change(screen.getByLabelText('Interviews this week'), { target: { value: '4' } });
     fireEvent.change(screen.getByLabelText('Recap notes'), { target: { value: 'new recap' } });
     fireEvent.click(screen.getByRole('button', { name: /save week/i }));
     await waitFor(() => expect(api.putWeekPlan).toHaveBeenCalled());
     const body = vi.mocked(api.putWeekPlan).mock.calls[0][1] as unknown as Record<string, unknown>;
     expect(body.recapNotes).toBe('new recap');
-    expect(body.goal).toMatchObject({ bidsSelf: 5 });
+    expect(body.goal).toMatchObject({ bidsSelf: 1370, bidsBidder: 150, interviewsSelf: 4 }); // 250 x 5 + 120; 30 x 5
+    expect(body.satGoal).toMatchObject({ bidsSelf: 120 });
+  });
+
+  it('planned person: an admin count / hours item gets a target box, its name stays locked; a check item has none', async () => {
+    vi.mocked(api.putWeekPlan).mockResolvedValue(plan as never);
+    renderPanel('own', {
+      plansOwnWeek: false,
+      routines: [
+        { id: 'r1', text: 'Citizen contact', kind: 'count', target: 50, archived: false, addedBy: 'admin' },
+        { id: 'r2', text: 'Check inbox', kind: 'check', target: null, archived: false, addedBy: 'admin' },
+      ],
+      weeklyGoals: [{ id: 'g1', text: 'Outreach', kind: 'count', target: 250, archived: false, addedBy: 'admin' }],
+    });
+    const target = await screen.findByLabelText('Citizen contact target');
+    expect(screen.queryByLabelText('Daily to-do item 1')).toBeNull(); // the name is not an input
+    expect(screen.queryByLabelText('Check inbox target')).toBeNull();
+    fireEvent.change(target, { target: { value: '80' } });
+    fireEvent.change(screen.getByLabelText('Outreach target'), { target: { value: '300' } });
+    fireEvent.click(screen.getByRole('button', { name: /save week/i }));
+    await waitFor(() => expect(api.putWeekPlan).toHaveBeenCalled());
+    const body = vi.mocked(api.putWeekPlan).mock.calls[0][1] as unknown as { routines: Record<string, unknown>[]; weeklyGoals: Record<string, unknown>[] };
+    expect(body.routines[0]).toMatchObject({ id: 'r1', text: 'Citizen contact', kind: 'count', target: 80, addedBy: 'admin' });
+    expect(body.routines[1]).toMatchObject({ id: 'r2', kind: 'check', target: null });
+    expect(body.weeklyGoals[0]).toMatchObject({ id: 'g1', target: 300, addedBy: 'admin' });
   });
 
   it('planned person: admin items are locked, own items editable, Add item adds an own item, Save sends both', async () => {
@@ -168,9 +197,11 @@ describe('WeekPanel', () => {
     expect(body.routines[2]).toMatchObject({ text: 'New one', addedBy: 'self' });
   });
 
-  it('planned person before the week is published: no Add item, no Save', async () => {
+  it('planned person before the week is published: no Add item, no Save, no number boxes', async () => {
     renderPanel('own', { plansOwnWeek: false, exists: false });
-    expect(await screen.findByText('Planned by your admin')).toBeTruthy();
+    expect(await screen.findByText('Planned by your admin')).toBeTruthy(); // the exact short banner
+    expect(screen.queryByLabelText('Bids / day')).toBeNull();
+    expect(screen.queryByLabelText('Interviews this week')).toBeNull();
     expect(screen.queryByRole('button', { name: /add (my )?item/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /save week/i })).toBeNull();
   });

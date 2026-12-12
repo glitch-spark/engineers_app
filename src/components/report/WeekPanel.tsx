@@ -75,10 +75,12 @@ export default function WeekPanel({
 
   const dirty = useMemo(() => !!form && JSON.stringify(form) !== initial, [form, initial]);
 
-  // Planned by the admin: the person sees the plan, edits only their own items and the recap, once the week is saved.
+  // Planned by the admin: the person changes the week's numbers, adds their own items and writes the recap, once the
+  // week is saved. The admin's items keep their name, type and days.
   const adminPlans = mode === 'own' && data?.plansOwnWeek === false;
   const planEditable = mode === 'admin' || (mode === 'own' && !adminPlans);
-  const ownItems = adminPlans && !!data?.exists; // the planned person edits only their own items, once the week is saved
+  const ownItems = adminPlans && !!data?.exists; // the planned person edits their own items, once the week is saved
+  const numbersEditable = planEditable || ownItems; // bids, Sat extra, bidder bids, interviews (and admin item targets)
   const recapEditable = mode === 'own' && (!adminPlans || !!data?.exists);
   const canSave = planEditable || ownItems || recapEditable;
   // The person splits the week's self bids by the regions they have profiles in (the admin sets the total).
@@ -128,7 +130,7 @@ export default function WeekPanel({
         const goal = oneRegion && splitEditable
           ? { ...form.goal, bidsSelfUs: 0, bidsSelfEu: 0, bidsSelfLatam: 0, [oneRegion]: form.goal.bidsSelf }
           : form.goal;
-        await api.putWeekPlan(weekStart, { goal, routines, weeklyGoals, recapNotes: form.recapNotes, ...(planEditable ? { satGoal: cleanSat(form.satGoal) } : {}) });
+        await api.putWeekPlan(weekStart, { goal, routines, weeklyGoals, recapNotes: form.recapNotes, ...(numbersEditable ? { satGoal: cleanSat(form.satGoal) } : {}) });
       }
       await mutate();
       onSaved();
@@ -195,7 +197,9 @@ export default function WeekPanel({
             </p>
           )}
           {adminPlans && (
-            <p className="rounded-md bg-zinc-100 px-3 py-2 text-sm text-body dark:bg-zinc-800" role="status">Planned by your admin</p>
+            <p className="rounded-md bg-zinc-100 px-3 py-2 text-sm text-body dark:bg-zinc-800" role="status">
+              {ownItems ? 'Planned by your admin. You can change the numbers and add your own to-dos.' : 'Planned by your admin'}
+            </p>
           )}
           <section className="rounded-md border border-zinc-200 p-3 dark:border-zinc-800" aria-labelledby="week-targets-title">
             <h3 id="week-targets-title" className="card-title">Bids and interviews</h3>
@@ -214,7 +218,7 @@ export default function WeekPanel({
                 return (
                   <div key={b.key} className="flex flex-col gap-1 text-xs text-muted">
                     <span className="form-label">{b.label}</span>
-                    {planEditable ? (
+                    {numbersEditable ? (
                       <div className="flex items-center gap-2">
                         <input type="number" min={0} className="input w-24" aria-label={b.label} value={plan.total ? plan.daily : ''} placeholder="0"
                           onChange={(e) => set({ daily: num(e.target.value) })} />
@@ -237,7 +241,7 @@ export default function WeekPanel({
               })}
               <div className="flex flex-col gap-1 text-xs text-muted">
                 <span className="form-label">Interviews this week</span>
-                {planEditable ? (
+                {numbersEditable ? (
                   <input type="number" min={0} className="input w-24" aria-label="Interviews this week" value={form.goal.interviewsSelf || ''} placeholder="0"
                     onChange={(e) => setForm({ ...form, goal: { ...form.goal, interviewsSelf: Math.max(0, Math.floor(Number(e.target.value) || 0)) } })} />
                 ) : (
@@ -291,13 +295,13 @@ export default function WeekPanel({
             <section className="rounded-md border border-zinc-200 p-3 dark:border-zinc-800" aria-labelledby="week-routines-title">
               <h3 id="week-routines-title" className="card-title">Daily to-dos</h3>
               <p className="mb-2 text-xs text-muted">Shown every working day; count / hours targets are per day.</p>
-              <PlanItemsEditor items={form.routines} scope="routine" onChange={(routines) => setForm({ ...form, routines })} readOnly={!planEditable && !ownItems} lockedFor={ownItems ? (i) => i.addedBy !== 'self' : undefined} />
+              <PlanItemsEditor items={form.routines} scope="routine" onChange={(routines) => setForm({ ...form, routines })} readOnly={!planEditable && !ownItems} lockedFor={ownItems ? (i) => i.addedBy !== 'self' : undefined} targetEditable={ownItems} />
             </section>
 
             <section className="rounded-md border border-zinc-200 p-3 dark:border-zinc-800" aria-labelledby="week-goals-title">
               <h3 id="week-goals-title" className="card-title">Weekly to-dos</h3>
               <p className="mb-2 text-xs text-muted">One-off outcomes; count / hours targets are for the whole week.</p>
-              <PlanItemsEditor items={form.weeklyGoals} scope="goal" onChange={(weeklyGoals) => setForm({ ...form, weeklyGoals })} readOnly={!planEditable && !ownItems} lockedFor={ownItems ? (i) => i.addedBy !== 'self' : undefined} />
+              <PlanItemsEditor items={form.weeklyGoals} scope="goal" onChange={(weeklyGoals) => setForm({ ...form, weeklyGoals })} readOnly={!planEditable && !ownItems} lockedFor={ownItems ? (i) => i.addedBy !== 'self' : undefined} targetEditable={ownItems} />
             </section>
           </div>
 

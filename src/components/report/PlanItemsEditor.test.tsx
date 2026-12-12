@@ -97,8 +97,36 @@ describe('PlanItemsEditor', () => {
     expect(screen.queryByLabelText(/target/i)).toBeNull();
   });
 
+  describe('target editable on locked rows', () => {
+    const count: PlanItemIn = { id: 'c1', text: 'Citizen contact', kind: 'count', target: 50, archived: false, addedBy: 'admin' };
+    const check: PlanItemIn = { id: 'k1', text: 'Check inbox', kind: 'check', target: null, archived: false, addedBy: 'admin' };
+    const locked = (i: PlanItemIn) => i.addedBy !== 'self';
+
+    it('a locked count row gets a target box: typing sets only the target, clearing sets 0, the name stays text', () => {
+      const spy = vi.fn();
+      render(<PlanItemsEditor items={[count, check]} scope="routine" onChange={spy} lockedFor={locked} targetEditable />);
+      expect(screen.getByText(/Citizen contact/)).toBeTruthy();
+      expect(screen.queryByLabelText('Daily to-do item 1')).toBeNull(); // no name input: the name is locked
+      const target = screen.getByLabelText('Citizen contact target') as HTMLInputElement;
+      expect(target.value).toBe('50');
+      fireEvent.change(target, { target: { value: '80' } });
+      expect(spy).toHaveBeenLastCalledWith([{ ...count, target: 80 }, check]);
+      fireEvent.change(target, { target: { value: '' } });
+      expect(spy).toHaveBeenLastCalledWith([{ ...count, target: 0 }, check]);
+    });
+
+    it('a locked check row has no target box, and nothing changes without targetEditable', () => {
+      render(<PlanItemsEditor items={[count, check]} scope="routine" onChange={() => {}} lockedFor={locked} targetEditable />);
+      expect(screen.queryByLabelText('Check inbox target')).toBeNull();
+      cleanup();
+      render(<PlanItemsEditor items={[count, check]} scope="routine" onChange={() => {}} lockedFor={locked} />);
+      expect(screen.queryByLabelText('Citizen contact target')).toBeNull();
+      expect(screen.getByText(/50 per day/)).toBeTruthy(); // the target still reads as text
+    });
+  });
+
   describe('choice options', () => {
-    const choice = (options: string[]): PlanItemIn => ({ text: 'Status', kind: 'choice', target: null, options, archived: false });
+    const choice =(options: string[]): PlanItemIn => ({ text: 'Status', kind: 'choice', target: null, options, archived: false });
     const opts = () => screen.getByLabelText('Daily to-do item 1 options') as HTMLInputElement;
 
     it('the kind select offers Text and Choice; picking Choice shows the options input, leaving it clears them', () => {
