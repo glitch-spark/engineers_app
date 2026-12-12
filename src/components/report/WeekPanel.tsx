@@ -209,8 +209,9 @@ export default function WeekPanel({
                 const plan = bidsPlan(form, b.key);
                 const set = (patch: { daily?: number; sat?: number }) => {
                   const next = withBids(form, b.key, patch);
-                  // A smaller self total drops a region split that no longer fits.
-                  const goal = b.key === 'bidsSelf' && selfRegionsTotal(next.goal) > next.goal.bidsSelf
+                  // A smaller self total drops a region split that no longer fits, except for a planned person: their split
+                  // is theirs, typing 250 passes through 2, so it is flagged (Save waits) instead of dropped.
+                  const goal = b.key === 'bidsSelf' && !ownItems && selfRegionsTotal(next.goal) > next.goal.bidsSelf
                     ? { ...next.goal, bidsSelfUs: 0, bidsSelfEu: 0, bidsSelfLatam: 0 } : next.goal;
                   setForm({ ...next, goal });
                 };

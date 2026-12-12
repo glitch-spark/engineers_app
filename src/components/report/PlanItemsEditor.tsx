@@ -97,7 +97,7 @@ export default function PlanItemsEditor({
             aria-label={`${item.text} target`}
             onChange={(e) => update(index, { target: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)) })}
           />
-          {unit}
+          {item.kind === 'hours' ? `hours ${unit}` : unit}
         </span>
       ) : (
         hasTarget(item.kind) && item.target != null && (

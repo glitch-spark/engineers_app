@@ -115,6 +115,15 @@ describe('PlanItemsEditor', () => {
       expect(spy).toHaveBeenLastCalledWith([{ ...count, target: 0 }, check]);
     });
 
+    it('a locked hours row says hours next to its box, a count row does not', () => {
+      const hours: PlanItemIn = { ...count, id: 'h1', text: 'Mock interview', kind: 'hours', target: 2 };
+      render(<PlanItemsEditor items={[hours]} scope="goal" onChange={() => {}} lockedFor={locked} targetEditable />);
+      expect(screen.getByText('hours this week')).toBeTruthy();
+      cleanup();
+      render(<PlanItemsEditor items={[count]} scope="goal" onChange={() => {}} lockedFor={locked} targetEditable />);
+      expect(screen.getByText('this week')).toBeTruthy();
+    });
+
     it('a locked check row has no target box, and nothing changes without targetEditable', () => {
       render(<PlanItemsEditor items={[count, check]} scope="routine" onChange={() => {}} lockedFor={locked} targetEditable />);
       expect(screen.queryByLabelText('Check inbox target')).toBeNull();
@@ -126,7 +135,7 @@ describe('PlanItemsEditor', () => {
   });
 
   describe('choice options', () => {
-    const choice =(options: string[]): PlanItemIn => ({ text: 'Status', kind: 'choice', target: null, options, archived: false });
+    const choice = (options: string[]): PlanItemIn => ({ text: 'Status', kind: 'choice', target: null, options, archived: false });
     const opts = () => screen.getByLabelText('Daily to-do item 1 options') as HTMLInputElement;
 
     it('the kind select offers Text and Choice; picking Choice shows the options input, leaving it clears them', () => {

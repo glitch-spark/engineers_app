@@ -152,6 +152,18 @@ describe('WeekPanel', () => {
     expect(body.satGoal).toMatchObject({ bidsSelf: 120 });
   });
 
+  it('planned person: retyping Bids / day keeps their split, even when typing passes through a smaller number', async () => {
+    profiles('US', 'EU');
+    vi.mocked(api.putWeekPlan).mockResolvedValue(plan as never);
+    renderPanel('own', { plansOwnWeek: false, ...week, goal: { ...week.goal, bidsSelfUs: 825, bidsSelfEu: 275 } });
+    const daily = await screen.findByLabelText('Bids / day');
+    fireEvent.change(daily, { target: { value: '2' } }); // typing 250 passes through 2
+    expect(screen.getByRole('alert').textContent).toMatch(/more than the daily total/); // flagged, Save waits, nothing dropped
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.change(daily, { target: { value: '250' } });
+    expect(await savedGoal()).toMatchObject({ bidsSelf: 1350, bidsSelfUs: 825, bidsSelfEu: 275 });
+  });
+
   it('planned person: an admin count / hours item gets a target box, its name stays locked; a check item has none', async () => {
     vi.mocked(api.putWeekPlan).mockResolvedValue(plan as never);
     renderPanel('own', {
