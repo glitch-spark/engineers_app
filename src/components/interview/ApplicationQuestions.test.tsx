@@ -2,8 +2,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SWRConfig } from 'swr';
-import ApplicationQuestions, { CoverLetterSection } from './ApplicationQuestions';
+import ApplicationQuestions, { AskForm, CoverLetterSection } from './ApplicationQuestions';
 import type { ResumeJob } from '../../api/endpoints';
+
+const { notifySuccess } = vi.hoisted(() => ({ notifySuccess: vi.fn() }));
+vi.mock('../../lib/notify', async (orig) => {
+  const real = await orig<{ notify: Record<string, unknown> }>();
+  return { ...real, notify: { ...real.notify, success: notifySuccess } };
+});
 
 const api = vi.hoisted(() => ({ askResumeJobScreening: vi.fn(), regenerateCoverLetter: vi.fn(), listResumeModels: vi.fn() }));
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
@@ -209,6 +215,41 @@ describe('Application questions box', () => {
     paste(Array.from({ length: 11 }, (_, i) => `${i + 1}. Question number ${i + 1}?`).join('\n'));
     expect((screen.getByRole('button', { name: 'Answer 11 questions' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/Up to 10 questions at a time/)).toBeTruthy();
+  });
+
+  it('questions being answered are not unsaved work: leaving asks nothing, and the answers still land after the box closes', async () => {
+    let finish!: (v: { pairs: never[] }) => void;
+    api.askResumeJobScreening.mockReturnValue(new Promise((r) => { finish = r; }));
+    const onDirty = vi.fn();
+    const onChanged = vi.fn();
+    const { unmount } = render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <AskForm job={job({ companyName: 'Acme' })} onChanged={onChanged} onDirty={onDirty} />
+      </SWRConfig>,
+    );
+    paste('1. Why us?\n2. Notice period?');
+    expect(onDirty).toHaveBeenLastCalledWith(true); // pasted, not sent: leaving asks first
+    fireEvent.click(screen.getByRole('button', { name: 'Answer 2 questions' }));
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false)); // answering: leaving is silent
+    unmount(); // the panel closes mid-answer
+    finish({ pairs: [] });
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(notifySuccess).toHaveBeenCalledWith('Answered 2 questions for Acme');
+  });
+
+  it('questions that failed to send count as unsaved again', async () => {
+    api.askResumeJobScreening.mockRejectedValue(new Error('boom'));
+    const onDirty = vi.fn();
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <AskForm job={job()} onChanged={vi.fn()} onDirty={onDirty} />
+      </SWRConfig>,
+    );
+    paste('Why us?');
+    fireEvent.click(screen.getByRole('button', { name: 'Answer 1 question' }));
+    await waitFor(() => expect(api.askResumeJobScreening).toHaveBeenCalled());
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(true));
+    expect(box().value).toBe('Why us?');
   });
 
   describe('answers', () => {
