@@ -11,6 +11,8 @@ const api = vi.hoisted(() => ({
   getSlackStatus: vi.fn(),
   updateSlackPrefs: vi.fn(),
   testSlackDm: vi.fn(),
+  getModelPreferences: vi.fn(),
+  updateModelPreferences: vi.fn(),
 }));
 vi.mock('../api/endpoints', () => api);
 const auth = vi.hoisted(() => ({
@@ -39,6 +41,18 @@ beforeEach(() => {
   api.changePassword.mockResolvedValue({ message: 'ok' });
   api.getSlackStatus.mockResolvedValue({ slackConnected: false, slackUserId: null, slackTimezone: 'America/New_York', slackBotConfigured: true });
   api.updateSlackPrefs.mockResolvedValue({ slackConnected: false, slackUserId: null, slackTimezone: 'America/New_York', slackBotConfigured: true });
+  api.getModelPreferences.mockResolvedValue({
+    tasks: Object.fromEntries(
+      ['resume', 'cover_letter', 'screening'].map((task) => [
+        task,
+        {
+          task, default: null, fallback: null, defaultUnavailable: false, fallbackUnavailable: false,
+          serverDefaultId: null, defaultId: null, typicalRun: { inputTokens: 6000, outputTokens: 5000 },
+          providers: [], models: [],
+        },
+      ]),
+    ),
+  });
 });
 afterEach(() => {
   cleanup();

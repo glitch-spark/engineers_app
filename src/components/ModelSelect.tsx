@@ -1,14 +1,8 @@
 import { useId } from 'react';
 import Select from './Select';
 import Segmented from './Segmented';
-import { formatUsd } from '../lib/modelCost';
+import { modelOptionLabel } from '../lib/modelCost';
 import type { ModelChoice } from '../lib/useModelChoice';
-import type { ModelOption } from '../api/endpoints';
-
-function optionLabel(o: ModelOption): string {
-  const cost = o.estCostUsd == null ? 'cost n/a' : `~${formatUsd(o.estCostUsd)}/run`;
-  return [o.label, o.tag, cost].filter(Boolean).join(' · ');
-}
 
 interface ModelSelectProps {
   label: string;
@@ -50,7 +44,7 @@ export default function ModelSelect({
         labelClassName={labelClassName}
         value={value}
         onChange={setValue}
-        options={options.map((o) => ({ value: o.id, label: optionLabel(o) }))}
+        options={options.map((o) => ({ value: o.id, label: modelOptionLabel(o) }))}
         placeholder={loading ? 'Loading models…' : undefined}
         disabled={disabled || loading}
         ariaDescribedBy={selected ? hintId : undefined}

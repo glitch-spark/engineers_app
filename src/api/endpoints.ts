@@ -1993,6 +1993,46 @@ export function listResumeModels(task: ModelTask) {
 /** The cheap resume models Job Applies tailors with (the server rejects others there). */
 export const listJobAppliesResumeModels = () => apiFetch<ModelList>('/job-applies/resume-models');
 
+/** The tasks a person sets a default and a fallback model for in Account settings (no `judge`). */
+export type PrefTask = Exclude<ModelTask, 'judge'>;
+
+/** A model of GET /profile/model-preferences: the usual option plus the provider's list price. */
+export interface PrefModelOption extends ModelOption {
+  /** USD per 1M input tokens. */
+  priceInPerM: number;
+  /** USD per 1M output tokens. */
+  priceOutPerM: number;
+}
+
+export interface TaskModelPrefs {
+  task: PrefTask;
+  /** As saved: a model id, or null = follow the server's default. May name a model that can't run any more. */
+  default: string | null;
+  fallback: string | null;
+  defaultUnavailable: boolean;
+  fallbackUnavailable: boolean;
+  /** What a run starts on when nothing is saved. */
+  serverDefaultId: string | null;
+  /** What a run starts on now (the saved default while it can run, else serverDefaultId). */
+  defaultId: string | null;
+  /** The run every `estCostUsd` prices. */
+  typicalRun: { inputTokens: number; outputTokens: number };
+  providers: ModelProviderInfo[];
+  /** Every model the server can run for this task, best first within each provider. */
+  models: PrefModelOption[];
+}
+
+export interface ModelPrefs {
+  tasks: Record<PrefTask, TaskModelPrefs>;
+}
+
+/** Per task, the pair to store: a model id, or null to follow the server again. Tasks left out stay as they are. */
+export type ModelPrefsUpdate = Partial<Record<PrefTask, { default: string | null; fallback: string | null }>>;
+
+export const getModelPreferences = () => apiFetch<ModelPrefs>('/profile/model-preferences');
+
+export const updateModelPreferences = (body: ModelPrefsUpdate) => putJSON<ModelPrefs>('/profile/model-preferences', body);
+
 export interface CoverLetterVersion {
   text: string;
   provider: string;
