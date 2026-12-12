@@ -51,6 +51,30 @@ describe('ExportLinksDialog', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('offers every matching job (counted by a dry run) and exports by filters', async () => {
+    const filters = { size: 'unknown', posted: '30d' };
+    api.exportCompanyLinks.mockImplementation(async (_day: string, body: { dryRun?: boolean }) => (body.dryRun
+      ? { count: 162, capped: false }
+      : { count: 162, added: 162, alreadyInTab: 0, tab: 'Companies · 2026-12-12', tabUrl: 'u', sheetTitle: 'S', sheetUrl: LINK }));
+    const onClose = vi.fn();
+    render(<ExportLinksDialog day="2026-12-12" ids={['a', 'b']} filters={filters} serviceAccount={null} onClose={onClose} />);
+    expect(api.exportCompanyLinks).toHaveBeenCalledWith('2026-12-12', { filters, dryRun: true });
+    const all = await screen.findByRole('radio', { name: /All 162 jobs matching the filters/ });
+    expect((screen.getByRole('radio', { name: 'The 2 jobs selected' }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(all);
+    fireEvent.change(field(), { target: { value: LINK } });
+    fireEvent.click(screen.getByRole('button', { name: 'Export 162 jobs' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(api.exportCompanyLinks).toHaveBeenLastCalledWith('2026-12-12', { sheetUrl: LINK, filters });
+  });
+
+  it('no choice when every matching job is already ticked', async () => {
+    api.exportCompanyLinks.mockResolvedValue({ count: 2, capped: false });
+    render(<ExportLinksDialog day="2026-12-12" ids={['a', 'b']} filters={{}} serviceAccount={null} onClose={() => {}} />);
+    await waitFor(() => expect(screen.queryByRole('radio')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Export 2 jobs' })).toBeTruthy();
+  });
+
   it('rejects published links', () => {
     expect(sheetLinkProblem('https://docs.google.com/spreadsheets/d/e/2PACX/pubhtml')).toMatch(/published/);
     expect(sheetLinkProblem('docs.google.com/spreadsheets/u/0/d/1AbCdEfGhIjKlMnOp/edit')).toBe('');
