@@ -1,9 +1,11 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
+import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import { useAsyncAction } from '../../lib/useAsyncAction';
 import { friendlyMessage, notify } from '../../lib/notify';
 import Button from '../Button';
 import Modal from '../Modal';
+import { InlineError } from '../states';
 import { useModalDiscardGuard } from '../useModalDiscardGuard';
 
 // same rule as the server (app/job_apply/gsheet.py): an id of 10+ letters, digits, - or _
@@ -18,26 +20,39 @@ export function sheetLinkProblem(value: string): string {
   return '';
 }
 
+const fmt = (n: number) => n.toLocaleString();
+const jobs = (n: number) => `${fmt(n)} ${n === 1 ? 'job' : 'jobs'}`;
+
 /**
- * To review's "Export to sheet": the ticked jobs' company name and link go to any Google Sheet the person pastes,
- * in its "Companies · <day>" tab (Company | URL); links already in that tab are skipped. Nothing is remembered.
+ * To review's "Export to sheet": the jobs' company name and link go to any Google Sheet the person pastes, in its
+ * "Companies · <day>" tab (Company | URL); links already in that tab are skipped. Nothing is remembered.
+ * Which jobs: the ticked ones, or (`filters`, the day list's filters) every job of the day matching them, all pages
+ * and company groups included; the server counts those first.
  */
-export default function ExportLinksDialog({ day, ids, serviceAccount, onClose }: {
-  day: string; ids: string[]; serviceAccount: string | null; onClose: () => void;
+export default function ExportLinksDialog({ day, ids, filters, serviceAccount, onClose }: {
+  day: string; ids: string[]; filters?: Record<string, string>; serviceAccount: string | null; onClose: () => void;
 }) {
   const formId = useId();
   const field = useRef<HTMLInputElement>(null);
   const [link, setLink] = useState('');
   const [problem, setProblem] = useState(''); // shown after the field was left or a submit was tried
   const [serverError, setServerError] = useState('');
+  const [scope, setScope] = useState<'selected' | 'all'>('selected');
   const tab = `Companies · ${day}`;
-  const n = ids.length;
+  // every matching job: a dry run counts them (the sheet isn't touched)
+  const counted = useSWR(filters ? ['export-links-count', day, JSON.stringify(filters)] : null,
+    () => api.exportCompanyLinks(day, { filters, dryRun: true }), { revalidateOnFocus: false, shouldRetryOnError: false });
+  const allCount = counted.data?.count;
+  // the choice only matters when more jobs match than are ticked
+  const offerAll = !!filters && (allCount === undefined || allCount > ids.length);
+  const useAll = offerAll && scope === 'all';
+  const n = useAll ? allCount ?? 0 : ids.length;
 
-  const exportLinks = useAsyncAction((sheetUrl: string) => api.exportCompanyLinks(day, { sheetUrl, ids }), {
+  const exportLinks = useAsyncAction((sheetUrl: string) => api.exportCompanyLinks(day, useAll ? { sheetUrl, filters } : { sheetUrl, ids }), {
     error: false,
     onError: (e) => setServerError(friendlyMessage(e, "Couldn't export to the sheet")),
     onSuccess: (r) => {
-      const already = r.alreadyInTab ? ` · ${r.alreadyInTab} already there` : '';
+      const already = (r.alreadyInTab ? ` · ${r.alreadyInTab} already there` : '') + (r.capped ? ' · only the first 2,000 matching jobs' : '');
       notify.link(`Added ${r.added} ${r.added === 1 ? 'company' : 'companies'} to “${r.tab}”${already}`, 'Open sheet', r.tabUrl,
         { duration: 8000 });
       onClose();
@@ -54,6 +69,7 @@ export default function ExportLinksDialog({ day, ids, serviceAccount, onClose }:
       field.current?.focus();
       return;
     }
+    if (useAll && !allCount) return; // still counting, or the count failed (its error and Retry are shown)
     void exportLinks.run(link.trim());
   }
 
@@ -65,8 +81,9 @@ export default function ExportLinksDialog({ day, ids, serviceAccount, onClose }:
         footer={
           <>
             <Button variant="outline" onClick={requestClose} disabled={exportLinks.pending}>Cancel</Button>
-            <Button type="submit" form={`${formId}-form`} busy={exportLinks.pending} busyLabel="Exporting…">
-              Export {n} {n === 1 ? 'job' : 'jobs'}
+            <Button type="submit" form={`${formId}-form`} busy={exportLinks.pending} busyLabel="Exporting…"
+              disabled={useAll && !allCount}>
+              {useAll && allCount === undefined ? 'Export all matching' : `Export ${jobs(n)}`}
             </Button>
           </>
         }>
@@ -76,6 +93,32 @@ export default function ExportLinksDialog({ day, ids, serviceAccount, onClose }:
             already in that tab are skipped.
           </p>
           {serverError && <p role="alert" className="alert-error break-words">{serverError}</p>}
+          {offerAll && (
+            <fieldset>
+              <legend className="form-label mb-1 block">Which jobs</legend>
+              <div className="grid gap-2">
+                <label className={`choice-card flex items-center gap-2 px-3 py-2 text-sm text-zinc-800 dark:text-zinc-100 ${scope === 'selected' ? 'choice-card-selected' : ''}`}>
+                  <input type="radio" name={`${formId}-scope`} value="selected" checked={scope === 'selected'}
+                    onChange={() => setScope('selected')} className="accent-sky-600" />
+                  The {jobs(ids.length)} selected
+                </label>
+                <label className={`choice-card flex items-center gap-2 px-3 py-2 text-sm text-zinc-800 dark:text-zinc-100 ${scope === 'all' ? 'choice-card-selected' : ''}`}>
+                  <input type="radio" name={`${formId}-scope`} value="all" checked={scope === 'all'}
+                    onChange={() => setScope('all')} className="accent-sky-600" />
+                  <span>
+                    {allCount === undefined
+                      ? <>All jobs matching the filters{!counted.error && <span className="text-muted" role="status"> (counting…)</span>}</>
+                      : <>All {jobs(allCount)} matching the filters{counted.data?.capped && <span className="text-muted"> (the first {fmt(allCount)})</span>}</>}
+                    <span className="block text-xs text-muted">Every page and company group of this day, not only the rows shown.</span>
+                  </span>
+                </label>
+              </div>
+              {counted.error && (
+                <InlineError className="mt-2" title="Couldn't count the matching jobs" error={counted.error}
+                  onRetry={() => void counted.mutate()} retrying={counted.isValidating} />
+              )}
+            </fieldset>
+          )}
           <div>
             <label htmlFor={`${formId}-link`} className="form-label mb-1 block">
               Google Sheet link <span className="text-red-700 dark:text-red-400" aria-hidden>*</span>

@@ -234,7 +234,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
           {pagination}
         </div>
       )}
-      {linkIds && <ExportLinksDialog day={day} ids={linkIds} serviceAccount={settings?.serviceAccount ?? null} onClose={() => setLinkIds(null)} />}
+      {linkIds && <ExportLinksDialog day={day} ids={linkIds} filters={dayScope.filters} serviceAccount={settings?.serviceAccount ?? null} onClose={() => setLinkIds(null)} />}
       {exporting && (settings ? (
         <ExportModal dayScope={dayScope} sheet={settings.sheet} isAdmin={isAdmin} onSheetSaved={() => refreshSettings()}
           onClose={() => { onExportClose?.(); void refreshSettings(); }}
