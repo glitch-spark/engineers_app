@@ -4143,6 +4143,12 @@ export type ExportResult = {
   count: number; added: number; alreadyInSheet?: number; alreadyInTab?: number; remaining: number; tab: string; tabExists?: boolean; tabUrl?: string; sheetTitle: string | null; sheetUrl: string; serviceAccount: string | null;
 };
 export const exportScrapedJobs = (body: ExportBody) => postJSON<ExportResult>('/job-scraper/export', body);
+/** To review's "Export to sheet": the jobs' company + link, appended to the pasted sheet's "Companies · <day>" tab. */
+export type CompanyLinksResult = {
+  count: number; added: number; alreadyInTab: number; tab: string; tabUrl: string; sheetTitle: string | null; sheetUrl: string;
+};
+export const exportCompanyLinks = (day: string, body: { sheetUrl: string; ids: string[] }) =>
+  postJSON<CompanyLinksResult>(`/job-scraper/days/${encodeURIComponent(day)}/export-links`, body);
 export type ManualImportResult = { imported: number; duplicate: number; skipped: number; detailsQueued: number; remaining: number; tab: string; sheetUrl: string; day?: string };
 /** Import the manual sheet's new rows (Status empty) into `day` (omitted: today), approved. */
 export const importManualJobs = (day?: string) => postJSON<ManualImportResult>('/job-scraper/manual-import', day ? { day } : {});

@@ -14,6 +14,7 @@ import CompanyGroups from './CompanyGroups';
 import DayFilters from './DayFilters';
 import { useConfirmDialog } from '../useConfirmDialog';
 import ExportModal from './ExportModal';
+import ExportLinksDialog from './ExportLinksDialog';
 import JobPanel, { stepJob } from './JobPanel';
 import ReviewTable, { BulkBar, ReviewRows, type ReviewRowProps } from './ReviewTable';
 import type { DiscardGuard } from './useDiscardGuard';
@@ -68,6 +69,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
   const selected = sel.key === dataKey ? sel.ids : new Set<string>();
   // One review at a time (a double click sends one request): `busy` names it, so the pressed button spins.
   const [busy, setBusy] = useState<string | null>(null);
+  const [linkIds, setLinkIds] = useState<string[] | null>(null); // Export to sheet: the jobs ticked when it opened
   const busyRef = useRef<string | null>(null);
   const me = useAuth().user;
   const isAdmin = me?.role === 'admin';
@@ -206,6 +208,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
             onClick={() => void review('approved', [...selected], 'bulk-approved')}>Approve {selected.size}</Button>
           <Button variant="outline" size="sm" busy={busy === 'bulk-skipped'} busyLabel="Skipping…" disabled={busy !== null}
             onClick={() => void review('skipped', [...selected], 'bulk-skipped')}>Skip {selected.size}</Button>
+          <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => setLinkIds([...selected])}>Export to sheet</Button>
         </BulkBar>
       )}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
@@ -231,6 +234,7 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
           {pagination}
         </div>
       )}
+      {linkIds && <ExportLinksDialog day={day} ids={linkIds} serviceAccount={settings?.serviceAccount ?? null} onClose={() => setLinkIds(null)} />}
       {exporting && (settings ? (
         <ExportModal dayScope={dayScope} sheet={settings.sheet} isAdmin={isAdmin} onSheetSaved={() => refreshSettings()}
           onClose={() => { onExportClose?.(); void refreshSettings(); }}
