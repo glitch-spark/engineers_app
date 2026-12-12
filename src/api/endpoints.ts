@@ -4143,7 +4143,7 @@ export type ExportResult = {
   count: number; added: number; alreadyInSheet?: number; alreadyInTab?: number; remaining: number; tab: string; tabExists?: boolean; tabUrl?: string; sheetTitle: string | null; sheetUrl: string; serviceAccount: string | null;
 };
 export const exportScrapedJobs = (body: ExportBody) => postJSON<ExportResult>('/job-scraper/export', body);
-/** To review's "Export to sheet": the jobs' company + link, appended to the pasted sheet's "Companies · <day>" tab. */
+/** To review's "Export to sheet": the jobs' company + link, appended to the pasted sheet's "<day> - unknown sized company" tab. */
 export type CompanyLinksResult = {
   count: number; added: number; alreadyInTab: number; tab: string; tabUrl: string; sheetTitle: string | null; sheetUrl: string;
   /** More than 2,000 jobs matched: only the first 2,000 went. */

@@ -19,7 +19,7 @@ describe('ExportLinksDialog', () => {
   it('checks the link after interaction, not while typing', () => {
     render(<ExportLinksDialog day="2026-12-12" ids={['a', 'b']} serviceAccount="bot@x.iam.gserviceaccount.com" onClose={() => {}} />);
     expect(screen.getByText('bot@x.iam.gserviceaccount.com')).toBeTruthy();
-    expect(screen.getByText('Companies · 2026-12-12')).toBeTruthy();
+    expect(screen.getByText('2026-12-12 - unknown sized company')).toBeTruthy();
     fireEvent.change(field(), { target: { value: 'https://example.com' } });
     expect(field().getAttribute('aria-invalid')).toBe('false'); // still typing
     fireEvent.blur(field());
@@ -30,7 +30,7 @@ describe('ExportLinksDialog', () => {
   });
 
   it('exports the ticked jobs and closes with a link to the tab', async () => {
-    api.exportCompanyLinks.mockResolvedValue({ count: 2, added: 1, alreadyInTab: 1, tab: 'Companies · 2026-12-12',
+    api.exportCompanyLinks.mockResolvedValue({ count: 2, added: 1, alreadyInTab: 1, tab: '2026-12-12 - unknown sized company',
       tabUrl: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOp/edit#gid=7', sheetTitle: 'S', sheetUrl: LINK });
     const onClose = vi.fn();
     render(<ExportLinksDialog day="2026-12-12" ids={['a', 'b']} serviceAccount={null} onClose={onClose} />);
@@ -38,7 +38,7 @@ describe('ExportLinksDialog', () => {
     submit();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(api.exportCompanyLinks).toHaveBeenCalledWith('2026-12-12', { sheetUrl: LINK, ids: ['a', 'b'] });
-    expect(notify.link.mock.calls[0][0]).toBe('Added 1 company to “Companies · 2026-12-12” · 1 already there');
+    expect(notify.link.mock.calls[0][0]).toBe('Added 1 company to “2026-12-12 - unknown sized company” · 1 already there');
   });
 
   it('keeps the dialog open with the server error', async () => {
@@ -55,7 +55,7 @@ describe('ExportLinksDialog', () => {
     const filters = { size: 'unknown', posted: '30d' };
     api.exportCompanyLinks.mockImplementation(async (_day: string, body: { dryRun?: boolean }) => (body.dryRun
       ? { count: 162, capped: false }
-      : { count: 162, added: 162, alreadyInTab: 0, tab: 'Companies · 2026-12-12', tabUrl: 'u', sheetTitle: 'S', sheetUrl: LINK }));
+      : { count: 162, added: 162, alreadyInTab: 0, tab: '2026-12-12 - unknown sized company', tabUrl: 'u', sheetTitle: 'S', sheetUrl: LINK }));
     const onClose = vi.fn();
     render(<ExportLinksDialog day="2026-12-12" ids={['a', 'b']} filters={filters} serviceAccount={null} onClose={onClose} />);
     expect(api.exportCompanyLinks).toHaveBeenCalledWith('2026-12-12', { filters, dryRun: true });

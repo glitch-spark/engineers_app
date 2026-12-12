@@ -25,7 +25,7 @@ const jobs = (n: number) => `${fmt(n)} ${n === 1 ? 'job' : 'jobs'}`;
 
 /**
  * To review's "Export to sheet": the jobs' company name and link go to any Google Sheet the person pastes, in its
- * "Companies · <day>" tab (Company | URL); links already in that tab are skipped. Nothing is remembered.
+ * "<day> - unknown sized company" tab (Company | URL); links already in that tab are skipped. Nothing is remembered.
  * Which jobs: the ticked ones, or (`filters`, the day list's filters) every job of the day matching them, all pages
  * and company groups included; the server counts those first.
  */
@@ -38,7 +38,7 @@ export default function ExportLinksDialog({ day, ids, filters, serviceAccount, o
   const [problem, setProblem] = useState(''); // shown after the field was left or a submit was tried
   const [serverError, setServerError] = useState('');
   const [scope, setScope] = useState<'selected' | 'all'>('selected');
-  const tab = `Companies · ${day}`;
+  const tab = `${day} - unknown sized company`;
   // every matching job: a dry run counts them (the sheet isn't touched)
   const counted = useSWR(filters ? ['export-links-count', day, JSON.stringify(filters)] : null,
     () => api.exportCompanyLinks(day, { filters, dryRun: true }), { revalidateOnFocus: false, shouldRetryOnError: false });
