@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, type FormEvent } from 'react';
 import useSWR from 'swr';
+import { useSearchParams } from 'react-router-dom';
 import { CheckCircle2, KeyRound, Pencil, Save, Zap } from 'lucide-react';
 import { useAuth } from '../auth/useAuth';
 import * as api from '../api/endpoints';
@@ -11,6 +12,7 @@ import { listTimeZones, normalizeSlackTimezone } from '../lib/slackDigestPrefs';
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import Select from '../components/Select';
+import Tabs from '../components/Tabs';
 import ModelSettingsCard from '../components/profile/ModelSettingsCard';
 import { Avatar } from '../components/NameWithAvatar';
 import { ErrorState } from '../components/states';
@@ -37,6 +39,13 @@ const ROLE_LABELS: Record<string, string> = {
 
 /** Shared with Profiles › Shared prompts: one copy of GET /profile. */
 const PROFILE_KEY = 'preferences-profile';
+
+const ACCOUNT_TABS = [
+  { key: 'profile', label: 'Profile' },
+  { key: 'slack', label: 'Slack' },
+  { key: 'models', label: 'Model settings' },
+];
+const TAB_KEYS = ACCOUNT_TABS.map((t) => t.key);
 
 /** View mode shows the saved values as text (still focusable and selectable); edit mode shows the fields. */
 const VIEW_AS_TEXT = 'read-only:cursor-default read-only:border-transparent read-only:bg-transparent read-only:px-0 read-only:shadow-none dark:read-only:bg-transparent';
@@ -83,6 +92,18 @@ function toForm(stored: api.ProfileShape): ProfileData {
 export default function ProfilePage() {
   const { user, refreshUser } = useAuth();
   const { data, error, isValidating, mutate } = useSWR(PROFILE_KEY, () => api.getProfile());
+
+  // The open tab lives in the URL (?tab=slack), so a link or a reload lands on it.
+  const [params, setParams] = useSearchParams();
+  const rawTab = params.get('tab') ?? '';
+  const tab = TAB_KEYS.includes(rawTab) ? rawTab : 'profile';
+  const setTab = (key: string) =>
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (key !== 'profile') next.set('tab', key);
+      else next.delete('tab');
+      return next;
+    }, { replace: true });
 
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState<ProfileData>(() => (data ? toForm(data.user) : toForm({} as api.ProfileShape)));
@@ -229,294 +250,304 @@ export default function ProfilePage() {
     <div className="space-y-6">
       <PageHeader title="Account settings" />
 
-      {!data && error ? (
-        <ErrorState title="Couldn't load your account" error={error} onRetry={() => void mutate()} retrying={isValidating} />
-      ) : !data ? (
-        <div className="card">
-          <p role="status" className="sr-only">Loading your account…</p>
-          <div className="flex flex-col gap-8 lg:flex-row" aria-hidden="true">
-            <div className="skeleton h-32 w-32 shrink-0 animate-pulse rounded-full" />
-            <div className="flex-1 space-y-4">
-              <SkeletonText lines={2} />
-              <SkeletonCard className="h-24" />
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="card">
-          <h2 className="sr-only">Profile details</h2>
-          <div className="flex flex-col lg:flex-row gap-8">
-            <div className="flex flex-col items-center lg:items-start space-y-4">
-              {isEditing ? (
-                // In edit mode the photo is also a way to pick a new one (the file field below stays the keyboard way).
-                <label htmlFor="imageFile" className="group relative block cursor-pointer rounded-full" title="Choose a new photo">
-                  {avatar}
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-0 flex items-center justify-center rounded-full bg-zinc-950/50 opacity-0 transition-opacity duration-150 group-hover:opacity-100"
-                  >
-                    <Pencil className="h-6 w-6 text-white" />
-                  </span>
-                </label>
-              ) : avatar}
-
-              {isEditing && (
-                <div className="form-group w-full max-w-xs space-y-2">
-                  <label htmlFor="imageFile" className="form-label block">Profile photo</label>
-                  <input
-                    id="imageFile"
-                    type="file"
-                    accept="image/*"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      if (!file) return;
-                      if (!file.type.startsWith('image/')) {
-                        notify.error('Pick an image file');
-                        return;
-                      }
-                      try {
-                        const dataUrl = await readResizedDataURL(file, 256);
-                        setFormData((prev) => ({ ...prev, image: dataUrl }));
-                      } catch (err) {
-                        notify.error(err, "Couldn't read the image");
-                      }
-                    }}
-                    className="block text-xs text-muted file:mr-3 file:cursor-pointer file:rounded-xl file:border-0 file:bg-primary file:px-3 file:py-1.5 file:font-medium file:text-white hover:file:bg-primary-dark dark:file:bg-zinc-100 dark:file:text-zinc-900"
-                  />
-                  <label htmlFor="image" className="block text-micro text-faint">or paste a link to a picture</label>
-                  <input
-                    id="image"
-                    name="image"
-                    type="url"
-                    inputMode="url"
-                    autoComplete="photo"
-                    value={formData.image.startsWith('data:') ? '' : formData.image}
-                    onChange={handleInputChange}
-                    className="input focus-ring"
-                    placeholder="https://example.com/image.jpg"
-                  />
+      <Tabs tabs={ACCOUNT_TABS} value={tab} onChange={setTab} ariaLabel="Account settings sections">
+        {/* The panels stay mounted (hidden), so an unsaved edit survives switching tabs. */}
+        <div className="space-y-6" hidden={tab !== 'profile'}>
+          {!data && error ? (
+            <ErrorState title="Couldn't load your account" error={error} onRetry={() => void mutate()} retrying={isValidating} />
+          ) : !data ? (
+            <div className="card">
+              <p role="status" className="sr-only">Loading your account…</p>
+              <div className="flex flex-col gap-8 lg:flex-row" aria-hidden="true">
+                <div className="skeleton h-32 w-32 shrink-0 animate-pulse rounded-full" />
+                <div className="flex-1 space-y-4">
+                  <SkeletonText lines={2} />
+                  <SkeletonCard className="h-24" />
                 </div>
+              </div>
+            </div>
+          ) : (
+            <div className="card">
+              <h2 className="sr-only">Profile details</h2>
+              <div className="flex flex-col lg:flex-row gap-8">
+                <div className="flex flex-col items-center lg:items-start">
+                  {isEditing ? (
+                    // In edit mode the photo is also a way to pick a new one (the file field below stays the keyboard way).
+                    <label htmlFor="imageFile" className="group relative block cursor-pointer rounded-full" title="Choose a new photo">
+                      {avatar}
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-0 flex items-center justify-center rounded-full bg-zinc-950/50 opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+                      >
+                        <Pencil className="h-6 w-6 text-white" />
+                      </span>
+                    </label>
+                  ) : avatar}
+                </div>
+
+                <div className="field-columns min-w-0 flex-1">
+                  <form onSubmit={handleSubmit} className="space-y-6" noValidate aria-label="Profile details">
+                    <div className="field-grid">
+                      <div className="form-group">
+                        <label htmlFor="username" className="form-label block">Username</label>
+                        <input
+                          ref={usernameRef}
+                          id="username"
+                          name="username"
+                          type="text"
+                          value={formData.username}
+                          onChange={handleInputChange}
+                          className={`input focus-ring ${VIEW_AS_TEXT}`}
+                          placeholder="Enter your username"
+                          autoComplete="username"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          readOnly={!isEditing}
+                          aria-required={isEditing || undefined}
+                          {...fieldError('username', profileErrors.username)}
+                        />
+                        {errorText('username', profileErrors.username)}
+                      </div>
+
+                      <div className="form-group">
+                        <label htmlFor="email" className="form-label block">Email</label>
+                        <input
+                          id="email"
+                          name="email"
+                          type="email"
+                          value={formData.email}
+                          onChange={handleInputChange}
+                          className={`input focus-ring ${VIEW_AS_TEXT}`}
+                          placeholder="Enter your email address"
+                          autoComplete="email"
+                          spellCheck={false}
+                          readOnly={!isEditing}
+                          aria-required={isEditing || undefined}
+                          {...fieldError('email', profileErrors.email)}
+                        />
+                        {errorText('email', profileErrors.email)}
+                      </div>
+
+                      <div className="form-group">
+                        <label htmlFor="phone" className="form-label block">Phone</label>
+                        <input
+                          id="phone"
+                          name="phone"
+                          type="tel"
+                          value={formData.phone}
+                          onChange={handleInputChange}
+                          className={`input focus-ring ${VIEW_AS_TEXT}`}
+                          placeholder={isEditing ? 'Enter your phone number' : 'Not set'}
+                          autoComplete="tel"
+                          readOnly={!isEditing}
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label htmlFor="birthday" className="form-label block">Birthday</label>
+                        <input
+                          id="birthday"
+                          name="birthday"
+                          type={isEditing || formData.birthday ? 'date' : 'text'}
+                          value={formData.birthday}
+                          onChange={handleInputChange}
+                          className={`input focus-ring ${VIEW_AS_TEXT}`}
+                          placeholder="Not set"
+                          autoComplete="bday"
+                          readOnly={!isEditing}
+                        />
+                      </div>
+                    </div>
+
+                    {isEditing && (
+                      <div className="field-grid">
+                        <div className="form-group">
+                          <label htmlFor="imageFile" className="form-label block">Profile photo</label>
+                          <input
+                            id="imageFile"
+                            type="file"
+                            accept="image/*"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!file) return;
+                              if (!file.type.startsWith('image/')) {
+                                notify.error('Pick an image file');
+                                return;
+                              }
+                              try {
+                                const dataUrl = await readResizedDataURL(file, 256);
+                                setFormData((prev) => ({ ...prev, image: dataUrl }));
+                              } catch (err) {
+                                notify.error(err, "Couldn't read the image");
+                              }
+                            }}
+                            className="block w-full text-xs text-muted file:mr-3 file:cursor-pointer file:rounded-xl file:border-0 file:bg-primary file:px-3 file:py-1.5 file:font-medium file:text-white hover:file:bg-primary-dark dark:file:bg-zinc-100 dark:file:text-zinc-900"
+                          />
+                        </div>
+
+                        <div className="form-group">
+                          <label htmlFor="image" className="form-label block">Or paste a link to a picture</label>
+                          <input
+                            id="image"
+                            name="image"
+                            type="url"
+                            inputMode="url"
+                            autoComplete="photo"
+                            value={formData.image.startsWith('data:') ? '' : formData.image}
+                            onChange={handleInputChange}
+                            className="input focus-ring"
+                            placeholder="https://example.com/image.jpg"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      {!isEditing ? (
+                        <Button ref={editButtonRef} onClick={startEditing} icon={<Pencil className="h-4 w-4" aria-hidden />}>
+                          Edit profile
+                        </Button>
+                      ) : (
+                        <>
+                          <Button type="submit" disabled={!hasChanges} busy={saveProfile.pending} busyLabel="Saving…" icon={<Save className="h-4 w-4" aria-hidden />}>
+                            Save changes
+                          </Button>
+                          <Button variant="outline" onClick={handleCancel} disabled={saveProfile.pending}>
+                            Cancel
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </form>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="card">
+            <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
+              <div>
+                <h2 className="card-title">Change password</h2>
+                <p className="text-sm text-muted">Pick a new password for signing in.</p>
+              </div>
+              {!isChangingPassword && (
+                <Button variant="outline" onClick={() => setIsChangingPassword(true)} icon={<KeyRound className="h-4 w-4" aria-hidden />}>
+                  Change password
+                </Button>
               )}
             </div>
 
-            <div className="flex-1 space-y-6">
-              <form onSubmit={handleSubmit} className="space-y-6" noValidate aria-label="Profile details">
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {isChangingPassword && (
+              <form onSubmit={handlePasswordSubmit} className="field-columns space-y-6" noValidate aria-label="Change password">
+                {/* Lets the browser's password manager know whose password changes (Modern Web Guidance
+                    `autofill-sign-up-form`). */}
+                <input type="text" name="username" autoComplete="username" value={formData.username || user?.name || ''} readOnly hidden />
+                <div className="field-grid-3">
                   <div className="form-group">
-                    <label htmlFor="username" className="form-label block">Username</label>
+                    <label htmlFor="currentPassword" className="form-label block">Current password</label>
                     <input
-                      ref={usernameRef}
-                      id="username"
-                      name="username"
-                      type="text"
-                      value={formData.username}
-                      onChange={handleInputChange}
-                      className={`input focus-ring ${VIEW_AS_TEXT}`}
-                      placeholder="Enter your username"
-                      autoComplete="username"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      readOnly={!isEditing}
-                      aria-required={isEditing || undefined}
-                      {...fieldError('username', profileErrors.username)}
+                      id="currentPassword"
+                      name="currentPassword"
+                      type="password"
+                      value={passwordData.currentPassword}
+                      onChange={handlePasswordChange}
+                      className="input focus-ring"
+                      placeholder="Enter your current password"
+                      autoComplete="current-password"
+                      aria-required
+                      {...fieldError('currentPassword', passwordErrors.currentPassword)}
                     />
-                    {errorText('username', profileErrors.username)}
+                    {errorText('currentPassword', passwordErrors.currentPassword)}
                   </div>
 
                   <div className="form-group">
-                    <label htmlFor="email" className="form-label block">Email</label>
+                    <label htmlFor="newPassword" className="form-label block">New password</label>
                     <input
-                      id="email"
-                      name="email"
-                      type="email"
-                      value={formData.email}
-                      onChange={handleInputChange}
-                      className={`input focus-ring ${VIEW_AS_TEXT}`}
-                      placeholder="Enter your email address"
-                      autoComplete="email"
-                      spellCheck={false}
-                      readOnly={!isEditing}
-                      aria-required={isEditing || undefined}
-                      {...fieldError('email', profileErrors.email)}
+                      id="newPassword"
+                      name="newPassword"
+                      type="password"
+                      value={passwordData.newPassword}
+                      onChange={handlePasswordChange}
+                      className="input focus-ring"
+                      placeholder="Enter your new password"
+                      autoComplete="new-password"
+                      aria-required
+                      {...fieldError('newPassword', passwordErrors.newPassword, 'newPassword-hint')}
                     />
-                    {errorText('email', profileErrors.email)}
+                    <p id="newPassword-hint" className="hint">At least 8 characters.</p>
+                    {errorText('newPassword', passwordErrors.newPassword)}
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="confirmPassword" className="form-label block">Confirm new password</label>
+                    <input
+                      id="confirmPassword"
+                      name="confirmPassword"
+                      type="password"
+                      value={passwordData.confirmPassword}
+                      onChange={handlePasswordChange}
+                      className="input focus-ring"
+                      placeholder="Enter the new password again"
+                      autoComplete="new-password"
+                      aria-required
+                      {...fieldError('confirmPassword', passwordErrors.confirmPassword)}
+                    />
+                    {errorText('confirmPassword', passwordErrors.confirmPassword)}
                   </div>
                 </div>
 
-                <div className="form-group">
-                  <label htmlFor="phone" className="form-label block">Phone</label>
-                  <input
-                    id="phone"
-                    name="phone"
-                    type="tel"
-                    value={formData.phone}
-                    onChange={handleInputChange}
-                    className={`input focus-ring ${VIEW_AS_TEXT}`}
-                    placeholder={isEditing ? 'Enter your phone number' : 'Not set'}
-                    autoComplete="tel"
-                    readOnly={!isEditing}
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label htmlFor="birthday" className="form-label block">Birthday</label>
-                  <input
-                    id="birthday"
-                    name="birthday"
-                    type={isEditing || formData.birthday ? 'date' : 'text'}
-                    value={formData.birthday}
-                    onChange={handleInputChange}
-                    className={`input focus-ring ${VIEW_AS_TEXT}`}
-                    placeholder="Not set"
-                    autoComplete="bday"
-                    readOnly={!isEditing}
-                  />
-                </div>
-
-                <div className="flex flex-col sm:flex-row gap-3 pt-4">
-                  {!isEditing ? (
-                    <Button ref={editButtonRef} onClick={startEditing} icon={<Pencil className="h-4 w-4" aria-hidden />}>
-                      Edit profile
-                    </Button>
-                  ) : (
-                    <>
-                      <Button type="submit" disabled={!hasChanges} busy={saveProfile.pending} busyLabel="Saving…" icon={<Save className="h-4 w-4" aria-hidden />}>
-                        Save changes
-                      </Button>
-                      <Button variant="outline" onClick={handleCancel} disabled={saveProfile.pending}>
-                        Cancel
-                      </Button>
-                    </>
-                  )}
+                {passwordFormError && (
+                  <p role="alert" className="alert-error break-words">{passwordFormError}</p>
+                )}
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <Button type="submit" busy={changePassword.pending} busyLabel="Changing password…" icon={<KeyRound className="h-4 w-4" aria-hidden />}>
+                    Change password
+                  </Button>
+                  <Button variant="outline" onClick={handlePasswordCancel} disabled={changePassword.pending}>
+                    Cancel
+                  </Button>
                 </div>
               </form>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <SlackAlertsCard />
-
-      <ModelSettingsCard />
-
-      <div className="card mt-4">
-        <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
-          <div>
-            <h2 className="card-title">Change password</h2>
-            <p className="text-sm text-muted">Pick a new password for signing in.</p>
-          </div>
-          {!isChangingPassword && (
-            <Button variant="outline" onClick={() => setIsChangingPassword(true)} icon={<KeyRound className="h-4 w-4" aria-hidden />}>
-              Change password
-            </Button>
-          )}
-        </div>
-
-        {isChangingPassword && (
-          <form onSubmit={handlePasswordSubmit} className="space-y-6" noValidate aria-label="Change password">
-            {/* Lets the browser's password manager know whose password changes (Modern Web Guidance
-                `autofill-sign-up-form`). */}
-            <input type="text" name="username" autoComplete="username" value={formData.username || user?.name || ''} readOnly hidden />
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="form-group">
-                <label htmlFor="currentPassword" className="form-label block">Current password</label>
-                <input
-                  id="currentPassword"
-                  name="currentPassword"
-                  type="password"
-                  value={passwordData.currentPassword}
-                  onChange={handlePasswordChange}
-                  className="input focus-ring"
-                  placeholder="Enter your current password"
-                  autoComplete="current-password"
-                  aria-required
-                  {...fieldError('currentPassword', passwordErrors.currentPassword)}
-                />
-                {errorText('currentPassword', passwordErrors.currentPassword)}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="form-group">
-                <label htmlFor="newPassword" className="form-label block">New password</label>
-                <input
-                  id="newPassword"
-                  name="newPassword"
-                  type="password"
-                  value={passwordData.newPassword}
-                  onChange={handlePasswordChange}
-                  className="input focus-ring"
-                  placeholder="Enter your new password"
-                  autoComplete="new-password"
-                  aria-required
-                  {...fieldError('newPassword', passwordErrors.newPassword, 'newPassword-hint')}
-                />
-                <p id="newPassword-hint" className="hint">At least 8 characters.</p>
-                {errorText('newPassword', passwordErrors.newPassword)}
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="confirmPassword" className="form-label block">Confirm new password</label>
-                <input
-                  id="confirmPassword"
-                  name="confirmPassword"
-                  type="password"
-                  value={passwordData.confirmPassword}
-                  onChange={handlePasswordChange}
-                  className="input focus-ring"
-                  placeholder="Enter the new password again"
-                  autoComplete="new-password"
-                  aria-required
-                  {...fieldError('confirmPassword', passwordErrors.confirmPassword)}
-                />
-                {errorText('confirmPassword', passwordErrors.confirmPassword)}
-              </div>
-            </div>
-
-            {passwordFormError && (
-              <p role="alert" className="alert-error break-words">{passwordFormError}</p>
             )}
-            <div className="flex flex-col sm:flex-row gap-3 pt-4">
-              <Button type="submit" busy={changePassword.pending} busyLabel="Changing password…" icon={<KeyRound className="h-4 w-4" aria-hidden />}>
-                Change password
-              </Button>
-              <Button variant="outline" onClick={handlePasswordCancel} disabled={changePassword.pending}>
-                Cancel
-              </Button>
-            </div>
-          </form>
-        )}
-      </div>
+          </div>
 
-      <div className="card mt-4">
-        <h2 className="card-title mb-4">Account information</h2>
-        <dl className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="space-y-1">
-            <dt className="text-sm font-medium text-muted">Role</dt>
-            <dd className="text-strong">{user?.role ? ROLE_LABELS[user.role] ?? user.role : '—'}</dd>
+          <div className="card field-columns">
+            <h2 className="card-title mb-4">Account information</h2>
+            <dl className="field-grid">
+              <div className="space-y-1">
+                <dt className="text-sm font-medium text-muted">Role</dt>
+                <dd className="text-strong">{user?.role ? ROLE_LABELS[user.role] ?? user.role : '—'}</dd>
+              </div>
+              <div className="space-y-1">
+                <dt className="text-sm font-medium text-muted">Member since</dt>
+                <dd className="text-strong">{formatDate(user?.createdAt)}</dd>
+              </div>
+              <div className="space-y-1">
+                <dt className="text-sm font-medium text-muted">Last sign-in</dt>
+                <dd className="text-strong">{formatDateTime(user?.lastLoginAt)}</dd>
+              </div>
+              <div className="space-y-1">
+                <dt className="text-sm font-medium text-muted">Status</dt>
+                <dd>
+                  {isActive ? (
+                    <span className="badge-success">Active</span>
+                  ) : (
+                    <span className="badge-warning">Pending approval</span>
+                  )}
+                </dd>
+              </div>
+            </dl>
           </div>
-          <div className="space-y-1">
-            <dt className="text-sm font-medium text-muted">Member since</dt>
-            <dd className="text-strong">{formatDate(user?.createdAt)}</dd>
-          </div>
-          <div className="space-y-1">
-            <dt className="text-sm font-medium text-muted">Last sign-in</dt>
-            <dd className="text-strong">{formatDateTime(user?.lastLoginAt)}</dd>
-          </div>
-          <div className="space-y-1">
-            <dt className="text-sm font-medium text-muted">Status</dt>
-            <dd>
-              {isActive ? (
-                <span className="badge-success">Active</span>
-              ) : (
-                <span className="badge-warning">Pending approval</span>
-              )}
-            </dd>
-          </div>
-        </dl>
-      </div>
+        </div>
+        <div hidden={tab !== 'slack'}>
+          <SlackAlertsCard />
+        </div>
+        <div hidden={tab !== 'models'}>
+          <ModelSettingsCard />
+        </div>
+      </Tabs>
     </div>
   );
 }
@@ -572,7 +603,7 @@ function SlackAlertsCard() {
   const zoneChanged = !!data && timezone !== normalizeSlackTimezone(data.slackTimezone);
 
   return (
-    <div className="card mt-4">
+    <div className="card">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="card-title">Slack</h2>
@@ -605,109 +636,111 @@ function SlackAlertsCard() {
           </div>
         </div>
       ) : (
-        <>
-          <form
-            className="form-group mb-0 sm:max-w-xl"
-            aria-label="Slack member ID"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void saveMemberId.run(memberId.trim() || null);
-            }}
-          >
-            <label className="form-label block" htmlFor="slackMemberId">
-              Slack member ID
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <input
-                id="slackMemberId"
-                value={memberId}
-                onChange={(e) => setMemberId(e.target.value)}
-                placeholder="U04ABC12345"
-                autoComplete="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-                aria-describedby="slackMemberId-hint"
-                className="input focus-ring min-w-0 flex-1 font-mono uppercase"
-              />
-              <Button
-                type="submit"
-                disabled={!dirty || clearing}
-                busy={saveMemberId.pending && !clearing}
-                busyLabel="Saving…"
-                icon={<Save className="h-4 w-4" aria-hidden />}
-              >
-                Save
-              </Button>
-              {connected && (
+        <div className="field-columns">
+          <div className="split">
+            <form
+              className="form-group mb-0 min-w-0"
+              aria-label="Slack member ID"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveMemberId.run(memberId.trim() || null);
+              }}
+            >
+              <label className="form-label block" htmlFor="slackMemberId">
+                Slack member ID
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  id="slackMemberId"
+                  value={memberId}
+                  onChange={(e) => setMemberId(e.target.value)}
+                  placeholder="U04ABC12345"
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  aria-describedby="slackMemberId-hint"
+                  className="input focus-ring min-w-0 flex-1 font-mono uppercase"
+                />
                 <Button
-                  variant="outline"
-                  disabled={saveMemberId.pending && !clearing}
-                  busy={clearing}
-                  busyLabel="Clearing…"
-                  onClick={async () => {
-                    setClearing(true);
-                    try {
-                      await saveMemberId.run(null);
-                    } finally {
-                      setClearing(false);
-                    }
-                  }}
+                  type="submit"
+                  disabled={!dirty || clearing}
+                  busy={saveMemberId.pending && !clearing}
+                  busyLabel="Saving…"
+                  icon={<Save className="h-4 w-4" aria-hidden />}
                 >
-                  Clear
+                  Save
                 </Button>
-              )}
-            </div>
-            <p id="slackMemberId-hint" className="text-xs text-muted">
-              In Slack: click your profile picture → <strong>Profile</strong> → <strong>⋮</strong> →{' '}
-              <strong>Copy member ID</strong>.
-            </p>
-          </form>
-
-          <div className="mt-6 space-y-5 border-t border-zinc-200/80 pt-5 dark:border-zinc-800">
-            <div className="sm:max-w-xs">
-              <Select
-                id="slackTimezone"
-                label="Time zone"
-                value={timezone}
-                onChange={setTimezone}
-                options={zoneOptions}
-                ariaDescribedBy="slackTimezone-hint"
-              />
-              <p id="slackTimezone-hint" className="mt-1.5 text-xs text-muted">
-                Sets your local day for in-app alerts and daily limits. Offsets include daylight time for that city
-                (UTC−12 through UTC+14).
+                {connected && (
+                  <Button
+                    variant="outline"
+                    disabled={saveMemberId.pending && !clearing}
+                    busy={clearing}
+                    busyLabel="Clearing…"
+                    onClick={async () => {
+                      setClearing(true);
+                      try {
+                        await saveMemberId.run(null);
+                      } finally {
+                        setClearing(false);
+                      }
+                    }}
+                  >
+                    Clear
+                  </Button>
+                )}
+              </div>
+              <p id="slackMemberId-hint" className="text-xs text-muted">
+                In Slack: click your profile picture → <strong>Profile</strong> → <strong>⋮</strong> →{' '}
+                <strong>Copy member ID</strong>.
               </p>
-            </div>
+            </form>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                disabled={!zoneChanged}
-                busy={savePrefs.pending}
-                busyLabel="Saving…"
-                onClick={() => void savePrefs.run()}
-                icon={<Save className="h-4 w-4" aria-hidden />}
-              >
-                Save time zone
-              </Button>
-              {connected && (
+            <div className="space-y-5">
+              <div className="sm:max-w-xs">
+                <Select
+                  id="slackTimezone"
+                  label="Time zone"
+                  value={timezone}
+                  onChange={setTimezone}
+                  options={zoneOptions}
+                  ariaDescribedBy="slackTimezone-hint"
+                />
+                <p id="slackTimezone-hint" className="mt-1.5 text-xs text-muted">
+                  Sets your local day for in-app alerts and daily limits. Offsets include daylight time for that city
+                  (UTC−12 through UTC+14).
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
                 <Button
-                  variant="accent"
-                  disabled={!botReady}
-                  busy={testDm.pending}
-                  busyLabel="Sending…"
-                  onClick={() => void testDm.run()}
-                  aria-describedby={botReady ? undefined : 'slack-bot-note'}
-                  icon={<Zap className="h-4 w-4" aria-hidden />}
+                  disabled={!zoneChanged}
+                  busy={savePrefs.pending}
+                  busyLabel="Saving…"
+                  onClick={() => void savePrefs.run()}
+                  icon={<Save className="h-4 w-4" aria-hidden />}
                 >
-                  Send test DM
+                  Save time zone
                 </Button>
-              )}
-              {connected && !botReady && (
-                <p id="slack-bot-note" className="text-xs text-muted">The Slack bot isn't set up yet, so test messages can't be sent.</p>
-              )}
+                {connected && (
+                  <Button
+                    variant="accent"
+                    disabled={!botReady}
+                    busy={testDm.pending}
+                    busyLabel="Sending…"
+                    onClick={() => void testDm.run()}
+                    aria-describedby={botReady ? undefined : 'slack-bot-note'}
+                    icon={<Zap className="h-4 w-4" aria-hidden />}
+                  >
+                    Send test DM
+                  </Button>
+                )}
+                {connected && !botReady && (
+                  <p id="slack-bot-note" className="text-xs text-muted">The Slack bot isn't set up yet, so test messages can't be sent.</p>
+                )}
+              </div>
             </div>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

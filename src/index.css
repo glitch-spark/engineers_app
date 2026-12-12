@@ -153,6 +153,32 @@
   /* A label above its control. */
   .form-group { @apply space-y-1.5; }
 
+  /* Short fields: as many columns as their card is wide enough for, so a wide card is not one stretched column and a
+     narrow one is not cramped. The count follows the card's own width (a container query), so a collapsed sidebar
+     gets the wider layout too. Put `field-columns` on a wrapper and the grid inside it: a container cannot query
+     itself. `field-grid` is for four fields (1, 2 or 4 columns), `field-grid-3` for three (1 or 3). */
+  .field-columns { container-type: inline-size; }
+  .field-grid,
+  .field-grid-3 { display: grid; gap: 1.25rem 1.5rem; grid-template-columns: minmax(0, 1fr); }
+  @container (min-width: 30rem) {
+    .field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @container (min-width: 48rem) {
+    .field-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  /* Four across only when each column keeps room for a full email address (about 240px at the default text size). */
+  @container (min-width: 75rem) {
+    .field-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+
+  /* Two blocks side by side when there is room; stacked under a divider when there is not. */
+  .split { display: grid; gap: 1.5rem; }
+  .split > * + * { @apply border-t border-zinc-200/80 pt-5 dark:border-zinc-800; }
+  @container (min-width: 48rem) {
+    .split { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2rem; }
+    .split > * + * { border-top-width: 0; padding-top: 0; border-left-width: 1px; padding-left: 2rem; }
+  }
+
   /* Typography — zinc palette, tight tracking on titles */
   .page-title    { @apply text-2xl font-semibold text-zinc-900 dark:text-zinc-50; letter-spacing: -0.02em; }
   .page-subtitle { @apply text-sm text-zinc-600 dark:text-zinc-400 mt-1 leading-relaxed; }
@@ -899,6 +925,12 @@
   .tab-nav-link-inactive {
     @apply border-transparent text-zinc-500 hover:border-zinc-300 hover:text-zinc-800;
     @apply dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-zinc-100;
+  }
+
+  /* The tab row scrolls sideways, so it clips anything drawn outside its box: the focus ring goes inside the tab
+     (an outline, not a shadow, so forced-colors mode keeps it). */
+  .tab-nav-link:focus-visible {
+    outline-offset: -2px;
   }
 
   .tab-nav-link:disabled {
