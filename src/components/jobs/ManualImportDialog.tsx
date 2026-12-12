@@ -16,12 +16,13 @@ const previewError = (e: unknown) => (e instanceof ApiError && e.status === 400 
 
 /**
  * "Add from manual sheet": a short confirm (which sheet and tabs, how many new rows, which day) before the team's manual
- * sheet's new rows (Status empty) are added to `day`, approved. The result is a toast whose action shows the manual jobs.
+ * sheet's new rows (Status empty) are added to `day`'s To review, not approved. The result is a toast whose action shows
+ * the manual jobs.
  */
 export default function ManualImportDialog({ day, onClose, onAdded, onShowManual, onOpenScraper }: {
   day: string;
   onClose: () => void;
-  /** After a successful add: refresh the day and sync the approved jobs. */
+  /** After a successful add: refresh the day's list and counts, and sync the approved jobs. */
   onAdded: () => void;
   /** The toast's "Show manual jobs": Source = Manual sheet. */
   onShowManual: () => void;
@@ -87,7 +88,7 @@ export default function ManualImportDialog({ day, onClose, onAdded, onShowManual
             <dt className="text-muted">New rows</dt>
             <dd><b>{n}</b> (Status is empty){n < rows && <> · {n} of {rows} now; run again for the rest</>}</dd>
             <dt className="text-muted">Adds to</dt>
-            <dd>{formatDate(day)} · To tailor (approved)</dd>
+            <dd>{formatDate(day)} · To review</dd>
           </dl>
         )}
         {errorLine}
