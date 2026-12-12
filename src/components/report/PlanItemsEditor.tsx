@@ -55,6 +55,7 @@ export default function PlanItemsEditor({
   onChange,
   readOnly = false,
   lockedFor,
+  targetEditable = false,
   label = scope === 'routine' ? 'Daily to-do' : 'Weekly to-do',
 }: {
   items: PlanItemIn[];
@@ -63,6 +64,8 @@ export default function PlanItemsEditor({
   readOnly?: boolean;
   /** Rows this returns true for show read-only with a lock; the rest edit, and new rows are the person's own. */
   lockedFor?: (item: PlanItemIn) => boolean;
+  /** Locked count / hours rows show their target in a number box (the planned person sets their own number). */
+  targetEditable?: boolean;
   label?: string;
 }) {
   const live = items.map((item, index) => ({ item, index })).filter((x) => !x.item.archived);
@@ -77,13 +80,29 @@ export default function PlanItemsEditor({
     if (live.length < MAX_ITEMS) onChange([...items, { text: '', kind: 'check', target: null, archived: false, ...(lockedFor ? { addedBy: 'self' as const } : {}) }]);
   };
 
+  const unit = scope === 'routine' ? 'per day' : 'this week';
   const readOnlyRow = ({ item, index }: { item: PlanItemIn; index: number }, locked: boolean) => (
     <li key={item.id ?? index} className="break-words text-sm text-body">
       {locked && <span role="img" aria-label="Set by your admin" title="Set by your admin" className="mr-1">🔒</span>}
       {item.text}
       {item.kind === 'choice' && !!item.options?.length && <span className="text-xs text-muted"> · {item.options.join(' / ')}</span>}
-      {hasTarget(item.kind) && item.target != null && (
-        <span className="text-xs text-muted"> · {item.target}{item.kind === 'hours' ? 'h' : ''} {scope === 'routine' ? 'per day' : 'this week'}</span>
+      {locked && targetEditable && hasTarget(item.kind) ? (
+        <span className="ml-2 inline-flex items-center gap-1.5 align-middle text-xs text-muted">
+          <input
+            type="number"
+            min={0}
+            step={item.kind === 'hours' ? 0.5 : 1}
+            className="input w-20 shrink-0"
+            value={item.target ?? ''}
+            aria-label={`${item.text} target`}
+            onChange={(e) => update(index, { target: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)) })}
+          />
+          {item.kind === 'hours' ? `hours ${unit}` : unit}
+        </span>
+      ) : (
+        hasTarget(item.kind) && item.target != null && (
+          <span className="text-xs text-muted"> · {item.target}{item.kind === 'hours' ? 'h' : ''} {unit}</span>
+        )
       )}
       {scope === 'routine' && item.days && <span className="text-xs text-muted"> · {daysLabel(item.days)}</span>}
     </li>
