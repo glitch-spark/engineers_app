@@ -189,7 +189,7 @@ export default function ModelSettingsCard() {
   const nothingToPick = !!data && PREF_TASKS.every(({ task }) => data.tasks[task].models.length === 0);
 
   return (
-    <section id="model-settings" aria-labelledby={titleId} className="card mt-4">
+    <section id="model-settings" aria-labelledby={titleId} className="card">
       <div className="mb-4">
         <h2 id={titleId} ref={title} tabIndex={-1} className="card-title outline-none">
           Model settings
