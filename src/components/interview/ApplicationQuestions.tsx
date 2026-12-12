@@ -458,8 +458,10 @@ export function AskForm({ job, onChanged, onDirty }: {
   const [asking, setAsking] = useState(false);
   const screeningModel = useModelChoice('screening');
   const { questions, ignored } = parseQuestions(text);
-  const pending = !!text.trim();
-  useEffect(() => { onDirty?.(pending); }, [pending, onDirty]);
+  // Questions being answered are already on the server, which saves the answers to this resume even if the panel
+  // closes or the person goes to another page, so only questions not sent yet count as unsaved work.
+  const unsent = !!text.trim() && !asking;
+  useEffect(() => { onDirty?.(unsent); }, [unsent, onDirty]);
   useEffect(() => () => onDirty?.(false), [onDirty]);
   const n = questions.length;
   const s = n === 1 ? '' : 's';
@@ -467,14 +469,16 @@ export function AskForm({ job, onChanged, onDirty }: {
   async function ask() {
     if (asking) return;
     setAsking(true);
+    // The person may have left by the time this settles, so the messages say which job they belong to.
+    const forJob = job.companyName ? ` for ${job.companyName}` : '';
     try {
       // '' (model list unavailable) is omitted so the server picks its default.
       await api.askResumeJobScreening(job._id, questions, screeningModel.value || undefined);
       setText('');
-      notify.success(`Answered ${n} question${s}`);
+      notify.success(`Answered ${n} question${s}${forJob}`);
       onChanged();
     } catch (err) {
-      notify.error(err, 'Failed to get answers');
+      notify.error(err, `Failed to get answers${forJob}`);
     } finally {
       setAsking(false);
     }
