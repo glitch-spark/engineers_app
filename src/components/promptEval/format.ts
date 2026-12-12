@@ -38,13 +38,23 @@ export const RUN_STATUS_LABEL: Record<PromptEvalRunStatus, string> = {
   running: 'Running',
   done: 'Done',
   failed: 'Failed',
+  stopped: 'Stopped',
 };
 
 export const RUN_STATUS_BADGE: Record<PromptEvalRunStatus, string> = {
   running: 'badge-info',
   done: 'badge-success',
   failed: 'badge-danger',
+  stopped: 'badge-warning',
 };
+
+/** What stopping asks before it does it (the same words on the run page and in the list). */
+export const STOP_RUN_QUESTION = {
+  title: 'Stop this run?',
+  body: 'No more job descriptions are started. Rows that already finished keep their scores; the rest are marked failed. A model call already in flight may still be billed.',
+  confirmLabel: 'Stop run',
+  busyLabel: 'Stopping…',
+} as const;
 
 export const ROW_STATUS_LABEL: Record<PromptEvalRowStatus, string> = {
   pending: 'Pending',

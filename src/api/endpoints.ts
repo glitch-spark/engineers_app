@@ -2437,7 +2437,7 @@ export interface EvalRoute {
 }
 
 export type PromptEvalRowStatus = 'pending' | 'generating' | 'judging' | 'done' | 'failed';
-export type PromptEvalRunStatus = 'running' | 'done' | 'failed';
+export type PromptEvalRunStatus = 'running' | 'done' | 'failed' | 'stopped';
 export type PromptEvalPromptSource = 'custom' | 'profile' | 'global' | 'none';
 
 export interface PromptEvalRow {
@@ -2560,6 +2560,12 @@ export const listPromptEvalRuns = (params?: { accountId?: string; page?: number;
 export const getPromptEvalRun = (id: string) => apiFetch<PromptEvalRun>(`/resume/eval/runs/${id}`);
 
 export const deletePromptEvalRun = (id: string) => del<{ ok: boolean }>(`/resume/eval/runs/${id}`);
+
+/**
+ * Stop a running eval: rows that finished keep their scores, the rest are marked failed, and the run closes as
+ * `stopped`. A run that is not running comes back unchanged (`status` tells which happened).
+ */
+export const stopPromptEvalRun = (id: string) => postJSON<PromptEvalRun>(`/resume/eval/runs/${id}/stop`, {});
 
 // ---------- job applies ----------
 

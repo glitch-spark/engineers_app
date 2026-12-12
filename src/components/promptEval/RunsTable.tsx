@@ -1,8 +1,9 @@
 import { forwardRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Trash2 } from 'lucide-react';
+import { Square, Trash2 } from 'lucide-react';
 import type { PromptEvalRun } from '../../api/endpoints';
 import { formatUsd } from '../../lib/modelCost';
+import Button from '../Button';
 import Spinner from '../Spinner';
 import { TableStateRow } from '../states';
 import { RUN_STATUS_BADGE, RUN_STATUS_LABEL, formatScore, isRunActive, judgeLabel, modelShort, promptModeLabel, runDateTime, runTitle, scoreClass } from './format';
@@ -24,10 +25,12 @@ const RunsTable = forwardRef<HTMLDivElement, {
   selected?: Set<string>;
   onToggle?: (id: string) => void;
   onDelete?: (run: PromptEvalRun) => void;
+  /** Adds a Stop button to runs that are still running. */
+  onStop?: (run: PromptEvalRun) => void;
   showProfile?: boolean;
   compact?: boolean;
 }>(function RunsTable(
-  { runs, loading, error, onRetry, empty, busy = false, selected, onToggle, onDelete, showProfile = true, compact = false },
+  { runs, loading, error, onRetry, empty, busy = false, selected, onToggle, onDelete, onStop, showProfile = true, compact = false },
   ref,
 ) {
   const selectable = !!selected && !!onToggle;
@@ -60,7 +63,7 @@ const RunsTable = forwardRef<HTMLDivElement, {
             <th scope="col" className="px-3 py-2 text-right font-medium">Cost</th>
             <th scope="col" className="px-3 py-2 text-left font-medium">Status</th>
             <th scope="col" className="px-3 py-2 text-right font-medium">
-              <span className="sr-only">Open</span>
+              <span className="sr-only">Open or stop</span>
             </th>
             {onDelete && (
               <th scope="col" className="px-3 py-2">
@@ -135,9 +138,24 @@ const RunsTable = forwardRef<HTMLDivElement, {
                     </span>
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <Link to={`/resume/eval/${run._id}`} className="btn-outline btn-sm" aria-label={`Open run ${title}`}>
-                      Open
-                    </Link>
+                    {/* Right-aligned: Open keeps its place on every row, Stop appears to its left while a run runs. */}
+                    <span className="inline-flex items-center justify-end gap-1">
+                      {active && onStop && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          data-row-stop=""
+                          icon={<Square className="h-3.5 w-3.5" aria-hidden />}
+                          aria-label={`Stop run ${title}`}
+                          onClick={() => onStop(run)}
+                        >
+                          Stop
+                        </Button>
+                      )}
+                      <Link to={`/resume/eval/${run._id}`} data-row-open="" className="btn-outline btn-sm" aria-label={`Open run ${title}`}>
+                        Open
+                      </Link>
+                    </span>
                   </td>
                   {onDelete && (
                     <td className="px-3 py-2">
