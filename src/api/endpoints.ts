@@ -4158,7 +4158,7 @@ export function exportCompanyLinks(day: string, body: object) {
   return postJSON<unknown>(`/job-scraper/days/${encodeURIComponent(day)}/export-links`, body);
 }
 export type ManualImportResult = { imported: number; duplicate: number; skipped: number; detailsQueued: number; remaining: number; tab: string; sheetUrl: string; day?: string };
-/** Import the manual sheet's new rows (Status empty) into `day` (omitted: today), approved. */
+/** Import the manual sheet's new rows (Status empty) into `day` (omitted: today), as new jobs on To review (not approved). */
 export const importManualJobs = (day?: string) => postJSON<ManualImportResult>('/job-scraper/manual-import', day ? { day } : {});
 /** Read-only: the tabs an import would read and how many rows are new. `configured` false: no manual sheet set. */
 export type ManualImportPreview = { configured: boolean; sheetUrl: string; tabs: string[]; openRows: number; /** One import takes at most this many. */ maxRows?: number };

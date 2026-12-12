@@ -158,25 +158,26 @@ describe('Jobs pipeline', () => {
     const items = screen.getAllByRole('menuitem');
     expect(items.map((i) => i.getAttribute('aria-label'))).toEqual(['From team manual sheet', 'From another sheet…']);
     const hint = (i: HTMLElement) => document.getElementById(i.getAttribute('aria-describedby') ?? '')?.textContent;
-    expect(hint(items[0])).toBe("New rows, approved for the whole team");
+    expect(hint(items[0])).toBe("Team sheet's new rows, on To review");
     expect(hint(items[1])).toBe('New rows on To review, to approve');
   });
 
-  it('From team manual sheet adds into the viewed day, syncs, and "Show manual jobs" sets Source', async () => {
+  it('From team manual sheet adds into the viewed day, syncs, and "Show manual jobs" sets Source, on To review', async () => {
     api.previewManualImport.mockResolvedValue({ configured: true, sheetUrl: 'https://s', tabs: ['Jobs'], openRows: 2 });
     api.importManualJobs.mockResolvedValue({ imported: 2, duplicate: 0, skipped: 0, detailsQueued: 2, remaining: 0, tab: 'Jobs', sheetUrl: 'https://s', day: '2026-12-06' });
     const action = vi.spyOn(notify, 'action').mockImplementation(() => '');
-    renderAt('/jobs?step=review&day=2026-12-06&site=dice');
+    renderAt('/jobs?step=review&day=2026-12-06&site=dice&review=approved');
     await screen.findByText('review body 2026-12-06');
     fireEvent.click(screen.getByRole('button', { name: 'Add jobs' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'From team manual sheet' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Add 2 jobs' }));
     await waitFor(() => expect(api.importManualJobs).toHaveBeenCalledWith('2026-12-06'));
-    await waitFor(() => expect(api.syncJobDay).toHaveBeenCalledWith('2026-12-06'));
+    await waitFor(() => expect(api.syncJobDay).toHaveBeenCalledWith('2026-12-06')); // a duplicate of an approved job arrives approved
     act(() => action.mock.calls[0][2]());
-    // the added jobs are approved: the Show pick must include them
-    await waitFor(() => expect(params()).toMatchObject({ step: 'review', day: '2026-12-06', source: 'manual', review: 'all' }));
+    // the added jobs are not approved: the Show pick goes back to its default, To review
+    await waitFor(() => expect(params()).toMatchObject({ step: 'review', day: '2026-12-06', source: 'manual' }));
     expect(params().site).toBeUndefined();
+    expect(params().review).toBeUndefined();
   });
 
   it('an import brings the jobs in and refreshes', async () => {

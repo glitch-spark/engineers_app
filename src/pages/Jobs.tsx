@@ -136,10 +136,11 @@ export default function Jobs() {
   );
   // One labelled button at the row's end (its menu opens under it, never over the sidebar).
   const addJobs = <ActionMenu label="Add jobs" className={`${SKIP_SM} gap-1 font-medium`} items={[
-    { label: 'From team manual sheet', hint: 'New rows, approved for the whole team', onSelect: () => setAddingManual(true) },
+    { label: 'From team manual sheet', hint: "Team sheet's new rows, on To review", onSelect: () => setAddingManual(true) },
     { label: 'From another sheet…', hint: 'New rows on To review, to approve', onSelect: () => setImporting(true) },
   ]}><Plus size={14} aria-hidden />Add jobs<ChevronDown size={14} aria-hidden /></ActionMenu>;
-  // After "Add from manual sheet": the day's list, its Source counts and info, then the approved jobs' sync.
+  // After an add from a sheet: the day's list, its Source counts and info, then the approved jobs' sync (the new jobs wait
+  // on To review, except a duplicate of an approved job, which arrives approved).
   const manualAdded = (day: string) => {
     void mutate((k) => Array.isArray(k) && String(k[0]).startsWith('job-scraper-day') && k[1] === day);
     void mutate('job-scraper-days');
@@ -151,7 +152,7 @@ export default function Jobs() {
     next.set('step', 'review');
     next.set('day', day);
     next.set('source', 'manual');
-    next.set('review', 'all'); // the added jobs are approved: To review would not list them
+    next.delete('review'); // the added jobs are on To review, the default Show pick
     return next;
   }));
   const profileName = (a: string) => String(accounts?.accounts.find((x) => x._id === a)?.name ?? a);

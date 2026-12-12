@@ -23,7 +23,7 @@ describe('ManualImportDialog', () => {
     expect(screen.getByText(/tab "12-06 ~ 12-12"/)).toBeTruthy();
     expect(screen.getByText('15')).toBeTruthy();
     expect(screen.getByText('(Status is empty)', { exact: false })).toBeTruthy();
-    expect(screen.getByText('Dec 9, 2026 · To tailor (approved)')).toBeTruthy();
+    expect(screen.getByText('Dec 9, 2026 · To review')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(screen.getAllByRole('button').filter((b) => b.classList.contains('btn'))).toHaveLength(1); // one primary button
   });
