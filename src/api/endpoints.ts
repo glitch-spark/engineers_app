@@ -4146,9 +4146,17 @@ export const exportScrapedJobs = (body: ExportBody) => postJSON<ExportResult>('/
 /** To review's "Export to sheet": the jobs' company + link, appended to the pasted sheet's "Companies · <day>" tab. */
 export type CompanyLinksResult = {
   count: number; added: number; alreadyInTab: number; tab: string; tabUrl: string; sheetTitle: string | null; sheetUrl: string;
+  /** More than 2,000 jobs matched: only the first 2,000 went. */
+  capped?: boolean;
 };
-export const exportCompanyLinks = (day: string, body: { sheetUrl: string; ids: string[] }) =>
-  postJSON<CompanyLinksResult>(`/job-scraper/days/${encodeURIComponent(day)}/export-links`, body);
+/** The ticked `ids`, or every job of the day matching `filters` (the day list's params; all pages and groups). */
+export type CompanyLinksBody = { sheetUrl: string; ids: string[] } | { sheetUrl: string; filters: Record<string, string> };
+export function exportCompanyLinks(day: string, body: CompanyLinksBody): Promise<CompanyLinksResult>;
+/** Dry run: how many jobs match `filters` (the sheet isn't touched). */
+export function exportCompanyLinks(day: string, body: { filters?: Record<string, string>; dryRun: true }): Promise<{ count: number; capped: boolean }>;
+export function exportCompanyLinks(day: string, body: object) {
+  return postJSON<unknown>(`/job-scraper/days/${encodeURIComponent(day)}/export-links`, body);
+}
 export type ManualImportResult = { imported: number; duplicate: number; skipped: number; detailsQueued: number; remaining: number; tab: string; sheetUrl: string; day?: string };
 /** Import the manual sheet's new rows (Status empty) into `day` (omitted: today), approved. */
 export const importManualJobs = (day?: string) => postJSON<ManualImportResult>('/job-scraper/manual-import', day ? { day } : {});
