@@ -70,7 +70,6 @@ export default function WeekPanel({
   const dirty = useMemo(() => !!form && JSON.stringify(form) !== initial, [form, initial]);
 
   const canSave = mode === 'own';
-  const splitEditable = canSave;
   // The person splits the week's self bids by the regions they have profiles in (the admin sets the total).
   const profileRegions = new Set((days?.profiles ?? []).filter((p) => !p.archived && p.region).map((p) => REGION_FIELD[p.region!]));
   const regions = SELF_REGIONS.filter((r) => profileRegions.has(r.field) || !!form?.goal[r.field]);
@@ -110,7 +109,7 @@ export default function WeekPanel({
     try {
       const routines = cleanItems(form.routines);
       const weeklyGoals = cleanItems(form.weeklyGoals);
-      const goal = oneRegion && splitEditable
+      const goal = oneRegion && canSave
         ? { ...form.goal, bidsSelfUs: 0, bidsSelfEu: 0, bidsSelfLatam: 0, [oneRegion]: form.goal.bidsSelf }
         : form.goal;
       // The goal's other numbers, `satGoal` and `dayBids` are not the panel's: absent keeps what is stored.
@@ -188,18 +187,18 @@ export default function WeekPanel({
             {form.goal.bidsSelf > 0 && regions.length > 0 && (
               <div className="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
                 <p className="form-label">Self bids by region</p>
-                {oneRegion && splitEditable ? (
+                {oneRegion && canSave ? (
                   <p className="text-xs text-muted">All {num(dailySelf)} / day count as {SELF_REGIONS.find((r) => r.field === oneRegion)!.label}</p>
                 ) : (
                   <>
                     <p className="mb-2 text-xs text-muted">
-                      {splitEditable ? "Split your daily self bids across your profiles' regions." : 'Set by the person.'} {num(dailySelf)} / day.
+                      {canSave ? "Split your daily self bids across your profiles' regions." : 'Set by the person.'} {num(dailySelf)} / day.
                     </p>
                     <div className="flex flex-wrap items-end gap-3">
                       {regions.map((r) => (
                         <label key={r.field} className="flex flex-col gap-1 text-xs text-muted">
                           {r.label} / day
-                          {splitEditable ? (
+                          {canSave ? (
                             <input type="number" min={0} className="input w-24" aria-label={`Self bids ${r.label} per day`} value={perDay(r.field) || ''} placeholder="0"
                               onChange={(e) => typePerDay(r.field, Math.max(0, Math.floor(Number(e.target.value) || 0)))} />
                           ) : (

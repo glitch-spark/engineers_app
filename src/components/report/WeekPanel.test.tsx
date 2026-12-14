@@ -5,7 +5,7 @@ import { SWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import WeekPanel from './WeekPanel';
 
-vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), getWeekPlan: vi.fn(), putWeekPlan: vi.fn(), putTeamWeek: vi.fn(), getDayPlans: vi.fn() }));
+vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), getWeekPlan: vi.fn(), putWeekPlan: vi.fn(), getDayPlans: vi.fn() }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 const counts = { bidsSelf: 0, bidsSelfUs: 0, bidsSelfEu: 0, bidsSelfLatam: 0, bidsBidder: 0, interviewsSelf: 0, interviewsCaller: 0 };
@@ -25,7 +25,7 @@ describe('WeekPanel', () => {
       </SWRConfig>,
     );
     expect(await screen.findByText(/Copied from last week — save to keep/)).toBeTruthy();
-    fireEvent.click(screen.getAllByRole('button', { name: /add item/i })[1]);
+    fireEvent.click(screen.getAllByRole('button', { name: /add to-do/i })[1]);
     fireEvent.change(screen.getByLabelText('Weekly to-do item 1'), { target: { value: '  Ship it ' } });
     fireEvent.click(screen.getByRole('button', { name: /save week/i }));
     await waitFor(() => expect(api.putWeekPlan).toHaveBeenCalled());

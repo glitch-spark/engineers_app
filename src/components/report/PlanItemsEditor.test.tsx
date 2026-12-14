@@ -16,7 +16,7 @@ describe('PlanItemsEditor', () => {
   it('adds an item without an id', () => {
     const spy = vi.fn();
     render(<Harness initial={[]} scope="routine" spy={spy} />);
-    fireEvent.click(screen.getByRole('button', { name: /add item/i }));
+    fireEvent.click(screen.getByRole('button', { name: /add to-do/i }));
     expect(spy).toHaveBeenLastCalledWith([{ text: '', kind: 'check', target: null, archived: false }]);
   });
 
@@ -50,10 +50,10 @@ describe('PlanItemsEditor', () => {
     expect(screen.getByLabelText('Daily to-do item 2')).toBeTruthy();
   });
 
-  it('without lockedFor the button reads "Add item" and the new row has no addedBy', () => {
+  it('without lockedFor the button reads "Add to-do" and the new row has no addedBy', () => {
     const spy = vi.fn();
     render(<PlanItemsEditor items={[]} scope="routine" onChange={spy} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add to-do' }));
     expect(spy.mock.lastCall![0][0]).not.toHaveProperty('addedBy');
   });
 

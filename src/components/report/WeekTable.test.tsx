@@ -103,4 +103,10 @@ describe('WeekTable', () => {
     expect(btn.getAttribute('aria-busy')).toBe('true');
     expect((screen.getByLabelText('Bids planned for Tue, Dec 15') as HTMLInputElement).readOnly).toBe(true);
   });
+
+  it('opens any day from its name, a past one and in read-only mode too', () => {
+    const { onOpenDay } = setup(week(1200), { readOnly: true });
+    fireEvent.click(screen.getByRole('button', { name: /Mon, Dec 14/ }));
+    expect(onOpenDay).toHaveBeenCalledWith(MON);
+  });
 });

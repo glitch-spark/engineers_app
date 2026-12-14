@@ -190,7 +190,7 @@ export default function PlanItemsEditor({
       ))}
       {live.length < MAX_ITEMS && (
         <button type="button" className="btn-outline btn-sm" onClick={add}>
-          <Plus size={14} aria-hidden /> {lockedFor ? 'Add my item' : 'Add item'}
+          <Plus size={14} aria-hidden /> {lockedFor ? 'Add my item' : 'Add to-do'}
         </button>
       )}
     </div>

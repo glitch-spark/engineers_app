@@ -10,9 +10,9 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 // No spinner arrows on the number field (they eat the width and nudge the value on scroll).
 const NUMBER_FIELD = 'w-24 text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 // Below md the table drops its table layout: each row is a stacked card whose cells carry their own (real) label.
-const CELL = 'px-3 py-2 text-right tabular-nums max-md:flex max-md:items-center max-md:justify-between max-md:px-4 max-md:py-1.5'
+const CELL = 'px-3 py-2 text-right tabular-nums max-md:flex max-md:items-center max-md:justify-between max-md:px-4 max-md:py-1.5';
 const LABEL = 'hidden text-xs font-medium text-zinc-500 max-md:inline dark:text-zinc-400';
-const Label = ({ children }: { children: string }) => <span className={LABEL}>{children}</span>;;
+const Label = ({ children }: { children: string }) => <span className={LABEL}>{children}</span>;
 
 /** The Mon-Fri / Saturday counter chip: the arithmetic comes from `leftToPlan`, so a posted day agrees with its row. */
 function Chip({ left, label }: { left: number; label: string }) {
@@ -38,14 +38,12 @@ export default function WeekTable({ week, today, readOnly, onSaveSplit, onOpenDa
   const dates = weekDates(week.weekStart);
   const even = evenSplit(week.goal, week.satGoal, week.weekStart);
   const assigned = assignedTargets(week);
-  // Typed but unsaved text per date; dropped when the week reloads or a save fails.
+  // Typed but unsaved text per date; dropped when the stored plan changes.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const storedKey = JSON.stringify(stored); // content, not identity: a revalidation must not wipe typing
   useEffect(() => setDrafts({}), [storedKey]);
-  const { run, pending } = useAsyncAction(onSaveSplit, {
-    error: 'Could not save your plan. Try again.',
-    onError: () => setDrafts({}),
-  });
+  // A failed save keeps the typed text so the person can retry; drafts clear when the stored plan changes.
+  const { run, pending } = useAsyncAction(onSaveSplit, { error: 'Could not save your plan. Try again.' });
 
   const storedText = (d: string) => (stored[d] == null ? '' : String(stored[d]));
   const commit = (date: string) => {
@@ -91,7 +89,8 @@ export default function WeekTable({ week, today, readOnly, onSaveSplit, onOpenDa
               return (
                 <tr key={date} className={`table-row max-md:block ${isToday ? 'bg-sky-50/60 dark:bg-sky-950/30' : ''}`}>
                   <th scope="row" className="px-3 py-2 text-left font-medium text-body max-md:block max-md:px-4 max-md:pb-0 max-md:pt-3">
-                    {label}{isToday && <span className="ml-2 text-xs font-normal text-sky-700 dark:text-sky-300">today</span>}
+                    <button type="button" className="link font-medium" onClick={() => onOpenDay(date)}>{label}</button>
+                    {isToday && <span className="ml-2 text-xs font-normal text-sky-700 dark:text-sky-300">today</span>}
                   </th>
                   <td className={CELL}>
                     {posted ? (
