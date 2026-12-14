@@ -234,6 +234,13 @@ describe('GoalGrid', () => {
     expect(putTeamWeek.mock.calls[0][1][0].goal.interviewsSelf).toBe(1234567);
   });
 
+  it('takes the first digits of a decimal, never joins them', async () => {
+    show();
+    await ready();
+    type('Ben Ruiz Interviews', '1.5');
+    expect(input('Ben Ruiz Interviews').value).toBe('1');
+  });
+
   it('shows the error state with Retry when the team read fails', async () => {
     getTeamWeek.mockRejectedValueOnce(new Error('boom'));
     show();

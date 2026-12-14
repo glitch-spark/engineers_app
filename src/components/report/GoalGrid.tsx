@@ -25,6 +25,8 @@ const COLS: { field: Field; label: string }[] = [
 ];
 const fmt = (n: number) => n.toLocaleString('en-US');
 const num = (s: string) => Math.max(0, Math.floor(Number(s)) || 0);
+/** The first run of digits, at most seven: "1.5" is 1, never 15. */
+const digits = (v: string) => (v.match(/\d+/)?.[0] ?? '').slice(0, 7);
 const nameOf = (u: TeamWeekUser) => u.name || u.userId;
 
 const rowOf = (u: Pick<TeamWeekUser, 'goal' | 'satGoal'>): Row => {
@@ -112,7 +114,7 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
   const rowFor = (u: TeamWeekUser) => rows[u.userId] ?? rowOf(u);
   const setField = (id: string, f: Field, v: string) => {
     // A teammate who arrived in a later read has no row yet: start from the saved numbers, never from zeros.
-    setRows((r) => ({ ...r, [id]: { ...(r[id] ?? rowOf(users.find((u) => u.userId === id)!)), [f]: v.replace(/\D/g, '').slice(0, 7) } }));
+    setRows((r) => ({ ...r, [id]: { ...(r[id] ?? rowOf(users.find((u) => u.userId === id)!)), [f]: digits(v) } }));
     setErrors((e) => (e[id] ? Object.fromEntries(Object.entries(e).filter(([k]) => k !== id)) : e));
   };
   const lastWeek = (u: TeamWeekUser) => prevUsers?.find((p) => p.userId === u.userId && p.exists);
@@ -266,8 +268,8 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
             Number
             <input
               type="number" inputMode="numeric" min={0} step={1} autoComplete="off"
-              className="input mt-1 text-right" onWheel={(e) => e.currentTarget.blur()} value={bulk?.value ?? ''}
-              onChange={(e) => setBulk((b) => b && { ...b, value: e.target.value.replace(/\D/g, '').slice(0, 7) })}
+              className={`input mt-1 ${NUMBER_FIELD}`} onWheel={(e) => e.currentTarget.blur()} value={bulk?.value ?? ''}
+              onChange={(e) => setBulk((b) => b && { ...b, value: digits(e.target.value) })}
             />
           </label>
         </form>
