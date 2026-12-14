@@ -91,7 +91,29 @@ describe('Application questions box', () => {
       expect(screen.getByText('Haiku 5.5')).toBeTruthy();
     });
 
-    it('a remembered pick is not read any more: the cover letter and answer models start on the default', async () => {
+    it('a picked cover letter model is the one the next card starts on, so it is picked once', async () => {
+      renderBox();
+      fireEvent.click(await screen.findByRole('button', { name: 'Cover letter model settings' }));
+      fireEvent.change(await screen.findByRole('combobox', { name: /Write with/ }), { target: { value: 'haiku' } });
+      cleanup();
+      renderBox(); // the next job's card
+      expect(await screen.findByText('Haiku 5.5')).toBeTruthy(); // cover letter
+      expect(screen.getByText('Sonnet 5.5')).toBeTruthy(); // the answers did not change
+      fireEvent.click(screen.getByRole('button', { name: 'Write cover letter' }));
+      await waitFor(() => expect(api.regenerateCoverLetter).toHaveBeenCalledWith('j1', { model: 'haiku' }));
+    });
+
+    it('a picked answer model is the one the next card starts on, and the cover letter stays on its own', async () => {
+      renderBox();
+      fireEvent.click(await screen.findByRole('button', { name: 'Answer model settings' }));
+      fireEvent.change(await screen.findByRole('combobox', { name: /Answer with/ }), { target: { value: 'opus' } });
+      cleanup();
+      renderBox();
+      expect(await screen.findByText('Opus 5.5')).toBeTruthy(); // answers
+      expect(screen.getByText('Sonnet 5.5')).toBeTruthy(); // the cover letter did not change
+    });
+
+    it('a model saved by an older version of the app is not picked up: both start on the default', async () => {
       localStorage.setItem('resume-model:u1:cover_letter', 'opus');
       localStorage.setItem('resume-model:u1:screening', 'opus');
       renderBox();
