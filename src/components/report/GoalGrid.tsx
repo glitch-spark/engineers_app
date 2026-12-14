@@ -112,7 +112,7 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
   const rowFor = (u: TeamWeekUser) => rows[u.userId] ?? rowOf(u);
   const setField = (id: string, f: Field, v: string) => {
     // A teammate who arrived in a later read has no row yet: start from the saved numbers, never from zeros.
-    setRows((r) => ({ ...r, [id]: { ...(r[id] ?? rowOf(users.find((u) => u.userId === id)!)), [f]: v.replace(/\D/g, '') } }));
+    setRows((r) => ({ ...r, [id]: { ...(r[id] ?? rowOf(users.find((u) => u.userId === id)!)), [f]: v.replace(/\D/g, '').slice(0, 7) } }));
     setErrors((e) => (e[id] ? Object.fromEntries(Object.entries(e).filter(([k]) => k !== id)) : e));
   };
   const lastWeek = (u: TeamWeekUser) => prevUsers?.find((p) => p.userId === u.userId && p.exists);
@@ -221,7 +221,7 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
                       return (
                         <td key={c.field} className={`${TD} text-right ${changed ? 'bg-amber-50/70 dark:bg-amber-900/10' : ''}`} title={changed ? `Last week: ${num(was[c.field])}` : undefined}>
                           <input
-                            type="number" inputMode="numeric" min={0} step={1} maxLength={7} autoComplete="off"
+                            type="number" inputMode="numeric" min={0} step={1} autoComplete="off"
                             aria-label={`${nameOf(u)} ${c.label}`} aria-describedby={hint}
                             className={`input py-1 ${NUMBER_FIELD}`}
                             onWheel={(e) => e.currentTarget.blur()}
@@ -265,9 +265,9 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
           <label className="block text-sm font-medium text-strong">
             Number
             <input
-              type="number" inputMode="numeric" min={0} step={1} maxLength={7} autoComplete="off"
+              type="number" inputMode="numeric" min={0} step={1} autoComplete="off"
               className="input mt-1 text-right" onWheel={(e) => e.currentTarget.blur()} value={bulk?.value ?? ''}
-              onChange={(e) => setBulk((b) => b && { ...b, value: e.target.value.replace(/\D/g, '') })}
+              onChange={(e) => setBulk((b) => b && { ...b, value: e.target.value.replace(/\D/g, '').slice(0, 7) })}
             />
           </label>
         </form>
