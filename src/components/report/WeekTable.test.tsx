@@ -74,6 +74,15 @@ describe('WeekTable', () => {
     expect(onSaveSplit.mock.calls[0][0]).not.toHaveProperty(MON);
   });
 
+  it('keeps a posted day\'s stored value when splitting evenly', () => {
+    const w = week(1200, { dayBids: { [MON]: 180 }, days: [day(MON, { submitted: true, goal: { ...counts, bidsSelf: 180 } })] });
+    const { onSaveSplit } = setup(w);
+    fireEvent.click(screen.getByRole('button', { name: 'Split evenly' }));
+    expect(onSaveSplit).toHaveBeenCalledWith({ [MON]: 180, ...evenSplitRest(w) });
+    expect(onSaveSplit.mock.calls[0][0][MON]).toBe(180);
+    expect(Object.keys(onSaveSplit.mock.calls[0][0]).length).toBe(6);
+  });
+
   it('puts the daily update button on today only', () => {
     const { onOpenDay } = setup(week(1200));
     const btn = screen.getByRole('button', { name: /update/i });

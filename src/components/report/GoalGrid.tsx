@@ -71,7 +71,7 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
 
   const users = base ?? [];
   const sending = users.filter((u) => rows[u.userId] && toSend(u, rows[u.userId]));
-  const dirty = sending.length > 0;
+  const dirty = users.some((u) => rows[u.userId] && edited(u, rows[u.userId])); // what the admin typed; `sending` is the save filter only
   const cur = useSWR(['team-week', week], () => api.getTeamWeek(week), { revalidateOnFocus: !dirty, revalidateOnReconnect: !dirty });
   const prev = useSWR(['team-week', prevWeek], () => api.getTeamWeek(prevWeek), { revalidateOnFocus: false });
   const prevUsers = prev.data?.users;
@@ -185,10 +185,10 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
         </p>
       )}
 
-      {/* Locked while saving: typing then would be lost to the re-read. */}
-      <fieldset disabled={saving} className="m-0 min-w-0 border-0 p-0">
+      {/* Read-only while saving (typing then would be lost to the re-read); not `disabled`, which drops focus to <body>. */}
+      <fieldset className="m-0 min-w-0 border-0 p-0">
         <div className="table-wrap p-0">
-          <table className="w-full min-w-[760px] text-sm tabular-nums">
+          <table aria-label="Goals per person" className="w-full min-w-[760px] text-sm tabular-nums">
             <thead className="table-head">
               <tr>
                 <th scope="col" className={`px-4 py-2 text-left font-medium ${PIN_HEAD}`}>Person</th>
@@ -228,6 +228,7 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
                             className={`input py-1 ${NUMBER_FIELD}`}
                             onWheel={(e) => e.currentTarget.blur()}
                             value={r[c.field]} onChange={(e) => setField(u.userId, c.field, e.target.value)}
+                            readOnly={saving} aria-disabled={saving || undefined}
                           />
                           {hint && <small id={hint} className="block text-micro text-muted">even split until edited</small>}
                           {changed && <small className="block text-micro leading-tight text-amber-700 dark:text-amber-300">was {num(was[c.field])}</small>}

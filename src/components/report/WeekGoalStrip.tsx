@@ -6,8 +6,8 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 /** The week's goal, read-only for the person: how far along they are and whether that is on pace. */
 export default function WeekGoalStrip({ week, today }: { week: WeekPlan; today: string }) {
   const bids = goalTotals(week.goal, week.satGoal);
-  // paceShare is 0 until the person has planned: fall back to elapsed days / 6.
-  const share = paceShare(week, today) || weekDates(week.weekStart).filter((d) => d <= today).length / 6;
+  // paceShare is null until the person has planned: fall back to elapsed days / 6.
+  const share = paceShare(week, today) ?? weekDates(week.weekStart).filter((d) => d <= today).length / 6;
   const rows = [
     { label: 'Bids', goal: week.goal.bidsSelf, done: week.done.bidsSelf, sub: week.goal.bidsSelf > 0 ? `${fmt(bids.weekday)} Mon–Fri + ${fmt(bids.saturday)} Saturday` : null },
     { label: 'Interviews', goal: week.goal.interviewsSelf, done: week.done.interviewsSelf, sub: null },

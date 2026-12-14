@@ -131,7 +131,7 @@ export default function WeekTable({ week, today, readOnly, onSaveSplit, onOpenDa
         {hasGoal && <Chip left={left.saturday} label="Saturday bids" />}
         {pending && <span role="status" className="inline-flex items-center gap-1.5 text-muted"><Spinner size="xs" /> Saving…</span>}
         {!readOnly && (
-          <Button variant="outline" size="sm" className="ml-auto" busy={pending} busyLabel="Saving…" onClick={() => void run(evenSplitRest(week))}>
+          <Button variant="outline" size="sm" className="ml-auto" busy={pending} busyLabel="Saving…" onClick={() => void run({ ...stored, ...evenSplitRest(week) })}>
             Split evenly
           </Button>
         )}

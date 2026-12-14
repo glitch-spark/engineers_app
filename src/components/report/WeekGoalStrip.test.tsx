@@ -52,6 +52,12 @@ describe('WeekGoalStrip', () => {
     expect(screen.getByText('630 behind')).toBeTruthy();
   });
 
+  it('does not read as behind on a Monday the person left unplanned', () => {
+    const dayBids = { '2026-11-17': 300, '2026-11-18': 300, '2026-11-19': 250, '2026-11-20': 150, '2026-11-21': 200 };
+    render(<WeekGoalStrip week={week(1200, 0, { dayBids })} today="2026-11-16" />);
+    expect(screen.queryByText(/behind/)).toBeNull();
+  });
+
   it('says Done when the goal is met', () => {
     render(<WeekGoalStrip week={week(1200, 1200)} today={THURSDAY} />);
     expect(screen.getByText('Done')).toBeTruthy();

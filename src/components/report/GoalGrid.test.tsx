@@ -149,6 +149,19 @@ describe('GoalGrid', () => {
     expect(putTeamWeek.mock.calls[1][1].map((r) => r.userId)).toEqual(['a']);
   });
 
+  it('is not dirty on first paint when carry-over drafts have numbers, until the admin types', async () => {
+    serve([person('a', 'Ana Torres', { exists: false, goal: { bidsSelf: 700, bidsBidder: 300, interviewsSelf: 4 }, satGoal: { bidsSelf: 100, bidsBidder: null } })]);
+    const onDirty = vi.fn();
+    show(onDirty);
+    await ready();
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(saveBtn().disabled).toBe(true);
+    expect(onDirty).not.toHaveBeenCalledWith(true);
+    type('Ana Torres Interviews', '5');
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    expect(saveBtn().disabled).toBe(false);
+  });
+
   it('says who has not planned their days yet', async () => {
     serve([...team(), person('c', 'Cy Lee', { plannedDays: 3, goal: { bidsSelf: 60, bidsBidder: 0, interviewsSelf: 0 } }), person('d', 'Di Ng', { exists: false })]);
     show();

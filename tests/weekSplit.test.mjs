@@ -105,9 +105,10 @@ test('pace counts a posted day on an otherwise unplanned week', () => {
   assert.equal(Math.round(paceShare(w, '2026-12-14') * 100), 23);
 });
 
-test('pace is 0 when nothing is planned', () => {
-  assert.equal(paceShare(week({ dayBids: {} }), '2026-12-16'), 0);
-  assert.equal(paceShare(week({ dayBids: undefined }), '2026-12-16'), 0);
+test('pace is null when nothing is planned, and 0 when nothing is due yet', () => {
+  assert.equal(paceShare(week({ dayBids: {} }), '2026-12-16'), null);
+  assert.equal(paceShare(week({ dayBids: undefined }), '2026-12-16'), null);
+  assert.equal(paceShare(week({ dayBids: { ...plan, '2026-12-14': 0 } }), '2026-12-14'), 0);
 });
 
 test('week dates are the six working days', () => {

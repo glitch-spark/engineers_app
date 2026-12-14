@@ -94,13 +94,13 @@ export function leftToPlan(week: WeekPlan): Totals {
 }
 
 /** Share of the planned week due by the end of `today`, counting posted days at their frozen target.
- *  0 when the person has planned nothing, so the caller falls back to elapsed days / 6.
+ *  null when the person has planned nothing, so the caller falls back to elapsed days / 6; 0 is a real share (nothing due yet).
  */
-export function paceShare(week: WeekPlan, today: string): number {
-  if (Object.keys(week.dayBids ?? {}).length === 0 && !week.days.some((d) => d.submitted)) return 0;
+export function paceShare(week: WeekPlan, today: string): number | null {
+  if (Object.keys(week.dayBids ?? {}).length === 0 && !week.days.some((d) => d.submitted)) return null;
   const t = effectiveTargets(week);
   const dates = weekDates(week.weekStart);
   const total = sum(dates.map((d) => t[d]));
-  if (total <= 0) return 0;
+  if (total <= 0) return null;
   return sum(dates.filter((d) => d <= today).map((d) => t[d])) / total;
 }
