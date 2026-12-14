@@ -730,8 +730,10 @@ export interface WeekPlan {
   done: Counts;
   stages: InterviewStages;
   days: WeekDaySummary[];
-  /** False when an admin plans this week: the person cannot edit it. */
+  /** @deprecated Every person plans their own week now; kept for one release. */
   plansOwnWeek: boolean;
+  /** ISO date (Mon-Sat) -> planned bids; `{}` = the even Mon-Sat split. */
+  dayBids: Record<string, number>;
   /** Each routine's state per day of the week, as Home's grid. Missing from an older server. */
   routineDays?: DashboardRoutineRow[];
   /** Missing from an older server. */
@@ -745,6 +747,8 @@ export interface WeekPlanInput {
   recapNotes: string;
   /** Absent = keep the stored one. */
   satGoal?: SatGoal | null;
+  /** Absent = keep the stored one. */
+  dayBids?: Record<string, number>;
 }
 
 export interface TeamRow {
@@ -791,25 +795,18 @@ export interface TeamGoal { bidsSelf: number; bidsBidder: number; interviewsSelf
 export interface TeamWeekUser {
   userId: string;
   name: string | null;
-  plansOwnWeek: boolean;
+  /** Days the person has planned this week. */
+  plannedDays: number;
   exists: boolean;
   goal: TeamGoal;
-  routines: PlanItem[];
-  weeklyGoals: PlanItem[];
   /** Missing from an older server. */
   satGoal?: SatGoal | null;
 }
 export interface TeamWeekRowIn {
   userId: string;
-  plansOwnWeek: boolean;
   goal: TeamGoal;
-  routines: PlanItemIn[];
-  weeklyGoals: PlanItemIn[];
-  /** As loaded: false = a carry-over draft, refused if the person saved the week since. */
-  exists: boolean;
-  /** Saved own (`self`) items the admin removed: any other own item missing from the lists stays live. */
-  removedIds: string[];
-  satGoal: SatGoal | null;
+  /** Sent only when edited. */
+  satGoal?: SatGoal | null;
 }
 
 export const getTeamWeek = (weekStart: string) =>
