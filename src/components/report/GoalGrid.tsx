@@ -10,6 +10,7 @@ import Button from '../Button';
 import { SkeletonTable } from '../LoadingSpinner';
 import Modal from '../Modal';
 import { EmptyState, ErrorState } from '../states';
+import { NUMBER_FIELD } from './WeekTable';
 
 /** What the admin types per person, as text so a half-typed number stays on screen. */
 type Field = 'weekday' | 'sat' | 'bidder' | 'interviews';
@@ -35,7 +36,8 @@ const edited = (u: TeamWeekUser, r: Row) => !same(r, rowOf(u));
 /** Edited rows go, and so does a row with numbers but no saved plan; an empty one with no plan stays empty. */
 const toSend = (u: TeamWeekUser, r: Row) => edited(u, r) || (!u.exists && COLS.some(({ field }) => num(r[field]) > 0));
 
-/** Saturday is sent only when the admin changed it, or changed Mon–Fri while it was the implied even share
+/** `satGoal` is deliberately one-way: once pinned it is never cleared back to null (the contract allows null; nothing emits it).
+ *  Saturday is sent only when the admin changed it, or changed Mon–Fri while it was the implied even share
  *  (the share moves with the total, so it is pinned at the number on screen). */
 function toRow(u: TeamWeekUser, r: Row): TeamWeekRowIn {
   const was = goalTotals(u.goal, u.satGoal);
@@ -108,7 +110,11 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
   }
 
   const rowFor = (u: TeamWeekUser) => rows[u.userId] ?? rowOf(u);
-  const setField = (id: string, f: Field, v: string) => setRows((r) => ({ ...r, [id]: { ...r[id], [f]: v.replace(/\D/g, '') } }));
+  const setField = (id: string, f: Field, v: string) => {
+    // A teammate who arrived in a later read has no row yet: start from the saved numbers, never from zeros.
+    setRows((r) => ({ ...r, [id]: { ...(r[id] ?? rowOf(users.find((u) => u.userId === id)!)), [f]: v.replace(/\D/g, '') } }));
+    setErrors((e) => (e[id] ? Object.fromEntries(Object.entries(e).filter(([k]) => k !== id)) : e));
+  };
   const lastWeek = (u: TeamWeekUser) => prevUsers?.find((p) => p.userId === u.userId && p.exists);
   const totals = (f: Field) => users.reduce((s, u) => s + num(rowFor(u)[f]), 0);
 
@@ -165,7 +171,8 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
     <section className="space-y-3" aria-label="The week's goals">
       <div className="flex flex-wrap items-center gap-3">
         <span className={dirty ? 'badge-warning' : 'badge-success'}>{dirty ? 'Unsaved changes' : 'Saved'}</span>
-        <Button variant="outline" className="ml-auto" disabled={saving || !prevUsers} onClick={copyLast}>Copy last week</Button>
+        {prev.error && <span className="ml-auto text-xs text-muted">Last week couldn't be loaded.</span>}
+        <Button variant="outline" className={prev.error ? '' : 'ml-auto'} disabled={saving || !prevUsers} title={prev.error ? "Last week couldn't be loaded." : undefined} onClick={copyLast}>Copy last week</Button>
         <Button disabled={!dirty} busy={saving} busyLabel="Saving…" onClick={() => void save()}>Save goals</Button>
       </div>
 
@@ -187,7 +194,7 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
                   <th key={c.field} scope="col" className="px-3 py-2 text-right font-medium">
                     <ActionMenu label={`${c.label} column`} className="rounded px-1 hover:bg-zinc-100 focus-ring dark:hover:bg-zinc-800"
                       items={[{ label: 'Set for everyone', onSelect: () => setBulk({ col: c, value: '' }) }]}>
-                      {c.label} ▾
+                      {c.label} <span aria-hidden="true">▾</span>
                     </ActionMenu>
                   </th>
                 ))}
@@ -214,9 +221,10 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
                       return (
                         <td key={c.field} className={`${TD} text-right ${changed ? 'bg-amber-50/70 dark:bg-amber-900/10' : ''}`} title={changed ? `Last week: ${num(was[c.field])}` : undefined}>
                           <input
-                            type="text" inputMode="numeric" autoComplete="off" enterKeyHint="next"
+                            type="number" inputMode="numeric" min={0} step={1} maxLength={7} autoComplete="off"
                             aria-label={`${nameOf(u)} ${c.label}`} aria-describedby={hint}
-                            className="input w-24 py-1 text-right"
+                            className={`input py-1 ${NUMBER_FIELD}`}
+                            onWheel={(e) => e.currentTarget.blur()}
                             value={r[c.field]} onChange={(e) => setField(u.userId, c.field, e.target.value)}
                           />
                           {hint && <small id={hint} className="block text-micro text-muted">even split until edited</small>}
@@ -255,10 +263,10 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
       >
         <form id={bulkId} onSubmit={apply}>
           <label className="block text-sm font-medium text-strong">
-            {bulk ? `${bulk.col.label} for everyone` : ''}
+            Number
             <input
-              type="text" inputMode="numeric" autoComplete="off" enterKeyHint="done"
-              className="input mt-1 text-right" value={bulk?.value ?? ''}
+              type="number" inputMode="numeric" min={0} step={1} maxLength={7} autoComplete="off"
+              className="input mt-1 text-right" onWheel={(e) => e.currentTarget.blur()} value={bulk?.value ?? ''}
               onChange={(e) => setBulk((b) => b && { ...b, value: e.target.value.replace(/\D/g, '') })}
             />
           </label>

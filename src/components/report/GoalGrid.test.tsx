@@ -91,7 +91,7 @@ describe('GoalGrid', () => {
     fireEvent.click(screen.getByRole('button', { name: /Bidder bids/ }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Set for everyone' }));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText('Bidder bids for everyone'), { target: { value: '150' } });
+    fireEvent.change(within(dialog).getByLabelText('Number'), { target: { value: '150' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
     expect(input('Ana Torres Bidder bids').value).toBe('150');
     expect(input('Ben Ruiz Bidder bids').value).toBe('150');
@@ -172,6 +172,56 @@ describe('GoalGrid', () => {
     expect(dirty).toHaveBeenLastCalledWith(true);
     type('Ana Torres Interviews', '4');
     expect(saveBtn().disabled).toBe(true);
+  });
+
+  it('pins Saturday at the number on screen when Mon–Fri is edited while Saturday is the even share', async () => {
+    serve([person('a', 'Ana Torres', { goal: { bidsSelf: 600, bidsBidder: 0, interviewsSelf: 0 } })]);
+    show();
+    await ready();
+    type('Ana Torres Bids Mon–Fri', '400');
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(putTeamWeek).toHaveBeenCalled());
+    expect(putTeamWeek.mock.calls[0][1]).toEqual([
+      { userId: 'a', goal: { bidsSelf: 500, bidsBidder: 0, interviewsSelf: 0 }, satGoal: { bidsSelf: 100, bidsBidder: null } },
+    ]);
+  });
+
+  it('keeps a late-arriving teammate\'s other numbers when one cell is typed', async () => {
+    putTeamWeek.mockImplementationOnce(async (_w, rows) => ({ results: rows.map((r) => ({ userId: r.userId, ok: false, error: 'Locked' })) }));
+    show();
+    await ready();
+    type('Ana Torres Interviews', '9');
+    serve([...team(), person('c', 'Cy Lee', { goal: { bidsSelf: 60, bidsBidder: 40, interviewsSelf: 3 }, satGoal: { bidsSelf: 10, bidsBidder: null } })]);
+    fireEvent.click(saveBtn()); // fails: Ana stays unsaved, and the re-read brings Cy in
+    await screen.findByRole('rowheader', { name: /Cy Lee/ });
+    type('Cy Lee Bids Mon–Fri', '70');
+    await waitFor(() => expect(saveBtn().disabled).toBe(false));
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(putTeamWeek).toHaveBeenCalledTimes(2));
+    const cy = putTeamWeek.mock.calls[1][1].find((r) => r.userId === 'c');
+    expect(cy?.goal).toEqual({ bidsSelf: 80, bidsBidder: 40, interviewsSelf: 3 });
+  });
+
+  it('says so when last week could not be read', async () => {
+    getTeamWeek.mockImplementation(async (w) => {
+      if (w !== WEEK) throw new Error('boom');
+      return { weekStart: w, users: team() };
+    });
+    show();
+    await ready();
+    expect(await screen.findByText("Last week couldn't be loaded.")).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Copy last week' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('drops a failed row\'s message once its number is changed', async () => {
+    putTeamWeek.mockImplementationOnce(async () => ({ results: [{ userId: 'a', ok: false, error: 'Locked' }] }));
+    show();
+    await ready();
+    type('Ana Torres Interviews', '9');
+    fireEvent.click(saveBtn());
+    await screen.findByRole('alert');
+    type('Ana Torres Interviews', '4');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('shows the error state with Retry when the team read fails', async () => {

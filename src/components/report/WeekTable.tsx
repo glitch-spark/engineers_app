@@ -8,7 +8,7 @@ import Spinner from '../Spinner';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 // No spinner arrows on the number field (they eat the width and nudge the value on scroll).
-const NUMBER_FIELD = 'w-24 text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
+export const NUMBER_FIELD = 'w-24 text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 // Below md the table drops its table layout: each row is a stacked card whose cells carry their own (real) label.
 const CELL = 'px-3 py-2 text-right tabular-nums max-md:flex max-md:items-center max-md:justify-between max-md:px-4 max-md:py-1.5';
 const LABEL = 'hidden text-xs font-medium text-zinc-500 max-md:inline dark:text-zinc-400';
@@ -108,6 +108,7 @@ export default function WeekTable({ week, today, readOnly, onSaveSplit, onOpenDa
                         placeholder={hasGoal ? String(even[date]) : undefined}
                         readOnly={pending} aria-disabled={pending || undefined}
                         onChange={(e) => setDrafts({ ...drafts, [date]: e.target.value })}
+                        onWheel={(e) => e.currentTarget.blur()}
                         onBlur={() => commit(date)}
                       />
                       </>
