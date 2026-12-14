@@ -47,6 +47,8 @@ export default function TeamTable({ week, onOpenUser }: { week: string; onOpenUs
     return <EmptyState title="No teammates yet" description="People show up here once an admin approves their account." />;
   }
 
+  const sum = (pick: (r: TeamRow) => number) => data.users.reduce((n, r) => n + pick(r), 0);
+
   return (
     <section className="table-wrap refresh-region p-0" aria-label="Team progress" aria-busy={stale || undefined} {...inertWhile(stale)}>
       <table className="w-full min-w-[560px] text-sm">
@@ -63,10 +65,11 @@ export default function TeamTable({ week, onOpenUser }: { week: string; onOpenUs
           {data.users.map((row) => {
             const log = lastLog(row, week);
             return (
-              <tr key={row.userId} className="table-row cursor-pointer" onClick={() => onOpenUser(row.userId)}>
+              <tr key={row.userId} className="table-row reveal-scope">
+                {/* A real button opens the person; its ::after covers this pinned (sticky = positioned) cell only, so the row itself is not clickable. */}
                 <th scope="row" className={`px-4 py-2 text-left font-medium ${PIN}`}>
-                  <button type="button" className="text-left text-strong underline-offset-2 hover:underline focus-ring"
-                    onClick={(e) => { e.stopPropagation(); onOpenUser(row.userId); }}>
+                  <button type="button" onClick={() => onOpenUser(row.userId)}
+                    className="text-left text-strong underline-offset-2 hover:underline focus-visible:outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-sky-600 dark:focus-visible:after:ring-sky-400">
                     {row.name || row.email}
                   </button>
                   {!row.hasWeeklyPlan && <span className="ml-2 text-xs font-normal text-muted">no week goals</span>}
@@ -95,6 +98,22 @@ export default function TeamTable({ week, onOpenUser }: { week: string; onOpenUs
             );
           })}
         </tbody>
+        <tfoot>
+          <tr className="border-t border-zinc-200 font-medium dark:border-zinc-800">
+            <th scope="row" className={`px-4 py-2 text-left text-strong ${PIN}`}>Team</th>
+            <td className="px-3 py-2 text-right">
+              <GoalDone done={sum((r) => r.done.bidsSelf + r.done.bidsBidder)} goal={sum((r) => r.goal.bidsSelf + r.goal.bidsBidder)} />
+            </td>
+            <td className="px-3 py-2 text-right">
+              <GoalDone
+                done={sum((r) => r.done.interviewsSelf + r.done.interviewsCaller)}
+                goal={sum((r) => r.goal.interviewsSelf + r.goal.interviewsCaller)}
+              />
+            </td>
+            <td className="px-3 py-2" />
+            <td className="px-3 py-2" />
+          </tr>
+        </tfoot>
       </table>
     </section>
   );
