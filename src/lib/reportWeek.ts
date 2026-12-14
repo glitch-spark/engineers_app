@@ -3,7 +3,7 @@
  *  belongs to the week that just ended.
  */
 import type { Bids, Counts, PlanProfile } from '../api/endpoints';
-import { mondayOfWeek, toDateInputValue } from './dateRangePresets';
+import { mondayOfWeek, toDateInputValue } from './dateRangePresets.ts';
 
 export type CompareState = 'met' | 'short' | 'over' | 'none';
 
