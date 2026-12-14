@@ -57,10 +57,39 @@ export function effectiveTargets(week: WeekPlan): Split {
   return out;
 }
 
-/** Goal minus the effective split: positive = left to plan, negative = over the goal. */
+/** What the person has actually assigned: a posted day's frozen target plus explicit `dayBids`; no even-share fallback. */
+export function assignedTargets(week: WeekPlan): Split {
+  const bids = week.dayBids ?? {};
+  const out: Split = {};
+  for (const d of weekDates(week.weekStart)) {
+    const posted = week.days.find((x) => x.date === d && x.submitted);
+    out[d] = posted ? posted.goal.bidsSelf : bids[d] ?? 0;
+  }
+  return out;
+}
+
+/** Even split of what posted days leave over: unposted days only (posted dates are left out of the result).
+ *  Mon-Fri share the weekday total minus posted weekdays' frozen targets, remainder on the last unposted weekday;
+ *  Saturday, when unposted, gets its own total.
+ */
+export function evenSplitRest(week: WeekPlan): Split {
+  const t = goalTotals(week.goal, week.satGoal);
+  const frozen = effectiveTargets(week);
+  const posted = (d: string) => week.days.some((x) => x.date === d && x.submitted);
+  const dates = weekDates(week.weekStart);
+  const open = dates.slice(0, 5).filter((d) => !posted(d));
+  const rest = Math.max(0, t.weekday - dates.slice(0, 5).filter(posted).reduce((a, d) => a + frozen[d], 0));
+  const share = open.length ? Math.floor(rest / open.length) : 0;
+  const out: Split = {};
+  open.forEach((d, i) => { out[d] = i < open.length - 1 ? share : rest - (open.length - 1) * share; });
+  if (!posted(dates[5])) out[dates[5]] = t.saturday;
+  return out;
+}
+
+/** Goal minus the assigned split: positive = left to plan, negative = over the goal. */
 export function leftToPlan(week: WeekPlan): Totals {
   const g = goalTotals(week.goal, week.satGoal);
-  const p = plannedTotals(effectiveTargets(week), week.weekStart);
+  const p = plannedTotals(assignedTargets(week), week.weekStart);
   return { weekday: g.weekday - p.weekday, saturday: g.saturday - p.saturday };
 }
 

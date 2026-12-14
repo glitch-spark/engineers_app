@@ -1,7 +1,7 @@
 // Week split arithmetic, week of Mon 2026-12-14. Run: npm run test:node
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { effectiveTargets, evenSplit, goalTotals, leftToPlan, paceShare, weekDates } from '../src/lib/weekSplit.ts';
+import { assignedTargets, effectiveTargets, evenSplit, evenSplitRest, goalTotals, leftToPlan, paceShare, weekDates } from '../src/lib/weekSplit.ts';
 
 const WEEK = '2026-12-14';
 const week = (over) => ({ weekStart: WEEK, goal: { bidsSelf: 1200 }, satGoal: { bidsSelf: 200 }, dayBids: {}, days: [], ...over });
@@ -37,10 +37,22 @@ test('a posted day goes through left to plan, so the footer agrees with the row'
   assert.deepEqual(leftToPlan(w), { weekday: 700, saturday: 200 });
 });
 
-test('an empty split is the even fallback in the targets and leaves nothing to plan', () => {
+test('an empty split is the even fallback in the targets but leaves the whole goal to plan', () => {
   const w = week({ dayBids: {} });
   assert.deepEqual(effectiveTargets(w), { '2026-12-14': 200, '2026-12-15': 200, '2026-12-16': 200, '2026-12-17': 200, '2026-12-18': 200, '2026-12-19': 200 });
-  assert.deepEqual(leftToPlan(w), { weekday: 0, saturday: 0 });
+  assert.deepEqual(assignedTargets(w), { '2026-12-14': 0, '2026-12-15': 0, '2026-12-16': 0, '2026-12-17': 0, '2026-12-18': 0, '2026-12-19': 0 });
+  assert.deepEqual(leftToPlan(w), { weekday: 1000, saturday: 200 });
+});
+
+test('split evenly after a posted day spreads what is left over the unposted days only', () => {
+  const w = week({ days: [posted('2026-12-14', 150)] });
+  const s = evenSplitRest(w);
+  assert.deepEqual(s, { '2026-12-15': 212, '2026-12-16': 212, '2026-12-17': 212, '2026-12-18': 214, '2026-12-19': 200 });
+  assert.deepEqual(leftToPlan({ ...w, dayBids: s }), { weekday: 0, saturday: 0 });
+});
+
+test('split evenly with nothing posted matches evenSplit', () => {
+  assert.deepEqual(evenSplitRest(week({})), evenSplit({ bidsSelf: 1200 }, { bidsSelf: 200 }, WEEK));
 });
 
 test('a null Saturday share is the even share through the targets and left to plan', () => {

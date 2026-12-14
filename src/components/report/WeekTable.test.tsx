@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { DayPlan, WeekPlan } from '../../api/endpoints';
-import { evenSplit } from '../../lib/weekSplit';
+import type { WeekPlan } from '../../api/endpoints';
+import { evenSplitRest } from '../../lib/weekSplit';
 import WeekTable from './WeekTable';
 
 afterEach(cleanup);
@@ -23,7 +23,7 @@ const week = (goal: number, over: Partial<WeekPlan> = {}): WeekPlan => ({
 const setup = (w: WeekPlan, props: Partial<React.ComponentProps<typeof WeekTable>> = {}) => {
   const onSaveSplit = vi.fn().mockResolvedValue(undefined);
   const onOpenDay = vi.fn();
-  render(<WeekTable week={w} days={[] as DayPlan[]} today={TUE} readOnly={false} onSaveSplit={onSaveSplit} onOpenDay={onOpenDay} {...props} />);
+  render(<WeekTable week={w} today={TUE} readOnly={false} onSaveSplit={onSaveSplit} onOpenDay={onOpenDay} {...props} />);
   return { onSaveSplit, onOpenDay };
 };
 
@@ -62,10 +62,11 @@ describe('WeekTable', () => {
   });
 
   it('splits evenly on request', () => {
-    const w = week(1200);
+    const w = week(1200, { days: [day(MON, { submitted: true, goal: { ...counts, bidsSelf: 150 } })] });
     const { onSaveSplit } = setup(w);
     fireEvent.click(screen.getByRole('button', { name: 'Split evenly' }));
-    expect(onSaveSplit).toHaveBeenCalledWith(evenSplit(w.goal, w.satGoal, w.weekStart));
+    expect(onSaveSplit).toHaveBeenCalledWith(evenSplitRest(w))
+    expect(onSaveSplit.mock.calls[0][0]).not.toHaveProperty(MON);;
   });
 
   it('puts the daily update button on today only', () => {
@@ -81,6 +82,7 @@ describe('WeekTable', () => {
     expect(screen.queryAllByRole('spinbutton').length).toBe(0);
     expect(screen.queryByRole('button', { name: 'Split evenly' })).toBeNull();
     expect(screen.queryByRole('button', { name: /update/i })).toBeNull();
+    expect(screen.queryByText('200')).toBeNull(); // an unplanned day is not shown as its even share
   });
 
   it('still renders every day when there is no goal', () => {
@@ -99,6 +101,6 @@ describe('WeekTable', () => {
     fireEvent.click(btn);
     expect(onSaveSplit).toHaveBeenCalledTimes(1);
     expect(btn.getAttribute('aria-busy')).toBe('true');
-    expect((screen.getByLabelText('Bids planned for Tue, Dec 15') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Bids planned for Tue, Dec 15') as HTMLInputElement).readOnly).toBe(true);
   });
 });
