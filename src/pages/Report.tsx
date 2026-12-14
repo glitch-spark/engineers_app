@@ -3,11 +3,12 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import useSWR, { useSWRConfig } from 'swr';
 import PageHeader from '../components/PageHeader';
 import DayPanel from '../components/report/DayPanel';
-import DayRow from '../components/report/DayRow';
 import SetupGrid from '../components/report/SetupGrid';
 import TeamTable from '../components/report/TeamTable';
 import WeekPanel from '../components/report/WeekPanel';
-import WeekGoalCard from '../components/report/WeekGoalCard';
+import WeekGoalStrip from '../components/report/WeekGoalStrip';
+import WeekTable from '../components/report/WeekTable';
+import WeekTodos from '../components/report/WeekTodos';
 import WeekStepper from '../components/WeekStepper';
 import { ErrorState } from '../components/states';
 import { useConfirmDialog } from '../components/useConfirmDialog';
@@ -74,12 +75,9 @@ export default function ReportPage() {
   const daysKey = ['day-plans', week, who];
   // A week step keeps the shown week on screen (dimmed) until the next one is in: no skeleton flash, nothing moves.
   const weekQuery = useSWR(showBoard ? weekKey : null, () => api.getWeekPlan(week, viewUser, today), { keepPreviousData: true });
-  const daysQuery = useSWR(showBoard ? daysKey : null, () => api.getDayPlans(week, viewUser), { keepPreviousData: true });
   const weekStale = weekQuery.isLoading && !!weekQuery.data;
   // After a failed step to another week or person SWR still holds the previous one's data: not the asked answer.
   const weekCurrent = useDataFor(weekKey, weekQuery.data);
-  const daysCurrent = useDataFor(daysKey, daysQuery.data);
-  const daysStale = daysQuery.isLoading && !!daysQuery.data;
 
   // Admins land on the team table (no `view` needed); staff ask for it with `view=team`.
   const teamLink = isAdmin ? `/plans?week=${week}` : `/plans?week=${week}&view=team`;
@@ -90,6 +88,14 @@ export default function ReportPage() {
   const refresh = () => {
     mutate(weekKey);
     mutate(daysKey);
+  };
+
+  // `dayBids` replaces the stored map: send the person's whole map (never padded with zeros) and keep every other list.
+  const saveSplit = async (dayBids: Record<string, number>) => {
+    const w = weekQuery.data;
+    if (!w) return;
+    await api.putWeekPlan(week, { goal: w.goal, routines: w.routines, weeklyGoals: w.weeklyGoals, recapNotes: w.recapNotes, dayBids });
+    refresh();
   };
 
   // The names for "Viewing <name>", for everyone (staff open teammates' boards too).
@@ -107,7 +113,7 @@ export default function ReportPage() {
           onNext={() => void goWeek(dateParam(addDays(monday, 7)))}
           canNext={canGoNext}
           onThisWeek={week !== dateParam(currentMonday) ? () => void goWeek(null) : undefined}
-          loading={showBoard && (weekStale || daysStale)}
+          loading={showBoard && weekStale}
         />
         {setup ? (
           <Link
@@ -169,33 +175,11 @@ export default function ReportPage() {
               {Array.from({ length: 4 }, (_, i) => <div key={i} aria-hidden="true" className="skeleton h-8 w-full animate-pulse" />)}
             </div>
           ) : (
-            <div className="refresh-region" aria-busy={weekStale || undefined} {...inertWhile(weekStale)}>
-              <WeekGoalCard week={weekQuery.data} canEdit={!readOnly} adminEdit={isAdmin && !!viewUser} today={today} onOpen={() => setWeekOpen(true)} onOpenDay={setOpenDay} />
+            <div className="refresh-region space-y-4" aria-busy={weekStale || undefined} {...inertWhile(weekStale)}>
+              <WeekGoalStrip week={weekQuery.data} today={today} />
+              <WeekTable week={weekQuery.data} today={today} readOnly={readOnly} onSaveSplit={saveSplit} onOpenDay={setOpenDay} />
+              <WeekTodos week={weekQuery.data} readOnly={readOnly} onOpen={() => setWeekOpen(true)} />
             </div>
-          )}
-
-          {daysQuery.error && (!daysQuery.data || !daysCurrent) ? (
-            <ErrorState title="Couldn't load the days" error={daysQuery.error} onRetry={() => void daysQuery.mutate()} retrying={daysQuery.isValidating} />
-          ) : !daysQuery.data ? (
-            <div className="panel space-y-2 p-4" aria-busy="true">
-              <span role="status" className="sr-only">Loading the days…</span>
-              {Array.from({ length: 6 }, (_, i) => <div key={i} aria-hidden="true" className="skeleton h-10 w-full animate-pulse" />)}
-            </div>
-          ) : (
-            <section className="panel refresh-region p-2" aria-label="Days" aria-busy={daysStale || undefined} {...inertWhile(daysStale)}>
-              <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                {daysQuery.data.days.map((day) => (
-                  <DayRow
-                    key={day.date}
-                    day={day}
-                    profiles={daysQuery.data?.profiles}
-                    today={today}
-                    canEdit={!readOnly}
-                    onOpen={() => setOpenDay(day.date)}
-                  />
-                ))}
-              </ul>
-            </section>
           )}
         </>
       )}
@@ -217,7 +201,7 @@ export default function ReportPage() {
         <WeekPanel
           weekStart={week}
           userId={viewUser}
-          mode={!viewUser ? 'own' : isAdmin ? 'admin' : 'view'}
+          mode={readOnly ? 'view' : 'own'}
           open
           onClose={() => setWeekOpen(false)}
           onSaved={refresh}
