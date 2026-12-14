@@ -34,7 +34,7 @@ export function goalTotals(goal: Pick<Counts, 'bidsSelf'>, satGoal?: SatGoal | n
 /** Mon-Fri share the weekday total (remainder on Friday); Saturday gets its own total. */
 export function evenSplit(goal: Pick<Counts, 'bidsSelf'>, satGoal: SatGoal | null | undefined, weekStart: string): Split {
   const t = goalTotals(goal, satGoal);
-  const weekday = Math.max(0, t.weekday);
+  const weekday = t.weekday;
   const share = Math.floor(weekday / 5);
   const out: Split = {};
   weekDates(weekStart).forEach((d, i) => {
@@ -68,7 +68,7 @@ export function leftToPlan(week: WeekPlan): Totals {
  *  0 when the person has planned nothing, so the caller falls back to elapsed days / 6.
  */
 export function paceShare(week: WeekPlan, today: string): number {
-  if (Object.keys(week.dayBids ?? {}).length === 0) return 0;
+  if (Object.keys(week.dayBids ?? {}).length === 0 && !week.days.some((d) => d.submitted)) return 0;
   const t = effectiveTargets(week);
   const dates = weekDates(week.weekStart);
   const total = sum(dates.map((d) => t[d]));
