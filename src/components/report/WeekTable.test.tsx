@@ -51,8 +51,13 @@ describe('WeekTable', () => {
   });
 
   it('warns, with an alert, when the split is over the goal', () => {
-    setup(week(1200, { dayBids: { [MON]: 1100 } }));
+    const { onSaveSplit } = setup(week(1200, { dayBids: { [MON]: 1100 } }));
     expect(screen.getByRole('alert').textContent).toBe('100 Mon–Fri bids over the goal');
+    // the warning never blocks saving: an over-goal day value still goes out
+    const input = screen.getByLabelText('Bids planned for Tue, Dec 15');
+    fireEvent.change(input, { target: { value: '500' } });
+    fireEvent.blur(input);
+    expect(onSaveSplit).toHaveBeenCalledWith({ [MON]: 1100, [TUE]: 500 });
   });
 
   it('keeps Saturday on its own counter', () => {
