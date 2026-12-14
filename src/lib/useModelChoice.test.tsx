@@ -6,14 +6,12 @@ import type { ReactNode } from 'react';
 
 const api = vi.hoisted(() => ({ listResumeModels: vi.fn(), listJobAppliesResumeModels: vi.fn() }));
 vi.mock('../api/endpoints', () => api);
-vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 
 import { useModelChoice } from './useModelChoice';
 
 const opt = (id: string, over: object = {}) => ({
   id, label: id, provider: 'anthropic', tier: 'balanced', bestFor: '', estCostUsd: 0.05, isDefault: false, recommended: false, tag: '', ...over,
 });
-// The list's default is the person's own (Account settings > Model settings) when they saved one.
 const LIST = { defaultId: 'opus', providers: [{ id: 'anthropic', label: 'Anthropic' }], models: [opt('haiku'), opt('sonnet'), opt('opus', { isDefault: true })] };
 
 const wrapper = ({ children }: { children: ReactNode }) => (
@@ -30,39 +28,27 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe.each(['resume', 'cover_letter', 'screening'] as const)('useModelChoice(%s)', (task) => {
-  it('starts on the list default, which is the account default', async () => {
-    const { result } = renderHook(() => useModelChoice(task), { wrapper });
-    await waitFor(() => expect(result.current.value).toBe('opus'));
+describe.each([
+  ['resume', undefined, 'opus'],
+  ['cover_letter', undefined, 'opus'],
+  ['screening', undefined, 'opus'],
+  ['judge', undefined, 'opus'],
+  ['resume', 'job_applies', 'haiku'],
+] as const)('useModelChoice(%s, %s)', (task, scope, byDefault) => {
+  it('a pick lasts until the page is reloaded, then the default is back; nothing is stored', async () => {
+    const first = renderHook(() => useModelChoice(task, scope), { wrapper });
+    await waitFor(() => expect(first.result.current.value).toBe(byDefault));
+    act(() => first.result.current.setValue('sonnet'));
+    expect(first.result.current.value).toBe('sonnet');
+    expect(localStorage.length).toBe(0);
+    first.unmount();
+    const again = renderHook(() => useModelChoice(task, scope), { wrapper });
+    await waitFor(() => expect(again.result.current.value).toBe(byDefault));
   });
 
-  it('keeps a pick for this visit only: nothing is stored, and a remembered pick is not read', async () => {
-    localStorage.setItem(`resume-model:u1:${task}`, 'haiku');
-    localStorage.setItem(`resume-model:v2:u1:${task}`, 'haiku');
-    const { result } = renderHook(() => useModelChoice(task), { wrapper });
-    await waitFor(() => expect(result.current.value).toBe('opus'));
-    act(() => result.current.setValue('sonnet'));
-    expect(result.current.value).toBe('sonnet');
-    expect(localStorage.getItem(`resume-model:u1:${task}`)).toBe('haiku'); // untouched
-  });
-});
-
-describe('useModelChoice where there is no account default', () => {
-  it('judge: remembers the pick', async () => {
-    const { result, unmount } = renderHook(() => useModelChoice('judge'), { wrapper });
-    await waitFor(() => expect(result.current.value).toBe('opus'));
-    act(() => result.current.setValue('sonnet'));
-    expect(localStorage.getItem('resume-model:u1:judge')).toBe('sonnet');
-    unmount();
-    const again = renderHook(() => useModelChoice('judge'), { wrapper });
-    await waitFor(() => expect(again.result.current.value).toBe('sonnet'));
-  });
-
-  it('Job Applies resume list: remembers the pick, apart from the Resume page', async () => {
-    const { result } = renderHook(() => useModelChoice('resume', 'job_applies'), { wrapper });
-    await waitFor(() => expect(result.current.value).toBe('haiku'));
-    act(() => result.current.setValue('sonnet'));
-    expect(localStorage.getItem('resume-model:u1:resume:job_applies')).toBe('sonnet');
-    expect(localStorage.getItem('resume-model:u1:resume')).toBeNull();
+  it('ignores a pick an older version stored', async () => {
+    localStorage.setItem(`resume-model:u1:${task}${scope ? `:${scope}` : ''}`, 'sonnet');
+    const { result } = renderHook(() => useModelChoice(task, scope), { wrapper });
+    await waitFor(() => expect(result.current.value).toBe(byDefault));
   });
 });

@@ -3,22 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import useSWR, { SWRConfig } from 'swr';
 
-const api = vi.hoisted(() => ({ getJobsSettings: vi.fn(), putJobsSettings: vi.fn(), listAccounts: vi.fn(), listJobAppliesResumeModels: vi.fn() }));
+const api = vi.hoisted(() => ({ getJobsSettings: vi.fn(), putJobsSettings: vi.fn(), listAccounts: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 
 import SettingsDrawer from './SettingsDrawer';
 import SettingsBar from './SettingsBar';
 
-const SETTINGS = { accountIds: ['a1'], resumeModel: null, minMatch: 80, defaults: { resumeModel: 'm1' } };
+const SETTINGS = { accountIds: ['a1'], minMatch: 80 };
 const ACCOUNTS = [
   { _id: 'a1', name: 'Alice Doe', region: 'US', styleTemplate: '<p>x</p>', resumes: [] },
   { _id: 'a2', name: 'Bob Ray', country: 'UK', styleTemplate: '', resumes: [{ id: 'r1', filename: 'a.pdf' }] },
   { _id: 'a3', name: 'Cy Lee', styleTemplate: '<p>x</p>', resumes: [{ id: 'r2', filename: 'b.pdf' }, { id: 'r3', filename: 'c.pdf' }] },
 ];
-const MODELS = { task: 'resume', defaultId: 'm1', providers: [], models: [
-  { id: 'm1', label: 'Claude A', estCostUsd: 0.04, isDefault: true },
-  { id: 'm2', label: 'Claude B', estCostUsd: null, isDefault: false },
-] };
 
 const renderDrawer = (onClose = vi.fn()) =>
   render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><SettingsDrawer open onClose={onClose} /></SWRConfig>);
@@ -27,7 +23,6 @@ beforeEach(() => {
   api.getJobsSettings.mockResolvedValue(SETTINGS);
   api.putJobsSettings.mockResolvedValue(SETTINGS);
   api.listAccounts.mockResolvedValue({ accounts: ACCOUNTS });
-  api.listJobAppliesResumeModels.mockResolvedValue(MODELS);
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -53,7 +48,7 @@ describe('SettingsDrawer', () => {
     fireEvent.click(screen.getByLabelText(/Bob Ray/));
     fireEvent.change(screen.getByLabelText('Minimum match'), { target: { value: '70' } });
     fireEvent.click(screen.getByText('Done'));
-    await waitFor(() => expect(api.putJobsSettings).toHaveBeenCalledWith({ accountIds: ['a2'], resumeModel: null, minMatch: 70 }));
+    await waitFor(() => expect(api.putJobsSettings).toHaveBeenCalledWith({ accountIds: ['a2'], minMatch: 70 }));
   });
 
   it('drops a saved profile that is no longer listed (archived) from the count and the save', async () => {
@@ -62,7 +57,7 @@ describe('SettingsDrawer', () => {
     await screen.findByText('Alice Doe');
     expect(await screen.findByText('1 of 3 selected')).toBeTruthy();
     fireEvent.click(screen.getByText('Done'));
-    await waitFor(() => expect(api.putJobsSettings).toHaveBeenCalledWith({ accountIds: ['a1'], resumeModel: null, minMatch: 80 }));
+    await waitFor(() => expect(api.putJobsSettings).toHaveBeenCalledWith({ accountIds: ['a1'], minMatch: 80 }));
   });
 
   it('Done refreshes the step tables too, not just the counts', async () => {
@@ -84,13 +79,11 @@ describe('SettingsDrawer', () => {
     expect(api.putJobsSettings).not.toHaveBeenCalled();
   });
 
-  it('marks the default model and has no cover-letter or screening selects', async () => {
+  it('has no model selects: the resume model is picked on the page', async () => {
     renderDrawer();
     await screen.findByText('Alice Doe');
-    expect(await screen.findByText(/Claude A \(default\)/)).toBeTruthy();
-    expect(screen.getAllByRole('combobox')).toHaveLength(1);
+    expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.getByText("Cover letters and application questions: per job, from the job's panel.")).toBeTruthy();
-    expect(api.listJobAppliesResumeModels).toHaveBeenCalled();
   });
 });
 

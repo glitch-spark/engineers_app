@@ -85,7 +85,8 @@ export default function Jobs() {
   const { data: settings, error: settingsError, mutate: retrySettings, isValidating: settingsLoading } = useSWR(['jobs-settings'], getJobsSettings);
   const { data: accounts } = useSWR(['jobs-profiles'], () => listAccounts({ limit: 200 }));
   const { data: models } = useSWR(['jobs-resume-models'], () => listJobAppliesResumeModels());
-  const modelId = settings && (settings.resumeModel ?? settings.defaults.resumeModel);
+  // This visit's pick for every tailor action on the page; not stored, so a reload starts on the default.
+  const [pickedModel, setPickedModel] = useState('');
 
   // Pills: Review = to review on the day. On Review (no Profile filter there) steps 2-5 are
   // the days list's live counts for the day (all profiles; refreshed after an approve). On a table step they are the
@@ -198,17 +199,16 @@ export default function Jobs() {
           <div className="space-y-4">
             {/* The settings line has its height before it loads, so the table under it doesn't jump. */}
             {step === 'ready' && (settings ? (
-              <SettingsBar settings={settings} profileCount={accounts?.accounts.length ?? 0}
-                modelLabel={models?.models.find((m) => m.id === modelId)?.label ?? modelId} onChange={() => setDrawer(true)} />
+              <SettingsBar settings={settings} profileCount={accounts?.accounts.length ?? 0} onChange={() => setDrawer(true)} />
             ) : settingsError ? (
               <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-700 dark:text-red-400">
-                Couldn't load your settings (profiles, model, minimum match).
+                Couldn't load your settings (profiles, minimum match).
                 <Button variant="outline" size="sm" busy={settingsLoading} busyLabel="Retrying…" onClick={() => void retrySettings()}>Retry</Button>
               </p>
             ) : <SkeletonText lines={1} className="h-8 max-w-xl py-2" />)}
             <StepTable key={tableKey} day={filterDay} step={API_STEP[step]} minMatch={settings?.minMatch ?? 80} profile={profile} leading={filters}
               discard={discard} filtered={!!profile} onClearFilters={clearFilters}
-              modelCostUsd={models?.models.find((m) => m.id === modelId)?.estCostUsd ?? null}
+              resumeModel={{ options: models?.models ?? [], value: pickedModel || (models?.defaultId ?? ''), onChange: setPickedModel }}
               onChanged={() => void mutate((k) => Array.isArray(k) && k[0] === 'jobs-days')} onCounts={onCounts} />
           </div>
         )}
