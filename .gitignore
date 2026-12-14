@@ -40,4 +40,4 @@ coverage/
 # Local Netlify folder
 .netlify
 # Vite temp config bundles (local only)
-vite.config.ts.timestamp-*
+vite.config.ts.timestamp-*.superpowers/

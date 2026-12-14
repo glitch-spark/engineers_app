@@ -65,8 +65,8 @@ describe('WeekTable', () => {
     const w = week(1200, { days: [day(MON, { submitted: true, goal: { ...counts, bidsSelf: 150 } })] });
     const { onSaveSplit } = setup(w);
     fireEvent.click(screen.getByRole('button', { name: 'Split evenly' }));
-    expect(onSaveSplit).toHaveBeenCalledWith(evenSplitRest(w))
-    expect(onSaveSplit.mock.calls[0][0]).not.toHaveProperty(MON);;
+    expect(onSaveSplit).toHaveBeenCalledWith(evenSplitRest(w));
+    expect(onSaveSplit.mock.calls[0][0]).not.toHaveProperty(MON);
   });
 
   it('puts the daily update button on today only', () => {
