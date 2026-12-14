@@ -155,11 +155,31 @@ describe('GoalGrid', () => {
     show(onDirty);
     await ready();
     expect(screen.queryByText('Unsaved changes')).toBeNull();
-    expect(saveBtn().disabled).toBe(true);
     expect(onDirty).not.toHaveBeenCalledWith(true);
     type('Ana Torres Interviews', '5');
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
+  });
+
+  it('lets the admin save untouched carry-over rows, and sends them', async () => {
+    serve([person('a', 'Ana Torres', { exists: false, goal: { bidsSelf: 700, bidsBidder: 300, interviewsSelf: 4 }, satGoal: { bidsSelf: 100, bidsBidder: null } })]);
+    show();
+    await ready();
     expect(saveBtn().disabled).toBe(false);
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(putTeamWeek).toHaveBeenCalled());
+    expect(putTeamWeek.mock.calls[0][1].map((r) => r.userId)).toEqual(['a']);
+  });
+
+  it('re-reads on focus while only untouched carry-over rows are present', async () => {
+    const draft = (bids: number) => [person('a', 'Ana Torres', { exists: false, goal: { bidsSelf: bids, bidsBidder: 0, interviewsSelf: 0 }, satGoal: { bidsSelf: 100, bidsBidder: null } })];
+    serve(draft(700));
+    show();
+    await ready();
+    expect(input('Ana Torres Bids Mon–Fri').value).toBe('600');
+    serve(draft(900));
+    fireEvent.focus(window);
+    await waitFor(() => expect(input('Ana Torres Bids Mon–Fri').value).toBe('800'));
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
   });
 
   it('says who has not planned their days yet', async () => {

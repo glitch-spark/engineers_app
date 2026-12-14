@@ -81,7 +81,7 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
     const fresh = cur.data?.users;
     if (!fresh) return;
     setBase(fresh);
-    setRows((r) => (fresh.some((u) => r[u.userId] && toSend(u, r[u.userId])) ? r : Object.fromEntries(fresh.map((u) => [u.userId, rowOf(u)]))));
+    setRows((r) => (dirty ? r : Object.fromEntries(fresh.map((u) => [u.userId, rowOf(u)]))));
   }, [cur.data]);
 
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
@@ -175,7 +175,7 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
         <span className={dirty ? 'badge-warning' : 'badge-success'}>{dirty ? 'Unsaved changes' : 'Saved'}</span>
         {prev.error && <span className="ml-auto text-xs text-muted">Last week couldn't be loaded.</span>}
         <Button variant="outline" className={prev.error ? '' : 'ml-auto'} disabled={saving || !prevUsers} title={prev.error ? "Last week couldn't be loaded." : undefined} onClick={copyLast}>Copy last week</Button>
-        <Button disabled={!dirty} busy={saving} busyLabel="Saving…" onClick={() => void save()}>Save goals</Button>
+        <Button disabled={sending.length === 0} busy={saving} busyLabel="Saving…" onClick={() => void save()}>Save goals</Button>
       </div>
 
       {(saveError || failedNames.length > 0) && (
