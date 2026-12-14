@@ -9,7 +9,7 @@ import Report from './Report';
 const auth = vi.hoisted(() => ({ role: 'staff' }));
 vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'u', role: auth.role } }) }));
 vi.mock('../lib/useFirstTeamMember', () => ({ useTeamLookup: () => ({ data: undefined }) }));
-vi.mock('../components/report/SetupGrid', async () => {
+vi.mock('../components/report/GoalGrid', async () => {
   const { useState } = await import('react');
   return {
     default: function Grid({ week, onDirtyChange }: { week: string; onDirtyChange?: (d: boolean) => void }) {
@@ -59,31 +59,31 @@ describe('Report ?day=', () => {
 });
 
 describe('Report view=setup', () => {
-  it('an admin sees "Plan the week" on the team table and view=setup renders the grid; staff with view=setup get their own board', () => {
+  it('an admin sees the goals link on the team table and view=setup renders the grid; staff with view=setup get their own board', () => {
     auth.role = 'admin';
     open('/plans?week=2026-11-23');
-    const link = screen.getByRole('link', { name: 'Plan the week' });
+    const link = screen.getByRole('link', { name: "Set the week's goals" });
     expect(link.getAttribute('href')).toBe('/plans?week=2026-11-23&view=setup');
     cleanup();
 
     open('/plans?week=2026-11-23&view=setup');
     expect(screen.getByText('grid 2026-11-23')).toBeTruthy();
     expect(screen.getByRole('link', { name: '← Team' }).getAttribute('href')).toBe('/plans?week=2026-11-23');
-    expect(screen.queryByRole('link', { name: 'Plan the week' })).toBeNull();
+    expect(screen.queryByRole('link', { name: "Set the week's goals" })).toBeNull();
     cleanup();
 
     auth.role = 'staff';
     open('/plans?week=2026-11-23&view=setup');
     expect(screen.queryByText(/^grid/)).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Plan the week' })).toBeNull();
+    expect(screen.queryByRole('link', { name: "Set the week's goals" })).toBeNull();
     expect(screen.getByRole('link', { name: 'My plan' }).getAttribute('aria-current')).toBe('page');
   });
 });
 
-describe('Report setup grid with unpublished edits', () => {
-  const question = () => screen.queryByRole('dialog', { name: 'Leave without publishing?' });
+describe('Report setup grid with unsaved edits', () => {
+  const question = () => screen.queryByRole('dialog', { name: 'Leave without saving?' });
   const answer = async (choice: 'Cancel' | 'Leave') => {
-    const dialog = await screen.findByRole('dialog', { name: 'Leave without publishing?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' });
     expect(dialog.textContent).toContain('Your changes to this week will be lost.');
     fireEvent.click(within(dialog).getByRole('button', { name: choice }));
     await waitFor(() => expect(question()).toBeNull());

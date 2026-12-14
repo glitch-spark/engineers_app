@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import useSWR, { useSWRConfig } from 'swr';
 import PageHeader from '../components/PageHeader';
 import DayPanel from '../components/report/DayPanel';
-import SetupGrid from '../components/report/SetupGrid';
+import GoalGrid from '../components/report/GoalGrid';
 import TeamTable from '../components/report/TeamTable';
 import WeekPanel from '../components/report/WeekPanel';
 import WeekGoalStrip from '../components/report/WeekGoalStrip';
@@ -21,7 +21,7 @@ import { useTeamLookup } from '../lib/useFirstTeamMember';
 import { useDataFor } from '../lib/useDataFor';
 
 const LEAVE = {
-  title: 'Leave without publishing?',
+  title: 'Leave without saving?',
   body: 'Your changes to this week will be lost.',
   confirmLabel: 'Leave',
   tone: 'danger',
@@ -46,10 +46,10 @@ export default function ReportPage() {
     isAdmin, userId: user?.id, user: params.get('user'), view: params.get('view'),
   });
   const today = dateParam(new Date());
-  // Admins plan everyone's week in one grid; anyone else asking for it gets their usual page.
+  // Admins set everyone's week goals in one grid; anyone else asking for it gets their usual page.
   const setup = isAdmin && teamView && params.get('view') === 'setup';
   const [gridDirty, setGridDirty] = useState(false);
-  // The grid remounts per week and unmounts off setup: unpublished edits would vanish silently, so ask first.
+  // The grid remounts per week and unmounts off setup: unsaved edits would vanish silently, so ask first.
   const mayLeave = async () => !setup || !gridDirty || confirm(LEAVE);
 
   const setParam = useCallback(
@@ -128,7 +128,7 @@ export default function ReportPage() {
             ← Team
           </Link>
         ) : isAdmin && teamView ? (
-          <Link to={`/plans?week=${week}&view=setup`} className="btn ml-auto text-sm">Plan the week</Link>
+          <Link to={`/plans?week=${week}&view=setup`} className="btn ml-auto text-sm">Set the week's goals</Link>
         ) : viewUser ? (
           <span className="ml-auto flex items-center gap-2 text-sm">
             <Link to={teamLink} className="link">← Team</Link>
@@ -156,7 +156,7 @@ export default function ReportPage() {
       </div>
 
       {setup ? (
-        <SetupGrid key={week} week={week} onDirtyChange={setGridDirty} />
+        <GoalGrid key={week} week={week} onDirtyChange={setGridDirty} />
       ) : !showBoard ? (
         // A row opens that person's board (read-only); the viewer's own row opens their own, editable one.
         <TeamTable week={week} onOpenUser={(id) => setParam({ user: id === user?.id ? null : id, view: null })} />

@@ -1,0 +1,269 @@
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import useSWR from 'swr';
+import * as api from '../../api/endpoints';
+import type { TeamWeekRowIn, TeamWeekUser } from '../../api/endpoints';
+import { friendlyMessage, notify } from '../../lib/notify';
+import { addDays, dateParam, parseDateParam } from '../../lib/reportWeek';
+import { goalTotals } from '../../lib/weekSplit';
+import ActionMenu from '../ActionMenu';
+import Button from '../Button';
+import { SkeletonTable } from '../LoadingSpinner';
+import Modal from '../Modal';
+import { EmptyState, ErrorState } from '../states';
+
+/** What the admin types per person, as text so a half-typed number stays on screen. */
+type Field = 'weekday' | 'sat' | 'bidder' | 'interviews';
+type Row = Record<Field, string>;
+type Rows = Record<string, Row>;
+
+const COLS: { field: Field; label: string }[] = [
+  { field: 'weekday', label: 'Bids Mon–Fri' },
+  { field: 'sat', label: 'Bids Saturday' },
+  { field: 'bidder', label: 'Bidder bids' },
+  { field: 'interviews', label: 'Interviews' },
+];
+const fmt = (n: number) => n.toLocaleString('en-US');
+const num = (s: string) => Math.max(0, Math.floor(Number(s)) || 0);
+const nameOf = (u: TeamWeekUser) => u.name || u.userId;
+
+const rowOf = (u: Pick<TeamWeekUser, 'goal' | 'satGoal'>): Row => {
+  const t = goalTotals(u.goal, u.satGoal);
+  return { weekday: String(t.weekday), sat: String(t.saturday), bidder: String(u.goal.bidsBidder), interviews: String(u.goal.interviewsSelf) };
+};
+const same = (a: Row, b: Row) => COLS.every(({ field }) => num(a[field]) === num(b[field]));
+const edited = (u: TeamWeekUser, r: Row) => !same(r, rowOf(u));
+/** Edited rows go, and so does a row with numbers but no saved plan; an empty one with no plan stays empty. */
+const toSend = (u: TeamWeekUser, r: Row) => edited(u, r) || (!u.exists && COLS.some(({ field }) => num(r[field]) > 0));
+
+/** Saturday is sent only when the admin changed it, or changed Mon–Fri while it was the implied even share
+ *  (the share moves with the total, so it is pinned at the number on screen). */
+function toRow(u: TeamWeekUser, r: Row): TeamWeekRowIn {
+  const was = goalTotals(u.goal, u.satGoal);
+  const [weekday, sat] = [num(r.weekday), num(r.sat)];
+  const row: TeamWeekRowIn = { userId: u.userId, goal: { bidsSelf: weekday + sat, bidsBidder: num(r.bidder), interviewsSelf: num(r.interviews) } };
+  if (sat !== was.saturday || (was.evenSat && weekday !== was.weekday)) row.satGoal = { bidsSelf: sat, bidsBidder: u.satGoal?.bidsBidder ?? null };
+  return row;
+}
+
+const planText = (u: TeamWeekUser) =>
+  !u.goal.bidsSelf && !u.goal.bidsBidder && !u.goal.interviewsSelf ? '—'
+    : u.plannedDays >= 6 ? 'All six days planned'
+      : u.plannedDays > 0 ? `${u.plannedDays} of 6 days planned` : 'No days planned yet';
+
+const TD = 'px-3 py-2 align-middle';
+const PIN = 'sticky left-0 z-10 bg-white dark:bg-zinc-950';
+const PIN_HEAD = 'sticky left-0 z-10 bg-zinc-50 dark:bg-zinc-900';
+
+/** Admin: the week's three numbers per person (bids Mon–Fri and Saturday, bidder bids, interviews), saved in one go. */
+export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirtyChange?: (dirty: boolean) => void }) {
+  const prevWeek = dateParam(addDays(parseDateParam(week) ?? new Date(), -7));
+  const [base, setBase] = useState<TeamWeekUser[] | null>(null);
+  const [rows, setRows] = useState<Rows>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [bulk, setBulk] = useState<{ col: (typeof COLS)[number]; value: string } | null>(null);
+  const bulkId = useId();
+
+  const users = base ?? [];
+  const sending = users.filter((u) => rows[u.userId] && toSend(u, rows[u.userId]));
+  const dirty = sending.length > 0;
+  const cur = useSWR(['team-week', week], () => api.getTeamWeek(week), { revalidateOnFocus: !dirty, revalidateOnReconnect: !dirty });
+  const prev = useSWR(['team-week', prevWeek], () => api.getTeamWeek(prevWeek), { revalidateOnFocus: false });
+  const prevUsers = prev.data?.users;
+
+  // A re-read replaces what is typed only when nothing is waiting to be saved (typed rows of a failed save stay).
+  useEffect(() => {
+    const fresh = cur.data?.users;
+    if (!fresh) return;
+    setBase(fresh);
+    setRows((r) => (fresh.some((u) => r[u.userId] && toSend(u, r[u.userId])) ? r : Object.fromEntries(fresh.map((u) => [u.userId, rowOf(u)]))));
+  }, [cur.data]);
+
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  if (cur.error && !cur.data) {
+    return <ErrorState title="Couldn't load the team" error={cur.error} onRetry={() => void cur.mutate()} retrying={cur.isValidating} />;
+  }
+  if (!base || !cur.data) {
+    return (
+      <div className="table-wrap p-4" aria-busy="true">
+        <span role="status" className="sr-only">Loading the week's goals…</span>
+        <SkeletonTable rows={5} />
+      </div>
+    );
+  }
+  if (!users.length) {
+    return <EmptyState title="No teammates yet" description="People show up here once an admin approves their account." />;
+  }
+
+  const rowFor = (u: TeamWeekUser) => rows[u.userId] ?? rowOf(u);
+  const setField = (id: string, f: Field, v: string) => setRows((r) => ({ ...r, [id]: { ...r[id], [f]: v.replace(/\D/g, '') } }));
+  const lastWeek = (u: TeamWeekUser) => prevUsers?.find((p) => p.userId === u.userId && p.exists);
+  const totals = (f: Field) => users.reduce((s, u) => s + num(rowFor(u)[f]), 0);
+
+  /** Applies `next` and offers to put the numbers back. */
+  const withUndo = (msg: string, next: Rows) => {
+    const before = rows;
+    setRows(next);
+    notify.action(msg, 'Undo', () => setRows(before));
+  };
+
+  const apply = (e: FormEvent) => {
+    e.preventDefault();
+    if (!bulk) return;
+    const n = String(num(bulk.value));
+    withUndo(`${bulk.col.label} set to ${fmt(Number(n))} for everyone`, Object.fromEntries(users.map((u) => [u.userId, { ...rowFor(u), [bulk.col.field]: n }])));
+    setBulk(null);
+  };
+
+  const copyLast = () =>
+    withUndo('Copied last week into every row', Object.fromEntries(users.map((u) => {
+      const p = lastWeek(u);
+      return [u.userId, p ? rowOf(p) : rowFor(u)];
+    })));
+
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    setSaveError(null);
+    const sent = sending.map((u) => toRow(u, rows[u.userId]));
+    try {
+      const res = await api.putTeamWeek(week, sent);
+      const failed = Object.fromEntries(res.results.filter((r) => !r.ok).map((r) => [r.userId, r.error || "Couldn't save this row."]));
+      const ok = new Map(sent.filter((r) => !failed[r.userId]).map((r) => [r.userId, r]));
+      // Rows that saved are the saved state now, so a retry does not send them again.
+      setBase((b) => (b ?? []).map((u) => {
+        const r = ok.get(u.userId);
+        return r ? { ...u, exists: true, goal: r.goal, satGoal: r.satGoal ?? u.satGoal } : u;
+      }));
+      setErrors(failed);
+      const names = users.filter((u) => failed[u.userId]).map(nameOf);
+      if (names.length) notify.warn(`Saved, except ${names.join(', ')}`);
+      else notify.success('Goals saved');
+      void cur.mutate();
+    } catch (e) {
+      setSaveError(friendlyMessage(e, 'Check your connection and try again.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const failedNames = users.filter((u) => errors[u.userId]).map(nameOf);
+
+  return (
+    <section className="space-y-3" aria-label="The week's goals">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className={dirty ? 'badge-warning' : 'badge-success'}>{dirty ? 'Unsaved changes' : 'Saved'}</span>
+        <Button variant="outline" className="ml-auto" disabled={saving || !prevUsers} onClick={copyLast}>Copy last week</Button>
+        <Button disabled={!dirty} busy={saving} busyLabel="Saving…" onClick={() => void save()}>Save goals</Button>
+      </div>
+
+      {(saveError || failedNames.length > 0) && (
+        <p className="break-words text-sm text-red-700 dark:text-red-400" role="alert">
+          {saveError ? <><span className="font-medium">Couldn't save the goals.</span> {saveError}</>
+            : <><span className="font-medium">Couldn't save {failedNames.join(', ')}.</span> Their numbers are still here: fix them and save again.</>}
+        </p>
+      )}
+
+      {/* Locked while saving: typing then would be lost to the re-read. */}
+      <fieldset disabled={saving} className="m-0 min-w-0 border-0 p-0">
+        <div className="table-wrap p-0">
+          <table className="w-full min-w-[760px] text-sm tabular-nums">
+            <thead className="table-head">
+              <tr>
+                <th scope="col" className={`px-4 py-2 text-left font-medium ${PIN_HEAD}`}>Person</th>
+                {COLS.map((c) => (
+                  <th key={c.field} scope="col" className="px-3 py-2 text-right font-medium">
+                    <ActionMenu label={`${c.label} column`} className="rounded px-1 hover:bg-zinc-100 focus-ring dark:hover:bg-zinc-800"
+                      items={[{ label: 'Set for everyone', onSelect: () => setBulk({ col: c, value: '' }) }]}>
+                      {c.label} ▾
+                    </ActionMenu>
+                  </th>
+                ))}
+                <th scope="col" className="px-3 py-2 text-right font-medium">Bids total</th>
+                <th scope="col" className="px-3 py-2 text-left font-medium">Their plan</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((u) => {
+                const r = rowFor(u);
+                const p = lastWeek(u);
+                const was = p ? rowOf(p) : null;
+                const t = goalTotals(u.goal, u.satGoal);
+                const evenHint = t.evenSat && t.saturday > 0 && !toRow(u, r).satGoal;
+                return (
+                  <tr key={u.userId}>
+                    <th scope="row" className={`${TD} ${PIN} text-left font-medium text-strong`}>
+                      <span className="block max-w-[10rem] truncate" title={nameOf(u)}>{nameOf(u)}</span>
+                      {errors[u.userId] && <span className="block whitespace-normal break-words text-xs font-normal text-red-700 dark:text-red-400">{errors[u.userId]}</span>}
+                    </th>
+                    {COLS.map((c) => {
+                      const changed = was && num(was[c.field]) !== num(r[c.field]);
+                      const hint = c.field === 'sat' && evenHint ? `${u.userId}-even` : undefined;
+                      return (
+                        <td key={c.field} className={`${TD} text-right ${changed ? 'bg-amber-50/70 dark:bg-amber-900/10' : ''}`} title={changed ? `Last week: ${num(was[c.field])}` : undefined}>
+                          <input
+                            type="text" inputMode="numeric" autoComplete="off" enterKeyHint="next"
+                            aria-label={`${nameOf(u)} ${c.label}`} aria-describedby={hint}
+                            className="input w-24 py-1 text-right"
+                            value={r[c.field]} onChange={(e) => setField(u.userId, c.field, e.target.value)}
+                          />
+                          {hint && <small id={hint} className="block text-micro text-muted">even split until edited</small>}
+                          {changed && <small className="block text-micro leading-tight text-amber-700 dark:text-amber-300">was {num(was[c.field])}</small>}
+                        </td>
+                      );
+                    })}
+                    <td className={`${TD} text-right text-strong`}>{fmt(num(r.weekday) + num(r.sat))}</td>
+                    <td className={`${TD} whitespace-nowrap text-muted`}>{planText(u)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-zinc-200 font-medium dark:border-zinc-800">
+                <th scope="row" className={`${TD} ${PIN} px-4 text-left text-strong`}>Team</th>
+                {COLS.map((c) => <td key={c.field} className={`${TD} text-right text-strong`}>{fmt(totals(c.field))}</td>)}
+                <td className={`${TD} text-right text-strong`}>{fmt(totals('weekday') + totals('sat'))}</td>
+                <td className={TD} />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </fieldset>
+      <p className="text-xs text-muted">Amber numbers changed since last week. Each person splits their own week into days.</p>
+
+      <Modal
+        open={!!bulk}
+        onClose={() => setBulk(null)}
+        title={bulk ? `${bulk.col.label} for everyone` : ''}
+        size="sm"
+        footer={<>
+          <Button variant="outline" onClick={() => setBulk(null)}>Cancel</Button>
+          <Button type="submit" form={bulkId} disabled={!bulk?.value}>Apply</Button>
+        </>}
+      >
+        <form id={bulkId} onSubmit={apply}>
+          <label className="block text-sm font-medium text-strong">
+            {bulk ? `${bulk.col.label} for everyone` : ''}
+            <input
+              type="text" inputMode="numeric" autoComplete="off" enterKeyHint="done"
+              className="input mt-1 text-right" value={bulk?.value ?? ''}
+              onChange={(e) => setBulk((b) => b && { ...b, value: e.target.value.replace(/\D/g, '') })}
+            />
+          </label>
+        </form>
+      </Modal>
+    </section>
+  );
+}

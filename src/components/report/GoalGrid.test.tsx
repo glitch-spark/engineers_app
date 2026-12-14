@@ -1,0 +1,185 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { SWRConfig } from 'swr';
+import * as api from '../../api/endpoints';
+import type { TeamWeekUser } from '../../api/endpoints';
+import GoalGrid from './GoalGrid';
+
+vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), getTeamWeek: vi.fn(), putTeamWeek: vi.fn() }));
+const toast = vi.hoisted(() => ({ action: vi.fn(), success: vi.fn(), warn: vi.fn() }));
+vi.mock('../../lib/notify', async (orig) => {
+  const real = await orig<typeof import('../../lib/notify')>();
+  return { ...real, notify: { ...real.notify, ...toast } };
+});
+const getTeamWeek = vi.mocked(api.getTeamWeek);
+const putTeamWeek = vi.mocked(api.putTeamWeek);
+
+const WEEK = '2026-11-23';
+const person = (userId: string, name: string, over: Partial<TeamWeekUser> = {}): TeamWeekUser => ({
+  userId, name, plannedDays: 0, exists: true, goal: { bidsSelf: 0, bidsBidder: 0, interviewsSelf: 0 }, satGoal: null, ...over,
+});
+// Mon–Fri 600 + 400, Saturday 100 + 100, bidder 300 + 200, interviews 4 + 2.
+const team = (): TeamWeekUser[] => [
+  person('a', 'Ana Torres', { plannedDays: 6, goal: { bidsSelf: 700, bidsBidder: 300, interviewsSelf: 4 }, satGoal: { bidsSelf: 100, bidsBidder: null } }),
+  person('b', 'Ben Ruiz', { plannedDays: 0, goal: { bidsSelf: 500, bidsBidder: 200, interviewsSelf: 2 }, satGoal: { bidsSelf: 100, bidsBidder: null } }),
+];
+const serve = (now: TeamWeekUser[], prev: TeamWeekUser[] = team()) =>
+  getTeamWeek.mockImplementation(async (w) => ({ weekStart: w, users: w === WEEK ? now : prev }));
+
+const show = (onDirtyChange?: (d: boolean) => void) =>
+  render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, focusThrottleInterval: 0 }}>
+      <GoalGrid week={WEEK} onDirtyChange={onDirtyChange} />
+    </SWRConfig>,
+  );
+const ready = () => screen.findByRole('rowheader', { name: /Ana Torres/ });
+const input = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
+const type = (name: string, value: string) => fireEvent.change(input(name), { target: { value } });
+const saveBtn = () => screen.getByRole('button', { name: 'Save goals' }) as HTMLButtonElement;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  serve(team());
+  putTeamWeek.mockImplementation(async (_w, rows) => ({ results: rows.map((r) => ({ userId: r.userId, ok: true, error: null })) }));
+});
+afterEach(cleanup);
+
+describe('GoalGrid', () => {
+  it('shows four number columns and the team totals', async () => {
+    show();
+    await ready();
+    expect(input('Ana Torres Bids Mon–Fri').value).toBe('600');
+    expect(input('Ana Torres Bids Saturday').value).toBe('100');
+    expect(input('Ana Torres Bidder bids').value).toBe('300');
+    expect(input('Ana Torres Interviews').value).toBe('4');
+    const team = within(screen.getByRole('rowheader', { name: 'Team' }).closest('tr') as HTMLElement);
+    expect(team.getAllByRole('cell').map((c) => c.textContent)).toEqual(['1,000', '200', '500', '6', '1,200', '']);
+    expect(screen.getByRole('columnheader', { name: 'Bids total' })).toBeTruthy();
+  });
+
+  it('shows an unedited Saturday share as the even split, and does not send it', async () => {
+    serve([person('a', 'Ana Torres', { goal: { bidsSelf: 600, bidsBidder: 0, interviewsSelf: 0 } })]);
+    show();
+    await ready();
+    expect(input('Ana Torres Bids Saturday').value).toBe('100');
+    expect(input('Ana Torres Bids Mon–Fri').value).toBe('500');
+    expect(screen.getByText('even split until edited')).toBeTruthy();
+    type('Ana Torres Interviews', '3');
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(putTeamWeek).toHaveBeenCalled());
+    const [, rows] = putTeamWeek.mock.calls[0];
+    expect(rows).toEqual([{ userId: 'a', goal: { bidsSelf: 600, bidsBidder: 0, interviewsSelf: 3 } }]);
+    expect('satGoal' in rows[0]).toBe(false);
+  });
+
+  it('marks a number that changed since last week', async () => {
+    const prev = team();
+    prev[0] = { ...prev[0], goal: { ...prev[0].goal, bidsSelf: 1000 } }; // Mon–Fri 900
+    serve(team(), prev);
+    show();
+    await ready();
+    const cell = input('Ana Torres Bids Mon–Fri').closest('td') as HTMLElement;
+    expect(within(cell).getByText('was 900')).toBeTruthy();
+    expect(cell.title).toBe('Last week: 900');
+    expect(screen.getAllByText(/^was /)).toHaveLength(1);
+  });
+
+  it('sets a column for everyone, and the change can be undone', async () => {
+    show();
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: /Bidder bids/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Set for everyone' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Bidder bids for everyone'), { target: { value: '150' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    expect(input('Ana Torres Bidder bids').value).toBe('150');
+    expect(input('Ben Ruiz Bidder bids').value).toBe('150');
+    expect(toast.action).toHaveBeenCalledTimes(1);
+    const [, label, undo] = toast.action.mock.calls[0];
+    expect(label).toBe('Undo');
+    undo();
+    await waitFor(() => expect(input('Ana Torres Bidder bids').value).toBe('300'));
+    expect(input('Ben Ruiz Bidder bids').value).toBe('200');
+  });
+
+  it('copies last week into every row', async () => {
+    const prev = [
+      person('a', 'Ana Torres', { goal: { bidsSelf: 350, bidsBidder: 50, interviewsSelf: 1 }, satGoal: { bidsSelf: 50, bidsBidder: null } }),
+      person('b', 'Ben Ruiz', { goal: { bidsSelf: 250, bidsBidder: 20, interviewsSelf: 9 }, satGoal: { bidsSelf: 50, bidsBidder: null } }),
+    ];
+    serve(team(), prev);
+    show();
+    await ready();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Copy last week' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy last week' }));
+    expect(input('Ana Torres Bids Mon–Fri').value).toBe('300');
+    expect(input('Ana Torres Bids Saturday').value).toBe('50');
+    expect(input('Ben Ruiz Bidder bids').value).toBe('20');
+    expect(input('Ben Ruiz Interviews').value).toBe('9');
+    expect(toast.action).toHaveBeenCalledWith(expect.any(String), 'Undo', expect.any(Function));
+  });
+
+  it('sends only the rows the admin edited', async () => {
+    show();
+    await ready();
+    type('Ben Ruiz Bidder bids', '250');
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(putTeamWeek).toHaveBeenCalledTimes(1));
+    expect(putTeamWeek).toHaveBeenCalledWith(WEEK, [{ userId: 'b', goal: { bidsSelf: 500, bidsBidder: 250, interviewsSelf: 2 } }]);
+  });
+
+  it('keeps typed numbers and names the person when a row fails', async () => {
+    putTeamWeek.mockImplementationOnce(async (_w, rows) => ({
+      results: rows.map((r) => (r.userId === 'a' ? { userId: 'a', ok: false, error: 'Locked' } : { userId: r.userId, ok: true, error: null })),
+    }));
+    show();
+    await ready();
+    type('Ana Torres Bids Mon–Fri', '1200');
+    type('Ben Ruiz Bidder bids', '250');
+    fireEvent.click(saveBtn());
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Ana Torres');
+    expect(alert.textContent).not.toContain('Ben Ruiz');
+    expect(input('Ana Torres Bids Mon–Fri').value).toBe('1200');
+    // retry: only the failed row goes again
+    await waitFor(() => expect(saveBtn().disabled).toBe(false));
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(putTeamWeek).toHaveBeenCalledTimes(2));
+    expect(putTeamWeek.mock.calls[1][1].map((r) => r.userId)).toEqual(['a']);
+  });
+
+  it('says who has not planned their days yet', async () => {
+    serve([...team(), person('c', 'Cy Lee', { plannedDays: 3, goal: { bidsSelf: 60, bidsBidder: 0, interviewsSelf: 0 } }), person('d', 'Di Ng', { exists: false })]);
+    show();
+    await ready();
+    const plan = (n: RegExp) => within(screen.getByRole('rowheader', { name: n }).closest('tr') as HTMLElement);
+    expect(plan(/Ana/).getByText('All six days planned')).toBeTruthy();
+    expect(plan(/Ben/).getByText('No days planned yet')).toBeTruthy();
+    expect(plan(/Cy/).getByText('3 of 6 days planned')).toBeTruthy();
+    expect(plan(/Di/).getByText('—')).toBeTruthy();
+  });
+
+  it('disables Save goals until something changes', async () => {
+    const dirty = vi.fn();
+    show(dirty);
+    await ready();
+    expect(saveBtn().disabled).toBe(true);
+    expect(screen.getByText('Saved')).toBeTruthy();
+    type('Ana Torres Interviews', '5');
+    expect(saveBtn().disabled).toBe(false);
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    expect(dirty).toHaveBeenLastCalledWith(true);
+    type('Ana Torres Interviews', '4');
+    expect(saveBtn().disabled).toBe(true);
+  });
+
+  it('shows the error state with Retry when the team read fails', async () => {
+    getTeamWeek.mockRejectedValueOnce(new Error('boom'));
+    show();
+    expect(await screen.findByText("Couldn't load the team")).toBeTruthy();
+    serve(team());
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await ready();
+  });
+});
