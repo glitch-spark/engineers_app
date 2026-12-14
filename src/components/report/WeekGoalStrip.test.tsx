@@ -45,4 +45,43 @@ describe('WeekGoalStrip', () => {
     expect(bar.getAttribute('aria-valuenow')).toBe('570');
     expect(bar.getAttribute('aria-valuemax')).toBe('1200');
   });
+
+  it('follows the planned pace, not elapsed days, once the person has planned', () => {
+    // Everything planned Mon-Tue: by Thursday the whole 1,200 is due (fallback would say 800).
+    render(<WeekGoalStrip week={week(1200, 570, { dayBids: { '2026-11-16': 600, '2026-11-17': 600 } })} today={THURSDAY} />);
+    expect(screen.getByText('630 behind')).toBeTruthy();
+  });
+
+  it('says Done when the goal is met', () => {
+    render(<WeekGoalStrip week={week(1200, 1200)} today={THURSDAY} />);
+    expect(screen.getByText('Done')).toBeTruthy();
+  });
+
+  it('says how many are to go before any day has passed', () => {
+    render(<WeekGoalStrip week={week(1200, 570)} today="2026-11-15" />);
+    expect(screen.getByText('630 to go')).toBeTruthy();
+    expect(screen.getByText('4 to go')).toBeTruthy();
+  });
+
+  it('keeps interviews done against a 0 goal, without a progress bar', () => {
+    const w = week(1200, 570, { goal: { ...counts, bidsSelf: 1200 }, done: { ...counts, bidsSelf: 570, interviewsSelf: 3 } });
+    render(<WeekGoalStrip week={w} today={THURSDAY} />);
+    expect(screen.getAllByRole('progressbar').length).toBe(1);
+    expect(screen.getByText('No goal set')).toBeTruthy();
+    expect(screen.getByText('3')).toBeTruthy();
+  });
+
+  it('shows what was done when there is no goal at all', () => {
+    render(<WeekGoalStrip week={week(0, 0, { done: { ...counts, bidsSelf: 5 } })} today={THURSDAY} />);
+    expect(screen.queryByText(/No goal for this week yet/)).toBeNull();
+    expect(screen.getByText('5')).toBeTruthy();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+
+  it('keeps aria-valuenow within aria-valuemax when over the goal', () => {
+    render(<WeekGoalStrip week={week(1200, 1300)} today={THURSDAY} />);
+    const bar = screen.getByRole('progressbar', { name: 'Bids' });
+    expect(bar.getAttribute('aria-valuenow')).toBe('1200');
+    expect(bar.getAttribute('aria-valuetext')).toBe('1,300 of 1,200');
+  });
 });
