@@ -125,8 +125,8 @@ function CopyBlock({ text, label, done, className = '', children }: {
 
 /**
  * A row of actions with the model they will use at its right: the name as plain text and a settings button that folds
- * the provider and model selects open and closed. Models are rarely switched, so it starts closed every time (nothing
- * is remembered between cards).
+ * the provider and model selects open and closed. Models are rarely switched, so the selects start closed every time;
+ * the model itself is the last one picked (see `useModelChoice`), so it is picked once, not on every card.
  */
 function ActionRow({ what, label, choice, disabled, children }: {
   /** "cover letter" / "answer": names the settings button. */
