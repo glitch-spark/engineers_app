@@ -8,7 +8,8 @@ const GROUPS: [string, string[]][] = [
     'postjobfree', 'careersite', 'omnijobs', 'iitjobs']],
   ['Remote-only boards', ['remoterocketship', 'remotewlb', 'himalayas', 'remoteyeah', 'jobgether', 'remotejobsfinder', 'tryremotely',
     'weworkremotely', 'findmyremote', 'remotejobs', 'remotearmy', 'jobicy', '4dayweek', 'remotive', 'jobspresso', 'workingnomads',
-    'rubyonremote', 'realworkfromanywhere', 'wearedistributed', 'hubstafftalent']],
+    'rubyonremote', 'realworkfromanywhere', 'wearedistributed', 'hubstafftalent',
+    'dailyremote', 'remotefront', 'remotecom', 'remoteco', 'arcdev']],
   ['Company career sites (ATS)', ['workable', 'greenhouse', 'ashby', 'lever', 'smartrecruiters']],
   ['Startup & AI boards', ['startupjobs', 'aijobs', 'jobanni', 'up2staff', 'techjobsforgood']],
 ];
