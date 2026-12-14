@@ -18,13 +18,49 @@ test('a split over the goal reports a negative', () => {
 });
 
 test('a null Saturday share reads as the even Mon-Sat split, not 0', () => {
-  const t = goalTotals({ bidsSelf: 1200 }, null);
-  assert.deepEqual([t.saturday, t.weekday, t.evenSat], [200, 1000, true]);
+  const t = goalTotals({ bidsSelf: 1000 }, null);
+  assert.deepEqual([t.saturday, t.weekday, t.evenSat], [167, 833, true]);
+  assert.deepEqual(goalTotals({ bidsSelf: 0 }, null), { saturday: 0, weekday: 0, week: 0, evenSat: true });
 });
 
+const posted = (date, bids) => ({ date, submitted: true, goal: { bidsSelf: bids } });
+const unposted = (date, bids) => ({ date, submitted: false, goal: { bidsSelf: bids } });
+
 test('a posted day counts its frozen target, not the stored split', () => {
-  const w = week({ dayBids: { '2026-12-14': 250 }, days: [{ date: '2026-12-14', submitted: true, goal: { bidsSelf: 300 } }] });
+  const w = week({ dayBids: { '2026-12-14': 250, '2026-12-15': 250 }, days: [posted('2026-12-14', 300), unposted('2026-12-15', 999)] });
   assert.equal(effectiveTargets(w)['2026-12-14'], 300);
+  assert.equal(effectiveTargets(w)['2026-12-15'], 250);
+});
+
+test('a posted day goes through left to plan, so the footer agrees with the row', () => {
+  const w = week({ dayBids: { '2026-12-14': 250 }, days: [posted('2026-12-14', 300)] });
+  assert.deepEqual(leftToPlan(w), { weekday: 700, saturday: 200 });
+});
+
+test('an empty split is the even fallback in the targets and leaves nothing to plan', () => {
+  const w = week({ dayBids: {} });
+  assert.deepEqual(effectiveTargets(w), { '2026-12-14': 200, '2026-12-15': 200, '2026-12-16': 200, '2026-12-17': 200, '2026-12-18': 200, '2026-12-19': 200 });
+  assert.deepEqual(leftToPlan(w), { weekday: 0, saturday: 0 });
+});
+
+test('a null Saturday share is the even share through the targets and left to plan', () => {
+  const w = week({ goal: { bidsSelf: 1000 }, satGoal: null, dayBids: { '2026-12-14': 100, '2026-12-19': 100 } });
+  assert.equal(effectiveTargets(w)['2026-12-19'], 100);
+  assert.deepEqual(leftToPlan(w), { weekday: 733, saturday: 67 });
+  assert.equal(effectiveTargets(week({ goal: { bidsSelf: 1000 }, satGoal: null }))['2026-12-19'], 167);
+});
+
+test('a Saturday share over the goal is clamped to the goal', () => {
+  const t = goalTotals({ bidsSelf: 100 }, { bidsSelf: 200 });
+  assert.deepEqual([t.saturday, t.weekday], [100, 0]);
+  const s = evenSplit({ bidsSelf: 100 }, { bidsSelf: 200 }, WEEK);
+  assert.equal(Object.values(s).reduce((a, b) => a + b, 0), 100);
+});
+
+test('an even split with no Saturday goal gives Saturday its even share', () => {
+  const s = evenSplit({ bidsSelf: 1000 }, null, WEEK);
+  assert.equal(s['2026-12-19'], 167);
+  assert.equal(s['2026-12-18'], 833 - 4 * 166);
 });
 
 test('an even split gives the remainder to Friday', () => {
@@ -32,7 +68,7 @@ test('an even split gives the remainder to Friday', () => {
 });
 
 test('an even split puts the Saturday total on Saturday', () => {
-  assert.equal(evenSplit({ bidsSelf: 1200 }, { bidsSelf: 200 }, WEEK)['2026-12-19'], 200);
+  assert.equal(evenSplit({ bidsSelf: 1200 }, { bidsSelf: 300 }, WEEK)['2026-12-19'], 300);
 });
 
 test('with no Saturday share the whole total spreads Mon-Fri', () => {
@@ -42,15 +78,19 @@ test('with no Saturday share the whole total spreads Mon-Fri', () => {
 });
 
 const plan = { '2026-12-14': 250, '2026-12-15': 250, '2026-12-16': 200, '2026-12-17': 150, '2026-12-18': 150, '2026-12-19': 200 };
-const goal = { bidsSelf: 1200 };
-const sat = { bidsSelf: 200 };
 
 test('pace is the planned share due by tonight', () => {
-  assert.equal(Math.round(paceShare(plan, goal, sat, WEEK, '2026-12-16') * 100), 58);
+  assert.equal(Math.round(paceShare(week({ dayBids: plan }), '2026-12-16') * 100), 58);
+});
+
+test('pace counts a posted day at its frozen target', () => {
+  const w = week({ dayBids: plan, days: [posted('2026-12-14', 450)] }); // 450+250+200 of 1400
+  assert.equal(Math.round(paceShare(w, '2026-12-16') * 100), 64);
 });
 
 test('pace is 0 when nothing is planned', () => {
-  assert.equal(paceShare({}, goal, sat, WEEK, '2026-12-16'), 0);
+  assert.equal(paceShare(week({ dayBids: {} }), '2026-12-16'), 0);
+  assert.equal(paceShare(week({ dayBids: undefined }), '2026-12-16'), 0);
 });
 
 test('week dates are the six working days', () => {

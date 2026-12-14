@@ -733,7 +733,8 @@ export interface WeekPlan {
   /** @deprecated Every person plans their own week now; kept for one release. */
   plansOwnWeek: boolean;
   /** ISO date (Mon-Sat) -> planned bids; `{}` = the even Mon-Sat split. */
-  dayBids: Record<string, number>;
+  /** Missing from an older server. */
+  dayBids?: Record<string, number>;
   /** Each routine's state per day of the week, as Home's grid. Missing from an older server. */
   routineDays?: DashboardRoutineRow[];
   /** Missing from an older server. */

@@ -18,7 +18,7 @@ export function weekDates(weekStart: string): string[] {
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
 /** Mon-Fri and Saturday totals of a split; missing days count 0. */
-export function plannedTotals(dayBids: Split, weekStart: string): Totals {
+function plannedTotals(dayBids: Split, weekStart: string): Totals {
   const v = weekDates(weekStart).map((d) => dayBids[d] ?? 0);
   return { weekday: sum(v.slice(0, 5)), saturday: v[5] };
 }
@@ -26,7 +26,8 @@ export function plannedTotals(dayBids: Split, weekStart: string): Totals {
 /** The week goal's Mon-Fri / Saturday totals. A null Saturday is the even Mon-Sat split, never 0. */
 export function goalTotals(goal: Pick<Counts, 'bidsSelf'>, satGoal?: SatGoal | null) {
   const sat = satGoal?.bidsSelf;
-  const saturday = sat ?? Math.ceil(goal.bidsSelf / 6);
+  // Clamped into [0, total] like the server, so the days never sum to more than the goal.
+  const saturday = Math.max(0, Math.min(sat ?? Math.ceil(goal.bidsSelf / 6), goal.bidsSelf));
   return { weekday: goal.bidsSelf - saturday, saturday, week: goal.bidsSelf, evenSat: sat == null };
 }
 
@@ -46,11 +47,12 @@ export function evenSplit(goal: Pick<Counts, 'bidsSelf'>, satGoal: SatGoal | nul
  *  An empty `dayBids` is the even split; once the person has planned any day, an unplanned day is 0.
  */
 export function effectiveTargets(week: WeekPlan): Split {
-  const even = Object.keys(week.dayBids).length === 0 ? evenSplit(week.goal, week.satGoal, week.weekStart) : null;
+  const bids = week.dayBids ?? {}; // missing from an older server
+  const even = Object.keys(bids).length === 0 ? evenSplit(week.goal, week.satGoal, week.weekStart) : null;
   const out: Split = {};
   for (const d of weekDates(week.weekStart)) {
     const posted = week.days.find((x) => x.date === d && x.submitted);
-    out[d] = posted ? posted.goal.bidsSelf : week.dayBids[d] ?? even?.[d] ?? 0;
+    out[d] = posted ? posted.goal.bidsSelf : bids[d] ?? even?.[d] ?? 0;
   }
   return out;
 }
@@ -62,11 +64,14 @@ export function leftToPlan(week: WeekPlan): Totals {
   return { weekday: g.weekday - p.weekday, saturday: g.saturday - p.saturday };
 }
 
-/** Share of the planned week due by the end of `today`; 0 when nothing is planned. */
-// `_goal` and `_satGoal` are in the signature for callers' symmetry; the share is of what was planned.
-export function paceShare(dayBids: Split, _goal: unknown, _satGoal: unknown, weekStart: string, today: string): number {
-  const dates = weekDates(weekStart);
-  const total = sum(dates.map((d) => dayBids[d] ?? 0));
+/** Share of the planned week due by the end of `today`, counting posted days at their frozen target.
+ *  0 when the person has planned nothing, so the caller falls back to elapsed days / 6.
+ */
+export function paceShare(week: WeekPlan, today: string): number {
+  if (Object.keys(week.dayBids ?? {}).length === 0) return 0;
+  const t = effectiveTargets(week);
+  const dates = weekDates(week.weekStart);
+  const total = sum(dates.map((d) => t[d]));
   if (total <= 0) return 0;
-  return sum(dates.filter((d) => d <= today).map((d) => dayBids[d] ?? 0)) / total;
+  return sum(dates.filter((d) => d <= today).map((d) => t[d])) / total;
 }
