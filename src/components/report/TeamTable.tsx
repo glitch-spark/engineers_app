@@ -65,11 +65,11 @@ export default function TeamTable({ week, onOpenUser }: { week: string; onOpenUs
           {data.users.map((row) => {
             const log = lastLog(row, week);
             return (
-              <tr key={row.userId} className="table-row reveal-scope">
+              <tr key={row.userId} className="table-row">
                 {/* A real button opens the person; its ::after covers this pinned (sticky = positioned) cell only, so the row itself is not clickable. */}
                 <th scope="row" className={`px-4 py-2 text-left font-medium ${PIN}`}>
                   <button type="button" onClick={() => onOpenUser(row.userId)}
-                    className="text-left text-strong underline-offset-2 hover:underline focus-visible:outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-sky-600 dark:focus-visible:after:ring-sky-400">
+                    className="text-left text-strong underline-offset-2 hover:underline focus-visible:outline-0 after:absolute after:inset-0 after:content-[''] focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-sky-600 dark:focus-visible:after:outline-sky-400">
                     {row.name || row.email}
                   </button>
                   {!row.hasWeeklyPlan && <span className="ml-2 text-xs font-normal text-muted">no week goals</span>}
