@@ -91,7 +91,7 @@ describe('Application questions box', () => {
       expect(screen.getByText('Haiku 5.5')).toBeTruthy();
     });
 
-    it('a remembered pick is not read any more: the cover letter and answer models start on the account default', async () => {
+    it('a remembered pick is not read any more: the cover letter and answer models start on the default', async () => {
       localStorage.setItem('resume-model:u1:cover_letter', 'opus');
       localStorage.setItem('resume-model:u1:screening', 'opus');
       renderBox();

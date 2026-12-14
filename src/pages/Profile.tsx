@@ -13,7 +13,6 @@ import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import Select from '../components/Select';
 import Tabs from '../components/Tabs';
-import ModelSettingsCard from '../components/profile/ModelSettingsCard';
 import { Avatar } from '../components/NameWithAvatar';
 import { ErrorState } from '../components/states';
 import { SkeletonCard, SkeletonText } from '../components/LoadingSpinner';
@@ -43,7 +42,6 @@ const PROFILE_KEY = 'preferences-profile';
 const ACCOUNT_TABS = [
   { key: 'profile', label: 'Profile' },
   { key: 'slack', label: 'Slack' },
-  { key: 'models', label: 'Model settings' },
 ];
 const TAB_KEYS = ACCOUNT_TABS.map((t) => t.key);
 
@@ -543,9 +541,6 @@ export default function ProfilePage() {
         </div>
         <div hidden={tab !== 'slack'}>
           <SlackAlertsCard />
-        </div>
-        <div hidden={tab !== 'models'}>
-          <ModelSettingsCard />
         </div>
       </Tabs>
     </div>

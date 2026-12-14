@@ -20,9 +20,14 @@ const prof = (name: string, state: string, extra = {}) => ({ accountId: name, na
 const job = (id: string, company: string, profiles: unknown[]) => ({ rowId: id, url: `https://x/${id}`, company, title: 'Engineer', location: 'Remote', postedDate: null, companySize: null, checks: [], topScore: 80, origin: 'scrape', hidden: false, profiles });
 const page = (items: unknown[], hidden = 0) => ({ runId: 'r1', minMatch: 80, items, counts: { ready: items.length, tailored: 0, applied: 0, hidden } });
 
+const opt = (id: string, label: string, estCostUsd: number, isDefault = false) =>
+  ({ id, label, provider: 'anthropic', tier: 'budget', bestFor: '', estCostUsd, isDefault, recommended: false, tag: '' }) as const;
+const MODEL = { options: [opt('luna', 'GPT-6 Luna', 0.02), opt('haiku', 'Haiku 5.5', 0.05, true)], value: 'haiku', onChange: vi.fn() };
+const NO_MODEL = { options: [], value: '', onChange: vi.fn() };
+
 const renderTable = (step: 'ready' | 'tailored' | 'ready_to_apply' | 'applied' = 'ready', onChanged = vi.fn()) => render(
   <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-    <StepTable day="2026-12-07" runId="r1" step={step} minMatch={80} modelCostUsd={0.05} onChanged={onChanged} />
+    <StepTable day="2026-12-07" runId="r1" step={step} minMatch={80} resumeModel={MODEL} onChanged={onChanged} />
   </SWRConfig>,
 );
 /** A row opens its job through a real button stretched over the row (no click handler on the <tr>). */
@@ -38,6 +43,32 @@ beforeEach(() => {
   api.setJobRowHidden.mockResolvedValue({ rowId: 'a', hidden: true });
 });
 afterEach(() => { noCoverLetter(); cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
+
+describe('resume model', () => {
+  it('starts on the default, and a pick goes to the page', async () => {
+    renderTable();
+    const select = await screen.findByRole('combobox', { name: 'Resume model' }) as HTMLSelectElement;
+    expect(select.value).toBe('haiku');
+    expect(screen.getByRole('option', { name: 'Haiku 5.5 (default)' })).toBeTruthy();
+    fireEvent.change(select, { target: { value: 'luna' } });
+    expect(MODEL.onChange).toHaveBeenCalledWith('luna');
+  });
+
+  it('is only on To tailor', async () => {
+    renderTable('tailored');
+    await screen.findByText(/Download all/);
+    expect(screen.queryByRole('combobox', { name: 'Resume model' })).toBeNull();
+  });
+
+  it('without a model list the server picks: the select is off and no model is sent', async () => {
+    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <StepTable day="2026-12-07" runId="r1" step="ready" minMatch={80} resumeModel={NO_MODEL} onChanged={vi.fn()} />
+    </SWRConfig>);
+    expect((await screen.findByRole('combobox', { name: 'Resume model' }) as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /^Tailor all/ }));
+    await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a', 'b'], dryRun: true }));
+  });
+});
 
 describe('StepTable', () => {
   it('tags a reposted job "Employer hidden" next to the company', async () => {
@@ -62,7 +93,7 @@ describe('StepTable', () => {
     expect(await screen.findByRole('region', { name: 'Ana profile' })).toBeTruthy();
     api.listJobRows.mockResolvedValue(page([job('b', 'Beta', [prof('Raj', 'fixed', { score: 90 })])])); // 'a' leaves the tab
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tailor' }));
-    await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a'] }));
+    await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a'], resumeModel: 'haiku' }));
     // the row leaves this tab after tailoring, yet the panel stays on it
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Engineer at Acme' })).toBeNull());
     expect(screen.getByRole('dialog')).toBeTruthy();
@@ -142,7 +173,7 @@ describe('StepTable', () => {
     api.listJobRows.mockResolvedValue(page([job('a', 'Acme', [prof('Ana', 'needs_tailor')]), job('b', 'Beta', [prof('Raj', 'tailoring')])]));
     renderTable();
     fireEvent.click(await screen.findByRole('button', { name: 'Tailor' }));
-    await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a'] }));
+    await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a'], resumeModel: 'haiku' }));
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Tailoring…' })).toHaveLength(1)); // b, still tailoring on the server
     expect((screen.getByRole('button', { name: 'Tailoring…' }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -151,18 +182,18 @@ describe('StepTable', () => {
     renderTable();
     fireEvent.click(await screen.findByLabelText('Select Beta'));
     fireEvent.click(screen.getByRole('button', { name: 'Tailor 1' }));
-    await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['b'] }));
+    await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['b'], resumeModel: 'haiku' }));
   });
 
   it('Tailor all shows the dry-run count and cost and queues only after confirm', async () => {
     renderTable();
     fireEvent.click(await screen.findByRole('button', { name: 'Tailor all 2' }));
-    expect(await screen.findByText('Tailor 2 resumes for 2 jobs · about $0.10')).toBeTruthy();
+    expect(await screen.findByText('Tailor 2 resumes for 2 jobs with Haiku 5.5 · about $0.10')).toBeTruthy();
     expect(api.tailorAllJobApplies).toHaveBeenCalledTimes(1);
-    expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a', 'b'], dryRun: true });
+    expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a', 'b'], dryRun: true, resumeModel: 'haiku' });
     fireEvent.click(screen.getByRole('button', { name: 'Tailor 2 resumes' }));
     await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledTimes(2));
-    expect(api.tailorAllJobApplies).toHaveBeenLastCalledWith('r1', { rowIds: ['a', 'b'] });
+    expect(api.tailorAllJobApplies).toHaveBeenLastCalledWith('r1', { rowIds: ['a', 'b'], resumeModel: 'haiku' });
   });
 
   it('Download saves the selected rows; Download all saves every row', async () => {
@@ -263,7 +294,7 @@ describe('StepTable', () => {
     it('drops the selection when the day changes', async () => {
       const at = (day: string) => (
         <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-          <StepTable day={day} runId="r1" step="tailored" minMatch={80} modelCostUsd={0.05} onChanged={vi.fn()} />
+          <StepTable day={day} runId="r1" step="tailored" minMatch={80} resumeModel={MODEL} onChanged={vi.fn()} />
         </SWRConfig>);
       const { rerender } = render(at('2026-12-07'));
       await selectAll();
@@ -362,7 +393,7 @@ describe('StepTable', () => {
     expect(info).toHaveBeenLastCalledWith('Daily limit reached · 3 not queued');
     api.tailorAllJobApplies.mockResolvedValue({ queued: 1, skippedCap: 2, skipped: 0 });
     fireEvent.click(screen.getByRole('button', { name: 'Tailor all 2' }));
-    expect(await screen.findByText('Tailor 1 resume for 2 jobs · about $0.05 · 2 not queued (daily limit)')).toBeTruthy();
+    expect(await screen.findByText('Tailor 1 resume for 2 jobs with Haiku 5.5 · about $0.05 · 2 not queued (daily limit)')).toBeTruthy();
     info.mockRestore();
   });
 
@@ -535,7 +566,7 @@ describe('StepTable', () => {
     const onClear = vi.fn();
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-        <StepTable day="2026-12-07" step="applied" minMatch={80} modelCostUsd={null} onChanged={vi.fn()} filtered onClearFilters={onClear} />
+        <StepTable day="2026-12-07" step="applied" minMatch={80} resumeModel={NO_MODEL} onChanged={vi.fn()} filtered onClearFilters={onClear} />
       </SWRConfig>,
     );
     expect(await screen.findByText(/No jobs match these filters/)).toBeTruthy();
@@ -545,7 +576,7 @@ describe('StepTable', () => {
 
   async function dirtyPanel(step: 'ready' | 'tailored' = 'ready', extraItems: unknown[] = []) {
     const { useDiscardGuard } = await import('../jobScraper/useDiscardGuard');
-    function Page() { const d = useDiscardGuard(); return <><StepTable day="2026-12-07" step={step} minMatch={80} modelCostUsd={null} onChanged={vi.fn()} discard={d} />{d.dialog}</>; }
+    function Page() { const d = useDiscardGuard(); return <><StepTable day="2026-12-07" step={step} minMatch={80} resumeModel={NO_MODEL} onChanged={vi.fn()} discard={d} />{d.dialog}</>; }
     api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
     api.getJobRow.mockImplementation(async (id: string) => job(id, id === 'a' ? 'Acme' : 'Beta', [prof('Ana', 'tailored', { tailoredJobId: 't' }), prof('Raj', 'tailored', { tailoredJobId: 't2' })]));
     api.getResumeJob.mockResolvedValue({ _id: 't', status: 'completed', screeningPairs: [], coverLetterText: '' });
@@ -570,7 +601,7 @@ describe('StepTable', () => {
 
   it('unsaved work in the panel (description edit, pasted questions): another row asks "Discard changes?" first', async () => {
     const { useDiscardGuard } = await import('../jobScraper/useDiscardGuard');
-    function Page() { const d = useDiscardGuard(); return <><StepTable day="2026-12-07" runId="r1" step="ready" minMatch={80} modelCostUsd={null} onChanged={vi.fn()} discard={d} />{d.dialog}</>; }
+    function Page() { const d = useDiscardGuard(); return <><StepTable day="2026-12-07" runId="r1" step="ready" minMatch={80} resumeModel={NO_MODEL} onChanged={vi.fn()} discard={d} />{d.dialog}</>; }
     api.getJobApplyRow.mockResolvedValue({ _id: 'a', jdText: 'JD' });
     api.getJobRow.mockImplementation(async (id: string) => job(id, id === 'a' ? 'Acme' : 'Beta', [prof('Ana', 'needs_tailor')]));
     render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><Page /></SWRConfig>);
@@ -756,7 +787,7 @@ describe('StepTable', () => {
       render(
         <MemoryRouter>
           <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-            <StepTable day="2026-12-07" step={step} minMatch={80} modelCostUsd={0.05} onChanged={vi.fn()} profile="Ana" onCounts={onCounts} />
+            <StepTable day="2026-12-07" step={step} minMatch={80} resumeModel={MODEL} onChanged={vi.fn()} profile="Ana" onCounts={onCounts} />
           </SWRConfig>
         </MemoryRouter>,
       );
@@ -771,11 +802,11 @@ describe('StepTable', () => {
     it("Tailor all, Download and Export go to each job's own run", async () => {
       renderAll();
       fireEvent.click(await screen.findByRole('button', { name: 'Tailor all 2' }));
-      await screen.findByText('Tailor 4 resumes for 2 jobs · about $0.20'); // 2 per run in the mock
-      expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a'], dryRun: true });
-      expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r2', { rowIds: ['b'], dryRun: true });
+      await screen.findByText('Tailor 4 resumes for 2 jobs with Haiku 5.5 · about $0.20'); // 2 per run in the mock
+      expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', { rowIds: ['a'], dryRun: true, resumeModel: 'haiku' });
+      expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r2', { rowIds: ['b'], dryRun: true, resumeModel: 'haiku' });
       fireEvent.click(screen.getByRole('button', { name: 'Tailor 4 resumes' }));
-      await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r2', { rowIds: ['b'] }));
+      await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r2', { rowIds: ['b'], resumeModel: 'haiku' }));
       cleanup();
       renderAll('tailored');
       fireEvent.click(await screen.findByRole('button', { name: 'Download all 2 jobs' }));

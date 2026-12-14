@@ -36,10 +36,10 @@ const tableCounts = vi.hoisted(() => ({ value: { ready: 5, tailored: 4, ready_to
 vi.mock('../components/jobs/StepTable', async () => {
   const { useEffect } = await import('react');
   return {
-    default: ({ step, leading, ...p }: { step: string; day: string; profile: string; leading?: ReactNode; onCounts?: (c: unknown) => void; discard?: { onDirty: (d: boolean) => void } }) => {
+    default: ({ step, leading, ...p }: { step: string; day: string; profile: string; leading?: ReactNode; resumeModel: { value: string; onChange: (id: string) => void }; onCounts?: (c: unknown) => void; discard?: { onDirty: (d: boolean) => void } }) => {
       const { onCounts } = p;
       useEffect(() => { onCounts?.(tableCounts.value); }, [onCounts]);
-      return <>{leading}<button type="button" onClick={() => p.discard?.onDirty(true)}>panel edit</button><p>table {step}</p><p data-testid="table-props">{JSON.stringify({ day: p.day, profile: p.profile })}</p></>;
+      return <>{leading}<button type="button" onClick={() => p.discard?.onDirty(true)}>panel edit</button><p>table {step}</p><button type="button" onClick={() => p.resumeModel.onChange('luna')}>model {p.resumeModel.value}</button><p data-testid="table-props">{JSON.stringify({ day: p.day, profile: p.profile })}</p></>;
     },
   };
 });
@@ -71,9 +71,9 @@ beforeEach(() => {
   api.syncJobs.mockResolvedValue({ added: 0 });
   api.syncJobDay.mockResolvedValue({ runId: 'r1', added: 0, status: 'done' });
   api.getScrapeDay.mockImplementation(async (d: string) => info(d, d === '2026-12-07' ? 12 : d === '2026-12-06' ? 2 : 0));
-  api.getJobsSettings.mockResolvedValue({ accountIds: ['a1'], resumeModel: null, minMatch: 80, defaults: { resumeModel: 'haiku' } });
+  api.getJobsSettings.mockResolvedValue({ accountIds: ['a1'], minMatch: 80 });
   api.listAccounts.mockResolvedValue({ accounts: [{ _id: 'a1', name: 'Ana' }, { _id: 'a2', name: 'Raj' }] });
-  api.listJobAppliesResumeModels.mockResolvedValue({ models: [{ id: 'haiku', label: 'Claude Haiku 5.5' }] });
+  api.listJobAppliesResumeModels.mockResolvedValue({ defaultId: 'haiku', models: [{ id: 'luna', label: 'GPT-6 Luna' }, { id: 'haiku', label: 'Claude Haiku 5.5' }] });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); auth.role = 'staff'; });
 
@@ -246,6 +246,18 @@ describe('Jobs pipeline', () => {
     expect(screen.queryByLabelText('Raj')).toBeNull();
     fireEvent.click(screen.getByLabelText('Ana'));
     await waitFor(() => expect(props().profile).toBe('a1'));
+  });
+
+  it('a picked resume model lasts across steps and is back to the default after a reload', async () => {
+    renderAt('/jobs?step=ready&day=2026-12-06');
+    fireEvent.click(await screen.findByRole('button', { name: 'model haiku' }));
+    expect(await screen.findByRole('button', { name: 'model luna' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /^To prepare/ }));
+    await screen.findByText('table tailored');
+    expect(screen.getByRole('button', { name: 'model luna' })).toBeTruthy();
+    cleanup();
+    renderAt('/jobs?step=ready&day=2026-12-06');
+    expect(await screen.findByRole('button', { name: 'model haiku' })).toBeTruthy();
   });
 
   it('the settings bar shows only on To tailor; Change… opens the drawer', async () => {
