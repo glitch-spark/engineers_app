@@ -31,7 +31,8 @@ test('a bidder row keeps its name, money numbers and its source row', () => {
   const [row] = perfRows(data({ selfRows: [] }), 'u1', false);
   assert.equal(row.kind, 'bidder');
   assert.equal(row.key, 'b1');
-  assert.equal(row.name, 'Ana · Dev-A');
+  assert.equal(row.name, 'Ana');
+  assert.equal(row.sub, 'Dev-A', 'the profile is the second line, as the table has always shown it');
   assert.equal(row.bids, 158);
   assert.equal(row.approvalRate, 0.967);
   assert.equal(row.costPerInterview, 1.2);
@@ -51,20 +52,23 @@ test('a self row is one row per profile, with no approval, cost or source row', 
   assert.equal(own.profileId, 'a1');
 });
 
-test('a self row of the viewer reads "You · <profile>"', () => {
+test('a self row of the viewer reads "You", with the profile under it', () => {
   const own = perfRows(data(), 'u1', false).find((r) => r.kind === 'self');
-  assert.equal(own.name, 'You · Alpha');
+  assert.equal(own.name, 'You');
+  assert.equal(own.sub, 'Alpha');
 });
 
 test("a self row of another owner reads that owner's name", () => {
   // An admin looking at Pedro's team: it is not the admin's own work.
   const own = perfRows(data(), 'admin-id', false).find((r) => r.kind === 'self');
-  assert.equal(own.name, 'Pedro · Alpha');
+  assert.equal(own.name, 'Pedro');
+  assert.equal(own.sub, 'Alpha');
 });
 
 test('under all owners a self row reads just the profile, because the Owner column carries the owner', () => {
   const own = perfRows(data(), 'u1', true).find((r) => r.kind === 'self');
   assert.equal(own.name, 'Alpha');
+  assert.equal(own.sub, null, 'nothing is repeated: the Owner column already names the owner');
   assert.equal(own.ownerName, 'Pedro');
 });
 

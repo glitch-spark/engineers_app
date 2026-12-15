@@ -7,6 +7,8 @@
  * never as 0, which in an approval column would read as "approved nothing".
  */
 import type { BidPerformance, BidPerformanceRow, SelfBidProfileRow } from '../api/endpoints';
+// The .ts extension lets `node --test` load this module directly (as src/lib/reportWeek.ts does).
+import { usd } from './money.ts';
 
 export type PerfKind = 'bidder' | 'self';
 
@@ -14,8 +16,10 @@ export type PerfRow = {
   kind: PerfKind;
   /** Unique across both kinds: a bidder id, or `self:<accountId>`. */
   key: string;
-  /** The Who cell: "Ana · Dev-A" for a bidder; for a self row see `selfName`. */
+  /** The Who cell's first line: the bidder, or "You" / the owner for a self row. */
   name: string;
+  /** Its second line: the profile (and a bidder's rate), as the table has always shown it. */
+  sub: string | null;
   /** The account to open from the name: a bidder's profile, or the own profile itself. */
   profileId: string | null;
   bids: number;
@@ -37,20 +41,22 @@ export type PerfRow = {
 };
 
 /**
- * What a self row is called. A bidder row is "bidder · profile", so an own profile is named the same way:
- * by whose work it is, then the profile. Under All owners the table's Owner column already carries the owner,
- * so the row is the profile alone.
+ * What a self row is called. A bidder row names the person on the first line and their profile under it, so an own
+ * profile does the same: whose work it is, then the profile. Under All owners the table's Owner column already
+ * carries the owner, so the profile moves up to the first line and nothing is repeated.
  */
-function selfName(profile: string, ownerName: string | null, isViewer: boolean, allOwners: boolean): string {
-  if (allOwners) return profile;
-  return `${isViewer ? 'You' : ownerName || 'Unknown owner'} · ${profile}`;
+function selfLines(profile: string, ownerName: string | null, isViewer: boolean, allOwners: boolean):
+{ name: string; sub: string | null } {
+  if (allOwners) return { name: profile, sub: null };
+  return { name: isViewer ? 'You' : ownerName || 'Unknown owner', sub: profile };
 }
 
 function fromBidder(r: BidPerformanceRow): PerfRow {
   return {
     kind: 'bidder',
     key: r.id,
-    name: r.profileName ? `${r.name} · ${r.profileName}` : r.name,
+    name: r.name,
+    sub: [r.profileName, r.rate != null ? `${usd(r.rate)}/bid` : null].filter(Boolean).join(' · ') || null,
     profileId: r.profileId,
     bids: r.total,
     hitRate: r.hitRate,
@@ -73,7 +79,7 @@ function fromSelf(p: SelfBidProfileRow, ownerName: string | null, isViewer: bool
   return {
     kind: 'self',
     key: `self:${p.accountId}`,
-    name: selfName(p.name, ownerName, isViewer, allOwners),
+    ...selfLines(p.name, ownerName, isViewer, allOwners),
     profileId: p.accountId,
     bids: p.total,
     hitRate: p.hitRate ?? null,

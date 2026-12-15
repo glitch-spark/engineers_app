@@ -14,9 +14,9 @@ import { DayCount } from './TeamWeekTable';
 export type SortState<K extends string> = { key: K; dir: 'asc' | 'desc' } | null;
 
 /** Rows sorted by `value` (unknowns last, whichever the direction); unsorted when `sort` is null. */
-export function sortRows<K extends string>(
-  rows: BidPerformanceRow[], sort: SortState<K>, value: (r: BidPerformanceRow, key: K) => number | null,
-): BidPerformanceRow[] {
+export function sortRows<K extends string, T>(
+  rows: T[], sort: SortState<K>, value: (r: T, key: K) => number | null,
+): T[] {
   if (!sort) return rows;
   return rows.toSorted((a, b) => {
     const x = value(a, sort.key);
@@ -26,7 +26,7 @@ export function sortRows<K extends string>(
   });
 }
 
-export function sortByName(rows: BidPerformanceRow[], dir: 'asc' | 'desc'): BidPerformanceRow[] {
+export function sortByName<T extends { name: string }>(rows: T[], dir: 'asc' | 'desc'): T[] {
   const byName = rows.toSorted((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
   return dir === 'desc' ? byName.toReversed() : byName;
 }
