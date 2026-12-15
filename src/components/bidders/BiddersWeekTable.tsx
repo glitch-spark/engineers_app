@@ -113,7 +113,9 @@ export default function BiddersWeekTable({
   const totalPending = t.pending ?? t.toReview ?? null;
 
   return (
-    <div className="table-wrap overflow-x-auto">
+    // Up to thirteen columns (a day each, then the totals): on a phone this scrolls sideways, so it is a region a
+    // keyboard can reach and scroll.
+    <div className="table-wrap overflow-x-auto" role="region" aria-label="Bidders week table" tabIndex={0}>
       <table className="min-w-full text-sm">
         <thead className="table-head">
           <tr>

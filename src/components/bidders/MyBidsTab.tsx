@@ -122,9 +122,18 @@ export default function MyBidsTab({ data, allOwners, location = '', onClearLocat
           description="Jobs you apply to with Bid Track signed in as yourself show up here."
           action={<a className="btn-outline" href={`${BASE_URL}/ext/download`}>Download Bid Track</a>}
         />
-      ) : rows.map((r) => (
-        <OwnerBlock key={r.ownerId} row={r} cols={cols} weekStart={weekStart} heading={allOwners} onOpen={onOpen} />
-      ))}
+      ) : (
+        <>
+          {rows.map((r) => (
+            <OwnerBlock key={r.ownerId} row={r} cols={cols} weekStart={weekStart} heading={allOwners} onOpen={onOpen} />
+          ))}
+          {/* Without a single pay week the profile names are plain text, because the read-only listing takes a day or
+              a pay week, not a month. Say why, so an inert name does not read as a bug. */}
+          {!weekStart && (
+            <p className="text-micro text-muted">Pick a single pay week to open a profile’s bids.</p>
+          )}
+        </>
+      )}
     </div>
   );
 }

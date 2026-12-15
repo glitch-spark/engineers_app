@@ -82,6 +82,14 @@ describe('BiddersWeekTable', () => {
     expect(onOpenBidder).toHaveBeenCalledWith('b1');
   });
 
+  it('the wide table is a labelled region a keyboard can scroll', () => {
+    // Thirteen columns do not fit a phone: without tabIndex the sideways scroll is mouse-only.
+    renderTable(weekData());
+    const region = screen.getByRole('region', { name: 'Bidders week table' });
+    expect(region.getAttribute('tabindex')).toBe('0');
+    expect(region.className).toMatch(/overflow-x-auto/);
+  });
+
   it('hides Pay when the range is not whole pay weeks, keeps Approved and Pending', () => {
     renderTable(monthData(), { showPay: false });
     expect(screen.queryByRole('columnheader', { name: 'Pay' })).toBeNull();

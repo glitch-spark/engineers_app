@@ -16,34 +16,55 @@ function heading(week: api.PayWeekBlock, timezone: string): string {
   return `${payWeekTitle(week.label)}, ${timeInZone(week.end, timezone)} · ${state}`;
 }
 
-function BidderRow({ b, onReview }: { b: api.PayBidderRow; onReview: () => void }) {
+// One bidder: the figures as cells, so a reader can compare a column down the week instead of parsing a sentence per
+// line. The pending warning stays its own row under the bidder's, spanning the width.
+function BidderRows({ b, onReview }: { b: api.PayBidderRow; onReview: () => void }) {
   const pending = b.error ? 0 : b.pending ?? 0;
   return (
-    <li className="space-y-1 px-4 py-2">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <span className="font-medium text-strong">{b.name}</span>
+    <>
+      <tr className="border-t border-zinc-100 dark:border-zinc-800">
+        <th scope="row" className="px-4 py-2 text-left font-medium text-strong">{b.name}</th>
         {b.error ? (
-          <span className="text-red-700 dark:text-red-400">{PAY_UNREADABLE}</span>
+          <td className="px-3 py-2 text-right text-red-700 dark:text-red-400" colSpan={3}>{PAY_UNREADABLE}</td>
         ) : (
-          <span className="tabular-nums">
-            {`${b.approved ?? 0} ${b.pending === null ? 'bids' : 'approved'} × ${usd(b.rate ?? 0)} = ${usd(b.pay ?? 0)}`}
-          </span>
+          <>
+            <td className="px-3 py-2 text-right tabular-nums">{b.approved ?? 0}</td>
+            <td className="px-3 py-2 text-right tabular-nums">{usd(b.rate ?? 0)}</td>
+            <td className="px-3 py-2 text-right font-medium tabular-nums text-strong">{usd(b.pay ?? 0)}</td>
+          </>
         )}
-      </div>
+      </tr>
       {pending > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-sm text-amber-700 dark:text-amber-300">
-          <span>{payPendingWarning(pending)}</span>
-          <button
-            type="button"
-            className="btn-outline btn-sm"
-            aria-label={`Review ${pending} pending bids of ${b.name}`}
-            onClick={onReview}
-          >
-            Review
-          </button>
-        </div>
+        <tr>
+          <td className="px-4 pb-2 text-sm text-amber-700 dark:text-amber-300" colSpan={4}>
+            <span className="flex flex-wrap items-center gap-2">
+              <span>{payPendingWarning(pending)}</span>
+              <button
+                type="button"
+                className="btn-outline btn-sm"
+                aria-label={`Review ${pending} pending bids of ${b.name}`}
+                onClick={onReview}
+              >
+                Review
+              </button>
+            </span>
+          </td>
+        </tr>
       )}
-    </li>
+    </>
+  );
+}
+
+function PayHead({ approvedLabel }: { approvedLabel: string }) {
+  return (
+    <thead className="table-head">
+      <tr>
+        <th scope="col" className="px-4 py-2 text-left">Bidder</th>
+        <th scope="col" className="px-3 py-2 text-right">{approvedLabel}</th>
+        <th scope="col" className="px-3 py-2 text-right">Rate</th>
+        <th scope="col" className="px-3 py-2 text-right">Pay</th>
+      </tr>
+    </thead>
   );
 }
 
@@ -61,7 +82,9 @@ function WeekBlock({ week, timezone, allOwners, onReview }: {
       notify.error(err, "Couldn't copy the pay summary");
     }
   };
-  const row = (b: api.PayBidderRow) => <BidderRow key={b.bidderId} b={b} onReview={() => onReview(week.weekEnd, b.bidderId)} />;
+  const row = (b: api.PayBidderRow) => <BidderRows key={b.bidderId} b={b} onReview={() => onReview(week.weekEnd, b.bidderId)} />;
+  // Without review tracking the count is every bid, not the approved ones: the column says which it is.
+  const approvedLabel = week.bidders.some((b) => b.pending !== null) ? 'Approved' : 'Bids';
 
   return (
     <section className="panel space-y-3 p-4" aria-label={payWeekTitle(week.label)}>
@@ -74,20 +97,30 @@ function WeekBlock({ week, timezone, allOwners, onReview }: {
       </div>
       {week.bidders.length === 0 ? (
         <p className="text-sm text-muted">{PAY_EMPTY}</p>
-      ) : allOwners ? (
-        ownerGroups(week.bidders).map((g) => (
-          <div key={g.ownerId} className="space-y-1">
-            <h4 className="text-sm font-medium text-muted">{g.ownerName ?? 'Unknown owner'}</h4>
-            <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">{g.bidders.map(row)}</ul>
-          </div>
-        ))
       ) : (
-        <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">{week.bidders.map(row)}</ul>
+        <div className="table-wrap overflow-x-auto" role="region" aria-label={`${payWeekTitle(week.label)} pay`} tabIndex={0}>
+          <table className="w-full text-sm">
+            <PayHead approvedLabel={approvedLabel} />
+            {allOwners ? ownerGroups(week.bidders).map((g) => (
+              <tbody key={g.ownerId}>
+                <tr>
+                  <th scope="colgroup" colSpan={4} className="px-4 pt-3 pb-1 text-left text-sm font-medium text-muted">
+                    {g.ownerName ?? 'Unknown owner'}
+                  </th>
+                </tr>
+                {g.bidders.map(row)}
+              </tbody>
+            )) : <tbody>{week.bidders.map(row)}</tbody>}
+            <tfoot>
+              <tr className="border-t border-zinc-200 font-medium text-strong dark:border-zinc-700">
+                <th scope="row" className="px-4 py-2 text-left font-medium">Total</th>
+                <td className="px-3 py-2" colSpan={2} />
+                <td className="px-3 py-2 text-right tabular-nums" data-total>{usd(week.totals.pay)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
       )}
-      <div className="flex items-baseline justify-between border-t border-zinc-200 px-4 pt-2 text-sm font-medium text-strong dark:border-zinc-700">
-        <span>Total</span>
-        <span className="tabular-nums" data-total>{usd(week.totals.pay)}</span>
-      </div>
       {week.totals.errors > 0 && (
         <p className="px-4 text-xs text-muted">
           {week.totals.errors === 1 ? "1 bidder's count couldn't be read" : `${week.totals.errors} bidders' counts couldn't be read`}

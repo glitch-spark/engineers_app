@@ -142,6 +142,16 @@ describe('MyBidsTab', () => {
     expect(screen.getByRole('link', { name: 'Download Bid Track' }).getAttribute('href')).toMatch(/\/ext\/download$/);
   });
 
+  it('says how to open a profile when the period is not a single pay week', () => {
+    render(<MyBidsTab data={monthData()} allOwners={false} onOpen={vi.fn()} />);
+    expect(screen.getByText('Pick a single pay week to open a profile\u2019s bids.')).toBeTruthy();
+  });
+
+  it('does not say that when a pay week is shown and the names already open', () => {
+    render(<MyBidsTab data={weekData([pedro])} allOwners={false} onOpen={vi.fn()} />);
+    expect(screen.queryByText(/Pick a single pay week/)).toBeNull();
+  });
+
   it('never says Self', () => {
     render(<MyBidsTab data={weekData([pedro])} allOwners={false} onOpen={vi.fn()} />);
     expect(screen.queryByText(/self/i)).toBeNull();

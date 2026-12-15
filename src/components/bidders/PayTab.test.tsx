@@ -86,23 +86,31 @@ describe('PayTab', () => {
     expect(screen.getByText('No approved or pending bids in this pay week.')).toBeTruthy();
   });
 
-  it('shows the money rows, an error row and a Total', () => {
+  it('lists pay as a table with Bidder, Approved, Rate and Pay, totalled in a tfoot', () => {
     const w = week({
       bidders: [row({ pending: 0 }), row({ bidderId: 'b3', name: 'Lee', approved: null, pending: null, pay: null, error: 'x' })],
       totals: { approved: 158, pending: 0, pay: 9.48, errors: 1 },
     });
     render(<PayTab data={data([w])} allOwners={false} onReview={vi.fn()} />);
-    expect(screen.getByText('158 approved × $0.06 = $9.48')).toBeTruthy();
+    for (const h of ['Bidder', 'Approved', 'Rate', 'Pay']) {
+      expect(screen.getByRole('columnheader', { name: h })).toBeTruthy();
+    }
+    // The figures are cells now, not a sentence, so a column reads down the week.
+    const cells = screen.getByText('Ana', { selector: 'th' }).closest('tr')!.querySelectorAll('td');
+    expect([...cells].map((c) => c.textContent)).toEqual(['158', '$0.06', '$9.48']);
     expect(screen.getByText("couldn't read the count")).toBeTruthy();
-    expect(screen.getByText('Total')).toBeTruthy();
-    expect(screen.getByText('$9.48', { selector: '[data-total]' })).toBeTruthy();
+    const total = screen.getByText('Total', { selector: 'th' }).closest('tr')!;
+    expect(total.closest('tfoot')).toBeTruthy();
+    expect(total.querySelector('[data-total]')?.textContent).toBe('$9.48');
   });
 
   it('All owners groups the rows under owner headings', () => {
     const w = week({ bidders: [row(), row({ bidderId: 'b2', name: 'Raj', ownerId: 'o2', ownerName: 'Maria', pending: 0, pay: 6 })] });
     render(<PayTab data={data([w])} allOwners onReview={vi.fn()} />);
-    expect(screen.getByRole('heading', { level: 4, name: 'Pedro' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 4, name: 'Maria' })).toBeTruthy();
+    for (const name of ['Pedro', 'Maria']) {
+      const th = screen.getByText(name, { selector: 'th[scope="colgroup"]' });
+      expect(th.closest('tbody')).toBeTruthy();
+    }
   });
 
   it('has no payment actions', () => {
