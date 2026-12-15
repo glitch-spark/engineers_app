@@ -11,8 +11,6 @@ const api = vi.hoisted(() => ({
   getSlackStatus: vi.fn(),
   updateSlackPrefs: vi.fn(),
   testSlackDm: vi.fn(),
-  getModelPreferences: vi.fn(),
-  updateModelPreferences: vi.fn(),
 }));
 vi.mock('../api/endpoints', () => api);
 const auth = vi.hoisted(() => ({
@@ -47,18 +45,6 @@ beforeEach(() => {
   api.changePassword.mockResolvedValue({ message: 'ok' });
   api.getSlackStatus.mockResolvedValue({ slackConnected: false, slackUserId: null, slackTimezone: 'America/New_York', slackBotConfigured: true });
   api.updateSlackPrefs.mockResolvedValue({ slackConnected: false, slackUserId: null, slackTimezone: 'America/New_York', slackBotConfigured: true });
-  api.getModelPreferences.mockResolvedValue({
-    tasks: Object.fromEntries(
-      ['resume', 'cover_letter', 'screening'].map((task) => [
-        task,
-        {
-          task, default: null, fallback: null, defaultUnavailable: false, fallbackUnavailable: false,
-          serverDefaultId: null, defaultId: null, typicalRun: { inputTokens: 6000, outputTokens: 5000 },
-          providers: [], models: [],
-        },
-      ]),
-    ),
-  });
 });
 afterEach(() => {
   cleanup();
@@ -118,20 +104,19 @@ describe('Account settings tabs', () => {
   const tab = (name: string) => screen.getByRole('tab', { name });
   const heading = (name: string) => screen.queryByRole('heading', { name });
 
-  it('has a Profile, a Slack and a Model settings tab, and opens on Profile', async () => {
+  it('has a Profile and a Slack tab, and opens on Profile', async () => {
     renderPage();
     await screen.findByRole('button', { name: 'Edit profile' });
     const list = screen.getByRole('tablist', { name: 'Account settings sections' });
-    expect(within(list).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Profile', 'Slack', 'Model settings']);
+    expect(within(list).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Profile', 'Slack']);
     expect(tab('Profile').getAttribute('aria-selected')).toBe('true');
     expect(tab('Slack').getAttribute('aria-selected')).toBe('false');
     // Avatar and details, change password and account information are all on this tab ...
     expect(screen.getAllByText('SS').length).toBeGreaterThan(0); // the avatar (initials: no photo is set)
     expect(heading('Change password')).toBeTruthy();
     expect(heading('Account information')).toBeTruthy();
-    // ... and the other two sections are not shown on it.
+    // ... and the Slack section is not shown on it.
     expect(heading('Slack')).toBeNull();
-    expect(heading('Model settings')).toBeNull();
   });
 
   it('shows only the section of the chosen tab and keeps the choice in the URL', async () => {
@@ -145,14 +130,9 @@ describe('Account settings tabs', () => {
     expect(screen.queryByRole('button', { name: 'Edit profile' })).toBeNull();
     expect(screen.getByTestId('where').textContent).toBe('?tab=slack');
 
-    fireEvent.click(tab('Model settings'));
-    expect(heading('Model settings')).toBeTruthy();
-    expect(heading('Slack')).toBeNull();
-    expect(screen.getByTestId('where').textContent).toBe('?tab=models');
-
     fireEvent.click(tab('Profile'));
     expect(heading('Account information')).toBeTruthy();
-    expect(heading('Model settings')).toBeNull();
+    expect(heading('Slack')).toBeNull();
     expect(screen.getByTestId('where').textContent).toBe('');
   });
 
@@ -163,8 +143,8 @@ describe('Account settings tabs', () => {
     expect(heading('Account information')).toBeNull();
   });
 
-  it('opens on Profile when the URL names a tab that does not exist', async () => {
-    renderPage('/account?tab=billing');
+  it.each(['billing', 'models'])('opens on Profile when the URL names a tab that does not exist (%s)', async (name) => {
+    renderPage(`/account?tab=${name}`);
     expect(await screen.findByRole('button', { name: 'Edit profile' })).toBeTruthy();
     expect(tab('Profile').getAttribute('aria-selected')).toBe('true');
   });
@@ -191,8 +171,8 @@ describe('Account settings tabs', () => {
     fireEvent.keyDown(tab('Profile'), { key: 'ArrowRight' });
     expect(tab('Slack').getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(tab('Slack'), { key: 'End' });
-    expect(tab('Model settings').getAttribute('aria-selected')).toBe('true');
-    fireEvent.keyDown(tab('Model settings'), { key: 'ArrowRight' });
+    expect(tab('Slack').getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(tab('Slack'), { key: 'ArrowRight' });
     expect(tab('Profile').getAttribute('aria-selected')).toBe('true'); // wraps around
   });
 
@@ -205,7 +185,5 @@ describe('Account settings tabs', () => {
 
     fireEvent.click(tab('Slack'));
     expect(await screen.findByRole('textbox', { name: 'Slack member ID' })).toBeTruthy();
-    fireEvent.click(tab('Model settings'));
-    expect(heading('Model settings')).toBeTruthy();
   });
 });

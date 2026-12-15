@@ -214,17 +214,19 @@ export default function TransactionsPage() {
   // A renewal reminder links here with the charge filled in (?renew=1&amount=…): open the form with it, once.
   useEffect(() => {
     if (searchParams.get('renew') !== '1') return;
+    const coin = searchParams.get('method') === 'coin'; // a coin renewal has no card: it carries the wallet instead
     openDialog(null, {
       ...emptyForm(),
       amount: searchParams.get('amount') || '',
       description: searchParams.get('description') || '',
-      payMethod: 'card',
-      cardLast4: (searchParams.get('last4') || '').replace(/\D/g, '').slice(0, 4),
-      cardLabel: searchParams.get('label') || '',
+      payMethod: coin ? 'coin' : 'card',
+      cardLast4: coin ? '' : (searchParams.get('last4') || '').replace(/\D/g, '').slice(0, 4),
+      cardLabel: coin ? '' : searchParams.get('label') || '',
+      coinAddress: coin ? (searchParams.get('address') || '').slice(0, 200) : '',
       billingCycle: searchParams.get('cycle') === 'one_time' ? 'one_time' : 'monthly',
     });
     const next = new URLSearchParams(searchParams);
-    ['renew', 'last4', 'description', 'amount', 'cycle', 'label'].forEach((k) => next.delete(k));
+    ['renew', 'method', 'last4', 'address', 'description', 'amount', 'cycle', 'label'].forEach((k) => next.delete(k));
     setSearchParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, setSearchParams, user?.id]);

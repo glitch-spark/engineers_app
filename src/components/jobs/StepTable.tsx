@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import useSWR from 'swr';
 import { ArrowLeft, Download } from 'lucide-react';
 import {
   cancelJobApplyTailoring, getResumeJob, listJobRows, retryJobApplyRun, type JobApplyExportScope, moveJobRowsToReview, setJobRowHidden,
-  setJobRowsReady, tailorAllJobApplies, type JobRowItem, type JobRowsResult, type JobsStep,
+  setJobRowsReady, tailorAllJobApplies, type JobRowItem, type JobRowsResult, type JobsStep, type ModelOption,
 } from '../../api/endpoints';
 import { answersText } from '../interview/ApplicationQuestions';
 import ActionMenu from '../ActionMenu';
 import Button from '../Button';
+import Select from '../Select';
 import Spinner from '../Spinner';
 import { EmptyState, ErrorState, TableStateRow } from '../states';
 import { useConfirmDialog } from '../useConfirmDialog';
@@ -43,6 +44,8 @@ const capped = (n: number) => `Daily limit reached · ${n} not queued`;
 const LINK_BTN = 'link inline-flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-progress aria-busy:opacity-100';
 const ICON = 'h-3.5 w-3.5';
 
+export interface ResumeModelPick { options: ModelOption[]; value: string; onChange: (id: string) => void }
+
 /** One call per run; one run failing doesn't stop the others. Throws the first error when every run failed. */
 async function settle<T>(calls: Promise<T>[]) {
   const settled = await Promise.allSettled(calls);
@@ -64,7 +67,7 @@ const partial = (r: { failed: number; total: number; reason: unknown }, verb: st
  * an "…ing" label and the others wait. Downloads and copies are per button (`usePendingKeys`). A row opens its job in
  * the side panel through a real button stretched over the row; the title, checkbox, chips and actions sit above it.
  */
-export default function StepTable({ day, runId, step, minMatch, modelCostUsd, onChanged, onCounts, profile = '', leading, discard, filtered = !!profile, onClearFilters }: {
+export default function StepTable({ day, runId, step, minMatch, resumeModel, onChanged, onCounts, profile = '', leading, discard, filtered = !!profile, onClearFilters }: {
   /** The day. */
   day: string;
   /** The day's run; else each job carries its own. */
@@ -76,8 +79,8 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   /** The profile filter's control, shown at the left of the toolbar. */
   leading?: ReactNode;
   minMatch: number;
-  /** Typical cost of tailoring one resume with the chosen model; null when unknown. */
-  modelCostUsd: number | null;
+  /** The model every tailor action here uses, and its picker beside Tailor all. No options: the server's default. */
+  resumeModel: ResumeModelPick;
   /** Counts on the tabs may have moved. */
   onChanged: () => void;
   /** Each response's counts (the tab pills take them from here). */
@@ -88,6 +91,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   filtered?: boolean;
   onClearFilters?: () => void;
 }) {
+  const id = useId();
   const [showHidden, setShowHidden] = useState(false);
   const view: JobsStep = showHidden ? 'hidden' : step;
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -104,6 +108,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   const copies = usePendingKeys();
   const [ask, confirmDialog] = useConfirmDialog();
   const openId = open?.rowId ?? null;
+  const model = resumeModel.options.find((m) => m.id === resumeModel.value);
 
   // Each response carries the view it answers, so rows kept from the previous view (keepPreviousData) read as stale.
   const { data, error, mutate, isValidating } = useSWR<JobRowsResult & { viewKey: string }>(['jobs-table', day, view, runId, profile],
@@ -162,7 +167,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
   }
   /** Tailor (or count) per run; one run failing doesn't stop the others. Throws when every run failed. */
   const tailorRuns = (rowIds: string[], dryRun?: boolean) =>
-    settle(byRun(rowIds).map(([id, ids]) => tailorAllJobApplies(id, dryRun ? { rowIds: ids, dryRun } : { rowIds: ids })));
+    settle(byRun(rowIds).map(([id, ids]) => tailorAllJobApplies(id, { rowIds: ids, ...(dryRun && { dryRun }), ...(model && { resumeModel: model.id }) })));
   const reportTailor = (r: Awaited<ReturnType<typeof tailorRuns>>) => {
     if (partial(r, 'Queued')) return;
     const queued = sum(r.ok, 'queued'), cap = sum(r.ok, 'skippedCap');
@@ -206,7 +211,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
     await ask({
       title: 'Tailor all',
       tone: 'default',
-      body: `Tailor ${queued} resume${s(queued)} for ${rowIds.length} job${s(rowIds.length)}${modelCostUsd == null ? '' : ` · about ${formatUsd(modelCostUsd * queued)}`}${cap ? ` · ${cap} not queued (daily limit)` : ''}`,
+      body: `Tailor ${queued} resume${s(queued)} for ${rowIds.length} job${s(rowIds.length)}${model ? ` with ${model.label}` : ''}${model?.estCostUsd == null ? '' : ` · about ${formatUsd(model.estCostUsd * queued)}`}${cap ? ` · ${cap} not queued (daily limit)` : ''}`,
       confirmLabel: `Tailor ${queued} resume${s(queued)}`,
       action: async () => {
         busyRef.current = 'tailor-all';
@@ -340,9 +345,19 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
             ]} />}
             {step === 'ready'
               ? ids.length > 0 && (
-                <Button variant="success" size="sm" busy={busy === 'count'} busyLabel="Counting…" disabled={working} onClick={() => void askTailorAll()}>
-                  Tailor all {ids.length}
-                </Button>
+                <>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <label htmlFor={`${id}-model`} className="whitespace-nowrap text-sm text-muted">Resume model</label>
+                    <div className="w-56 min-w-0">
+                      <Select id={`${id}-model`} className="rounded-lg py-1.5 pl-2 pr-7 text-xs" value={model?.id ?? ''} onChange={resumeModel.onChange}
+                        placeholder={model ? undefined : 'Default model'} disabled={working || !model}
+                        options={resumeModel.options.map((m) => ({ value: m.id, label: `${m.label}${m.isDefault ? ' (default)' : ''}` }))} />
+                    </div>
+                  </div>
+                  <Button variant="success" size="sm" busy={busy === 'count'} busyLabel="Counting…" disabled={working} onClick={() => void askTailorAll()}>
+                    Tailor all {ids.length}
+                  </Button>
+                </>
               )
               : total > 0 && (
                 <Button variant="outline" size="sm" icon={<Download className={ICON} aria-hidden />} busy={downloads.pending.has('all')} busyLabel="Downloading…"
@@ -497,7 +512,7 @@ export default function StepTable({ day, runId, step, minMatch, modelCostUsd, on
       )}
       {confirmDialog}
       {openId && (
-        <JobSidePanel rowId={openId} focusAccountId={open?.accountId} step={view} minMatch={minMatch} onClose={() => setOpen(null)}
+        <JobSidePanel rowId={openId} focusAccountId={open?.accountId} step={view} minMatch={minMatch} resumeModel={model?.id} onClose={() => setOpen(null)}
           busy={busy} downloading={downloads.pending}
           onTailor={(rowIds) => void tailor(rowIds, `tailor:${rowIds[0]}`)} onDownload={(rowIds, accountId) => void downloadRows(rowIds, accountId)}
           onHide={(rowIds, h) => void hide(rowIds, h, `${h ? 'hide' : 'unhide'}:${rowIds[0]}`)}

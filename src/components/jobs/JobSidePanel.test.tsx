@@ -18,7 +18,7 @@ const renderPanel = (r: unknown, step: 'ready' | 'tailored' | 'ready_to_apply' |
   api.getJobRow.mockResolvedValue(r);
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <JobSidePanel rowId="a" focusAccountId={focusAccountId} step={step} minMatch={80} {...h} />
+      <JobSidePanel rowId="a" focusAccountId={focusAccountId} step={step} minMatch={80} resumeModel="luna" {...h} />
     </SWRConfig>,
   );
   return h;
@@ -138,7 +138,7 @@ describe('JobSidePanel', () => {
     fireEvent.change(await screen.findByDisplayValue('Build things.'), { target: { value: 'New text' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & re-tailor' }));
     await waitFor(() => expect(api.tailorJobApplyRow).toHaveBeenCalledTimes(1));
-    expect(api.tailorJobApplyRow).toHaveBeenCalledWith('a', { accountId: 'Ana' });
+    expect(api.tailorJobApplyRow).toHaveBeenCalledWith('a', { accountId: 'Ana', resumeModel: 'luna' });
     expect(api.updateJobApplyRowInfo).toHaveBeenCalledWith('a', { jdText: 'New text' });
   });
 

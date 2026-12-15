@@ -38,10 +38,10 @@ const listOf = (transactions: unknown[]) => ({
   totals: { count: transactions.length, net: 25, income: 25, outcome: 0 },
 });
 
-function renderPage() {
+function renderPage(url = '/transactions') {
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <MemoryRouter initialEntries={['/transactions']}>
+      <MemoryRouter initialEntries={[url]}>
         <TransactionsPage />
       </MemoryRouter>
     </SWRConfig>,
@@ -119,6 +119,36 @@ describe('Transactions row actions', () => {
     release();
     await waitFor(() => expect(api.listTransactions).toHaveBeenCalledTimes(2));
     confirmSpy.mockRestore();
+  });
+});
+
+describe('Opened from a renewal alert', () => {
+  const WALLET = '0xAbC1234567890def00000000000000000000ab12';
+
+  it('a coin renewal opens the form as a monthly coin payment with the wallet filled in', async () => {
+    const query = new URLSearchParams({
+      renew: '1', method: 'coin', address: WALLET, description: 'Hosting', amount: '20', cycle: 'monthly',
+    });
+    renderPage(`/transactions?${query}`);
+    const dialog = await screen.findByRole('dialog', { name: 'New transaction' });
+    expect((within(dialog).getByLabelText(/^Pay method/) as HTMLSelectElement).value).toBe('coin');
+    expect((within(dialog).getByLabelText('Wallet address') as HTMLInputElement).value).toBe(WALLET);
+    expect((within(dialog).getByLabelText(/^Amount/) as HTMLInputElement).value).toBe('20');
+    expect((within(dialog).getByLabelText('Description') as HTMLInputElement).value).toBe('Hosting');
+    expect((within(dialog).getByLabelText('Billing') as HTMLSelectElement).value).toBe('monthly');
+    expect(within(dialog).queryByLabelText(/^Last 4 digits of card/)).toBeNull();
+  });
+
+  it('a card renewal still opens the form as a card payment', async () => {
+    const query = new URLSearchParams({
+      renew: '1', last4: '6400', description: 'Cursor Pro', amount: '20', cycle: 'monthly', label: 'Work',
+    });
+    renderPage(`/transactions?${query}`);
+    const dialog = await screen.findByRole('dialog', { name: 'New transaction' });
+    expect((within(dialog).getByLabelText(/^Pay method/) as HTMLSelectElement).value).toBe('card');
+    expect((within(dialog).getByLabelText(/^Last 4 digits of card/) as HTMLInputElement).value).toBe('6400');
+    expect((within(dialog).getByLabelText('Card nickname') as HTMLInputElement).value).toBe('Work');
+    expect(within(dialog).queryByLabelText('Wallet address')).toBeNull();
   });
 });
 

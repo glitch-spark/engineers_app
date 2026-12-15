@@ -4,12 +4,10 @@ import type { JobsSettings } from '../../api/endpoints';
 export default function SettingsBar({
   settings,
   profileCount,
-  modelLabel = 'default',
   onChange,
 }: {
   settings: JobsSettings;
   profileCount: number;
-  modelLabel?: string;
   onChange: () => void;
 }) {
   const n = settings.accountIds.length;
@@ -23,7 +21,6 @@ export default function SettingsBar({
       ) : (
         <span>Working as {n} of {profileCount} profiles</span>
       )}
-      <span>· Resume {modelLabel}</span>
       <span>· Prompt Auto-picked per job</span>
       <span>· Fixed resume if match ≥ {settings.minMatch}</span>
       <button type="button" className="btn-outline btn-sm" onClick={onChange}>Change…</button>

@@ -4,7 +4,7 @@ import Button from '../Button';
 import SidePanel from '../SidePanel';
 import { SkeletonText } from '../LoadingSpinner';
 import { ErrorState } from '../states';
-import { getJobsSettings, listAccounts, listJobAppliesResumeModels, putJobsSettings } from '../../api/endpoints';
+import { getJobsSettings, listAccounts, putJobsSettings } from '../../api/endpoints';
 import { messageOf } from '../../lib/notify';
 import { toProfile } from '../jobApplies/ProfilePicker';
 
@@ -17,16 +17,13 @@ export default function SettingsDrawer({ open, onClose }: { open: boolean; onClo
   const id = useId();
   const settingsReq = useSWR(open ? ['jobs-settings'] : null, getJobsSettings);
   const accountsReq = useSWR(open ? ['jobs-profiles'] : null, () => listAccounts({ limit: 200 }));
-  const modelsReq = useSWR(open ? ['jobs-resume-models'] : null, () => listJobAppliesResumeModels());
   const settings = settingsReq.data;
   const accounts = accountsReq.data;
-  const models = modelsReq.data;
   const profiles = useMemo(() => (accounts?.accounts ?? []).map(toProfile), [accounts]);
-  const loadError = settingsReq.error ?? accountsReq.error ?? modelsReq.error;
-  const loaded = !!settings && !!accounts && !!models;
+  const loadError = settingsReq.error ?? accountsReq.error;
+  const loaded = !!settings && !!accounts;
 
   const [ids, setIds] = useState<Set<string>>(new Set());
-  const [model, setModel] = useState('');
   const [minMatch, setMinMatch] = useState('80');
   const [search, setSearch] = useState('');
   const [rangeError, setRangeError] = useState(false);
@@ -36,7 +33,6 @@ export default function SettingsDrawer({ open, onClose }: { open: boolean; onClo
   useEffect(() => {
     if (!settings) return;
     setIds(new Set(settings.accountIds));
-    setModel(settings.resumeModel ?? settings.defaults.resumeModel);
     setMinMatch(String(settings.minMatch));
   }, [settings]);
 
@@ -45,7 +41,7 @@ export default function SettingsDrawer({ open, onClose }: { open: boolean; onClo
   // Only listed (active) profiles count and save: one archived since it was picked can't be unticked here.
   const picked = profiles.filter((p) => ids.has(p._id)).map((p) => p._id);
   const toggle = (pid: string) => setIds((s) => { const n = new Set(s); if (!n.delete(pid)) n.add(pid); return n; });
-  const retry = () => { void settingsReq.mutate(); void accountsReq.mutate(); void modelsReq.mutate(); };
+  const retry = () => { void settingsReq.mutate(); void accountsReq.mutate(); };
 
   async function done() {
     if (saving) return;
@@ -56,8 +52,7 @@ export default function SettingsDrawer({ open, onClose }: { open: boolean; onClo
     setError('');
     setSaving(true);
     try {
-      const def = settings?.defaults.resumeModel;
-      await putJobsSettings({ accountIds: picked, resumeModel: model && model !== def ? model : null, minMatch: m });
+      await putJobsSettings({ accountIds: picked, minMatch: m });
       // Close once it is saved; the tables and counts refresh behind the drawer.
       void mutate((k) => Array.isArray(k) && ['jobs-settings', 'jobs-rows', 'jobs-table'].includes(k[0]));
       onClose();
@@ -83,7 +78,7 @@ export default function SettingsDrawer({ open, onClose }: { open: boolean; onClo
     >
       {loadError && !loaded ? (
         <ErrorState title="Couldn't load your settings" error={loadError} onRetry={retry}
-          retrying={settingsReq.isValidating || accountsReq.isValidating || modelsReq.isValidating} />
+          retrying={settingsReq.isValidating || accountsReq.isValidating} />
       ) : !loaded ? (
         <div className="space-y-5">
           <span role="status" className="sr-only">Loading your settings…</span>
@@ -111,20 +106,6 @@ export default function SettingsDrawer({ open, onClose }: { open: boolean; onClo
                 </li>
               ))}
             </ul>
-          </section>
-
-          <section className="space-y-1.5">
-            <label htmlFor="jobs-resume-model" className="form-label block">Resume model</label>
-            <div className="select-wrapper">
-              <select id="jobs-resume-model" className="select pr-8" value={model} onChange={(e) => setModel(e.target.value)}>
-                {(models?.models ?? []).map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}{m.id === settings?.defaults.resumeModel ? ' (default)' : ''}
-                    {m.estCostUsd != null ? ` · ~$${m.estCostUsd.toFixed(2)} per resume` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
           </section>
 
           <section className="space-y-1.5">

@@ -32,8 +32,8 @@ const NO_DOWNLOADS: ReadonlySet<string> = new Set();
  * One selected profile: name and status, its resume (file, PDF), the Bid Track line and, once a resume exists, a
  * cover letter and application questions, then "Ready to apply ✓". Only reads the resume; generating needs a press.
  */
-function ProfileCard({ p, rowId, focus, minMatch, downloading, onDownload, onTailored, onChanged, onDirty }: {
-  p: JobProfileItem; rowId: string; focus: boolean; minMatch: number;
+function ProfileCard({ p, rowId, focus, minMatch, resumeModel, downloading, onDownload, onTailored, onChanged, onDirty }: {
+  p: JobProfileItem; rowId: string; focus: boolean; minMatch: number; resumeModel?: string;
   /** This profile's PDF is downloading (the table's download key). */
   downloading: boolean;
   onDownload: (rowIds: string[], accountId?: string) => void; onTailored: () => void; onChanged: () => void;
@@ -50,7 +50,7 @@ function ProfileCard({ p, rowId, focus, minMatch, downloading, onDownload, onTai
     (letter.current ?? card.current)?.focus({ preventScroll: true });
   }, [focus, !!data]); // eslint-disable-line react-hooks/exhaustive-deps -- re-run once the letter section has rendered
   // One request at a time per card: the pressed button spins, the others wait.
-  const tailor = useAsyncAction(() => api.tailorJobApplyRow(rowId, { accountId: p.accountId }), { error: 'Could not start tailoring', onSuccess: onTailored });
+  const tailor = useAsyncAction(() => api.tailorJobApplyRow(rowId, { accountId: p.accountId, resumeModel }), { error: 'Could not start tailoring', onSuccess: onTailored });
   const mark = useAsyncAction(() => api.setJobRowReady(rowId, p.accountId, true), { error: 'Could not mark ready', onSuccess: onChanged });
   const unmark = useAsyncAction(() => api.setJobRowReady(rowId, p.accountId, false), { error: 'Could not undo', onSuccess: onChanged });
   const busy = tailor.pending || mark.pending || unmark.pending;
@@ -122,12 +122,14 @@ function ProfileCard({ p, rowId, focus, minMatch, downloading, onDownload, onTai
  * table's, so the footer shows the running one and blocks a second); the applied status is read-only (Bid Track
  * records it).
  */
-export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, busy = null, downloading = NO_DOWNLOADS, onClose, onTailor, onDownload, onHide, onMoveToReview, onChanged, onDirty }: {
+export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, resumeModel, busy = null, downloading = NO_DOWNLOADS, onClose, onTailor, onDownload, onHide, onMoveToReview, onChanged, onDirty }: {
   rowId: string;
   /** Scroll to and highlight this profile's cover letter and questions (nothing is generated). */
   focusAccountId?: string;
   step: JobsStep;
   minMatch: number;
+  /** The model picked on the page for tailoring; unset = the server's default. */
+  resumeModel?: string;
   /** The table's running action (`tailor:<rowId>`, `hide:<rowId>`, `move:<rowId>`, …): its footer button spins, the others wait. */
   busy?: string | null;
   /** Downloads running (`job:<rowId>` for the job's PDFs, `pdf:<rowId>:<accountId>` for one profile's). */
@@ -182,7 +184,7 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, bu
     setEdit(null);
     if (andRetailor) {
       // The server keeps the old PDF downloadable until the new one completes.
-      const res = await Promise.allSettled(retailor.map((p) => api.tailorJobApplyRow(rowId, { accountId: p.accountId })));
+      const res = await Promise.allSettled(retailor.map((p) => api.tailorJobApplyRow(rowId, { accountId: p.accountId, resumeModel })));
       const failed = res.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (failed.length) notify.error(failed[0].reason, `Saved; ${res.length - failed.length} of ${res.length} re-tailored`);
       else notify.success(`Saved; re-tailoring ${res.length} resume${res.length === 1 ? '' : 's'}`);
@@ -249,7 +251,7 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, bu
         <section className="space-y-5">
           <h3 className={H}>Profiles</h3>
           {profiles.map((p) => (
-            <ProfileCard key={`${rowId}:${p.accountId}`} p={p} rowId={rowId} onDirty={askDirty} focus={p.accountId === focusAccountId} minMatch={minMatch}
+            <ProfileCard key={`${rowId}:${p.accountId}`} p={p} rowId={rowId} onDirty={askDirty} focus={p.accountId === focusAccountId} minMatch={minMatch} resumeModel={resumeModel}
               downloading={downloading.has(`pdf:${rowId}:${p.accountId}`)} onDownload={onDownload}
               onTailored={() => { void reloadRow(); onChanged(); }} onChanged={() => { void reloadRow(); onChanged(); }} />
           ))}
