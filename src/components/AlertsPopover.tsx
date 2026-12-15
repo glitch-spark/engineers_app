@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import useSWR from 'swr';
-import { Bell, CalendarDays, CreditCard, Zap } from 'lucide-react';
+import { Bell, CalendarDays, Coins, CreditCard, Zap } from 'lucide-react';
 import * as api from '../api/endpoints';
 import type { AppAlert } from '../api/endpoints';
 import { notify } from '../lib/notify';
@@ -22,9 +22,13 @@ const ACTION_HINT: Record<string, string> = {
   stop: 'Stop reminders for this subscription',
 };
 
-function KindIcon({ kind }: { kind: AppAlert['kind'] }) {
+function KindIcon({ alert }: { alert: AppAlert }) {
   const cls = 'h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400';
-  if (kind === 'card_renewal') return <CreditCard className={cls} aria-hidden />;
+  const { kind } = alert;
+  if (kind === 'card_renewal') {
+    // A monthly coin payment raises the same renewal alert as a card; its icon says which.
+    return alert.meta?.payMethod === 'coin' ? <Coins className={cls} aria-hidden /> : <CreditCard className={cls} aria-hidden />;
+  }
   if (kind === 'weekly_plan') return <CalendarDays className={cls} aria-hidden />;
   return <Zap className={cls} aria-hidden />;
 }
@@ -240,6 +244,8 @@ export default function AlertsPopover() {
                 {alerts.map((alert) => {
                   const status = resolutionLabel(alert.resolution);
                   const last4 = typeof alert.meta?.cardLast4 === 'string' ? alert.meta.cardLast4 : null;
+                  // A coin payment has no card: its wallet's last characters tell two of them apart.
+                  const coinTail = alert.meta?.payMethod === 'coin' && typeof alert.meta?.coinTail === 'string' ? alert.meta.coinTail : null;
                   // A lone action (e.g. weekly plan) sizes to its label; the 3-col grid clips it.
                   const singleAction = alert.actions?.length === 1;
                   return (
@@ -251,13 +257,14 @@ export default function AlertsPopover() {
                     >
                       <div className="flex gap-2.5">
                         <div className="mt-0.5">
-                          <KindIcon kind={alert.kind} />
+                          <KindIcon alert={alert} />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-start justify-between gap-2">
                             <p className="min-w-0 break-words text-sm font-medium leading-snug text-zinc-900 dark:text-zinc-100">
                               {displayTitle(alert)}
                               {last4 ? <span className="ml-1.5 font-mono text-micro font-normal text-zinc-500 dark:text-zinc-400">****{last4}</span> : null}
+                              {coinTail ? <span className="ml-1.5 font-mono text-micro font-normal text-zinc-500 dark:text-zinc-400">…{coinTail}</span> : null}
                             </p>
                             {alert.unread && (
                               <>

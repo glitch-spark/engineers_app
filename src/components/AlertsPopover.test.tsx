@@ -64,6 +64,30 @@ describe('Alerts inbox', () => {
     expect(await within(inbox).findByText('Netflix')).toBeTruthy();
   });
 
+  it('a coin renewal shows a coin icon and the wallet tail, not card digits', async () => {
+    const coin = {
+      ...renewal,
+      _id: 'n2',
+      title: 'Hosting',
+      body: 'Hosting is due in 2 days ($20.00), paid in coin. Log this month’s charge?',
+      meta: { payMethod: 'coin', cardLast4: null, coinTail: 'ab12' },
+    };
+    api.listAlerts.mockResolvedValue({ alerts: [coin, renewal] });
+    renderBell();
+    await openInbox();
+    const inbox = await screen.findByRole('dialog', { name: 'Alerts' });
+    const [coinRow, cardRow] = await within(inbox).findAllByRole('listitem');
+    expect(within(coinRow).getByText('…ab12')).toBeTruthy();
+    expect(within(coinRow).queryByText(/\*{4}/)).toBeNull();
+    expect(coinRow.querySelector('.lucide-coins')).not.toBeNull();
+    expect(coinRow.querySelector('.lucide-credit-card')).toBeNull();
+    // the card alert next to it is unchanged
+    expect(within(cardRow).getByText('****4242')).toBeTruthy();
+    expect(cardRow.querySelector('.lucide-credit-card')).not.toBeNull();
+    // and a coin alert takes the same Paid / Log / Stop actions
+    expect(within(coinRow).getAllByRole('button').map((b) => b.textContent)).toEqual(['Paid', 'Log', 'Stop']);
+  });
+
   it('an empty inbox says so', async () => {
     api.listAlerts.mockResolvedValue({ alerts: [] });
     renderBell();
