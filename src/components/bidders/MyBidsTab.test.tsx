@@ -40,6 +40,53 @@ const monthData = () => ({
 
 const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => c.textContent);
 
+/** Pedro's two profiles in different locations: Alpha in the US, Zeta in LATAM. */
+const pedroByRegion: SelfBidRow = {
+  ...pedro,
+  profiles: [
+    { accountId: 'a1', name: 'Alpha', total: 5, weekly: [1, 4], interviews: 1, region: 'US' },
+    { accountId: 'a2', name: 'Zeta', total: 2, weekly: [2, 0], interviews: 0, region: 'Latam' },
+  ],
+};
+
+describe('MyBidsTab location', () => {
+  it('shows every profile with no location picked', () => {
+    render(<MyBidsTab data={weekData([pedroByRegion])} allOwners={false} onOpen={vi.fn()} />);
+    expect(screen.getByText('Alpha')).toBeTruthy();
+    expect(screen.getByText('Zeta')).toBeTruthy();
+  });
+
+  it('keeps only that location\'s profiles and retotals the Total row', () => {
+    render(<MyBidsTab data={weekData([pedroByRegion])} allOwners={false} location="US" onOpen={vi.fn()} />);
+    expect(screen.getByText('Alpha')).toBeTruthy();
+    expect(screen.queryByText('Zeta')).toBeNull();
+    // Alpha alone: 1 and 4 across the days, 5 bids, 1 interview — not Pedro's 3 / 4 / 7.
+    const total = screen.getByRole('row', { name: /^Total/ });
+    expect(cells(total)).toEqual(['1', '4', '5', '1']);
+  });
+
+  it('says the location hid them rather than claiming there are no bids', () => {
+    const clear = vi.fn();
+    render(<MyBidsTab data={weekData([pedroByRegion])} allOwners={false} location="EU" onClearLocation={clear} onOpen={vi.fn()} />);
+    expect(screen.getByText('No own bids in EU in this period')).toBeTruthy();
+    expect(screen.queryByText('No own bids in this period')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all locations' }));
+    expect(clear).toHaveBeenCalled();
+  });
+
+  it('still shows the plain empty state when the period itself has no bids', () => {
+    render(<MyBidsTab data={weekData([])} allOwners={false} location="US" onOpen={vi.fn()} />);
+    expect(screen.getByText('No own bids in this period')).toBeTruthy();
+  });
+
+  it('leaves out a profile with no location', () => {
+    const noRegion = { ...pedro, profiles: [{ accountId: 'a9', name: 'Nowhere', total: 2, weekly: [2, 0], interviews: 0 }] };
+    render(<MyBidsTab data={weekData([noRegion])} allOwners={false} location="US" onOpen={vi.fn()} />);
+    expect(screen.queryByText('Nowhere')).toBeNull();
+    expect(screen.getByText('No own bids in US in this period')).toBeTruthy();
+  });
+});
+
 describe('MyBidsTab', () => {
   it('opens with the source line', () => {
     render(<MyBidsTab data={weekData([pedro])} allOwners={false} onOpen={vi.fn()} />);

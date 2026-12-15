@@ -53,14 +53,12 @@ const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next peri
 const range = () => screen.getByLabelText('Date range') as HTMLSelectElement;
 
 describe('the bar', () => {
-  it('offers the Bidders presets, search and Show archived; no Clear by default', () => {
+  it('offers the Bidders presets; no Clear by default', () => {
     renderBar('');
     expect([...range().options].map((o) => o.text)).toEqual([
       'This pay week', 'Last pay week', 'Last 2 pay weeks', 'This month', 'Last month', 'Custom',
     ]);
     expect(range().value).toBe('this_pay_week');
-    expect(screen.getByPlaceholderText('Search bidders…')).toBeTruthy();
-    expect(screen.getByRole('switch', { name: 'Show archived' })).toBeTruthy();
     expect(screen.queryByLabelText('Owner')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
     expect(seen.request).toEqual({ period: 'week' });
@@ -104,18 +102,32 @@ describe('the bar', () => {
     expect(screen.getByText('Oct 2026')).toBeTruthy();
   });
 
-  it('Show archived is archived=1 in the URL', () => {
+  it('offers no search and no Show archived on the Bidders tab', () => {
     renderBar('');
-    fireEvent.click(screen.getByRole('switch', { name: 'Show archived' }));
-    expect(seen.search).toBe('?archived=1');
+    expect(screen.queryByRole('switch', { name: 'Show archived' })).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+  });
+
+  it('Location is the My bids tab\'s, and is loc in the URL', () => {
+    renderBar('', { section: 'mine' });
+    const loc = screen.getByLabelText('Location') as HTMLSelectElement;
+    expect([...loc.options].map((o) => o.textContent)).toEqual(['All locations', 'US', 'EU', 'LATAM']);
+    fireEvent.change(loc, { target: { value: 'Latam' } });
+    expect(seen.search).toBe('?loc=Latam');
     expect(screen.getByRole('button', { name: 'Clear' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('switch', { name: 'Show archived' }));
+    fireEvent.change(screen.getByLabelText('Location'), { target: { value: '' } });
     expect(seen.search).toBe('');
   });
 
-  it('shows the search text from the URL', () => {
-    renderBar('?q=ana');
-    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('ana');
+  it('shows the location from the URL, and offers none on the other tabs', () => {
+    renderBar('?loc=US', { section: 'mine' });
+    expect((screen.getByLabelText('Location') as HTMLSelectElement).value).toBe('US');
+    cleanup();
+    renderBar('?loc=US', { section: 'bidders' });
+    expect(screen.queryByLabelText('Location')).toBeNull();
+    cleanup();
+    renderBar('?loc=US', { section: 'pay' });
+    expect(screen.queryByLabelText('Location')).toBeNull();
   });
 });
 

@@ -4,8 +4,10 @@
 // listing takes a day or a pay week, not a month).
 import type { BidPerformance, SelfBidRow } from '../../api/endpoints';
 import { BASE_URL } from '../../api/client';
+import { locationLabel, selfRowsAtLocation, type BidderLocation } from '../../lib/bidderFilters';
 import { timeColumns, type TimeColumn } from '../../lib/bidderPage';
 import { fmtCount } from '../../lib/profileMetrics';
+import Button from '../Button';
 import { EmptyState } from '../states';
 import type { SelfScope } from './SelfBidsPanel';
 
@@ -87,19 +89,34 @@ function OwnerBlock({ row, cols, weekStart, heading, onOpen }: {
   );
 }
 
-export default function MyBidsTab({ data, allOwners, onOpen }: {
+export default function MyBidsTab({ data, allOwners, location = '', onClearLocation, onOpen }: {
   data: BidPerformance;
   allOwners: boolean;
+  /** The bar's Location: a profile region, or '' for every location. */
+  location?: string;
+  onClearLocation?: () => void;
   onOpen: (scope: SelfScope) => void;
 }) {
   const cols = timeColumns(data);
   const weekStart = data.payWeek?.days[0]?.day ?? null;
-  const rows = (data.selfRows ?? []).filter((r) => r.total > 0 || (r.profiles ?? []).length > 0);
+  const all = (data.selfRows ?? []).filter((r) => r.total > 0 || (r.profiles ?? []).length > 0);
+  const rows = selfRowsAtLocation(all, location);
+  // Bids exist in the period, but none at the chosen location: say so and offer the way back, never the
+  // "no own bids" empty state, which would read as "you have not bid" when the filter is what hid them.
+  const locationMiss = rows.length === 0 && all.length > 0;
 
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted">Your own bids from Bid Track · {data.label}</p>
-      {rows.length === 0 ? (
+      {locationMiss ? (
+        <EmptyState
+          title={`No own bids in ${locationLabel(location as BidderLocation)} in this period`}
+          description="Only profiles with this location are counted here."
+          action={onClearLocation ? (
+            <Button variant="outline" onClick={onClearLocation}>Show all locations</Button>
+          ) : undefined}
+        />
+      ) : rows.length === 0 ? (
         <EmptyState
           title="No own bids in this period"
           description="Jobs you apply to with Bid Track signed in as yourself show up here."

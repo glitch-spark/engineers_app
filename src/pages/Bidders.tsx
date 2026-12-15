@@ -14,6 +14,7 @@ import FocusReview, { type FocusScope } from '../components/bids/FocusReview';
 import BidderFormModal from '../components/bidders/BidderFormModal';
 import InviteDialog from '../components/bidders/InviteDialog';
 import BiddersOverview from '../components/bidders/BiddersOverview';
+import PerformanceTab from '../components/bidders/PerformanceTab';
 import NeedsAttention from '../components/bidders/NeedsAttention';
 import ToReviewBlock from '../components/bidders/ToReviewBlock';
 import SelfBidsPanel, { type SelfScope } from '../components/bidders/SelfBidsPanel';
@@ -22,7 +23,7 @@ import PayTab from '../components/bidders/PayTab';
 import { canManageBidders, isReviewedDataKey } from '../lib/bidderInsights';
 import { bidderPerfRequest, isWholePayWeeks, shownWeeksOf, type ShownWeeks } from '../lib/bidderFilters';
 import {
-  lensFromUrl, lensPatch, ownerOptions as ownerOptionsFor, ownerScope, ownerSelectValue, pendingQuery, REVIEW_EXIT, reviewFromUrl, reviewPatch,
+  ownerOptions as ownerOptionsFor, ownerScope, ownerSelectValue, pendingQuery, REVIEW_EXIT, reviewFromUrl, reviewPatch,
   reviewSwitchScope, reviewSwitchValue, sectionFromUrl, sectionPatch, type BidsSection, type ReviewScope, type ReviewSwitch,
 } from '../lib/bidsUrl';
 import { useReportClock } from '../lib/useReportClock';
@@ -49,6 +50,7 @@ type Param =
 const TABS = [
   { key: 'bidders', label: 'Bidders' },
   { key: 'mine', label: 'My bids' },
+  { key: 'performance', label: 'Performance' },
   { key: 'pay', label: 'Pay' },
 ];
 
@@ -91,8 +93,8 @@ export default function BiddersPage() {
   const scope = ownerScope(rawOwner, isAdmin, user?.id, firstMember.id);
   const ownerId = scope.ownerId ?? '';
   const allOwners = scope.all;
-  // Show archived is the Bidders tab's (a tab change drops it).
-  const showArchived = section === 'bidders' && (filters?.archived ?? false);
+  // Location is the My bids tab's (a tab change drops it).
+  const location = section === 'mine' ? (filters?.loc ?? '') : '';
   const [selfScope, setSelfScope] = useState<SelfScope | null>(null);
   const [confirm, confirmDialog] = useConfirmDialog();
   const navigate = useNavigate();
@@ -129,8 +131,8 @@ export default function BiddersPage() {
     }, { replace: true });
   }, [oldShow, setParams]);
 
-  // A bidder view always finds its bidder, archived or not.
-  const includeArchived = showArchived || !!bidderId;
+  // A bidder view always finds its bidder, archived or not; the list itself is active bidders only.
+  const includeArchived = !!bidderId;
   // The owner filter narrows the team table only, so a bidder link opens whatever the filter.
   const boardOwner = bidderId ? '' : ownerId;
   // The pay-week board feeds the single-bidder view only; the list is one /bids/performance request. Every period or
@@ -142,9 +144,9 @@ export default function BiddersPage() {
   // The list: one /bids/performance request for the bar's period (its label is the bar's too).
   const perf = useSWR(
     !bidderId && request && ready && section !== 'pay'
-      ? (['bid-performance', request.period, request.date ?? '', request.to ?? '', request.weeks ?? 1, showArchived, ownerId] as const)
+      ? (['bid-performance', request.period, request.date ?? '', request.to ?? '', request.weeks ?? 1, ownerId] as const)
       : null,
-    () => api.getBidPerformance({ ...request!, includeArchived: showArchived, ownerId: ownerId || undefined }),
+    () => api.getBidPerformance({ ...request!, includeArchived: false, ownerId: ownerId || undefined }),
     { keepPreviousData: true },
   );
   // The Pay tab: one /bids/pay request for the bar's period. Its key starts with `bid-pay`, which a review refreshes
@@ -161,8 +163,8 @@ export default function BiddersPage() {
   // Full bidder records (own bidders) for the status details and the ⋯ menu; an admin's view of other owners'
   // bidders has none, so those rows get no management menu.
   const active = useSWR(['bidders', false] as const, () => api.listBidders(false));
-  // Also loaded for a bidder's page: an archived bidder's record is what offers Restore.
-  const archived = useSWR(showArchived || bidderId ? (['bidders', true] as const) : null, () => api.listBidders(true));
+  // Loaded for a bidder's page: an archived bidder's record is what offers Restore.
+  const archived = useSWR(bidderId ? (['bidders', true] as const) : null, () => api.listBidders(true));
   const byId = useMemo(() => {
     const all = [...(active.data?.bidders ?? []), ...(archived.data?.bidders ?? [])];
     return Object.fromEntries(all.map((b) => [b._id, b])) as Record<string, api.Bidder>;
@@ -291,7 +293,13 @@ export default function BiddersPage() {
     <ErrorState title="Couldn't load your bids" error={perf.error} onRetry={() => void perf.mutate()} retrying={perf.isValidating} />
   ) : !perf.data ? loading : (
     <div className="refresh-region" aria-busy={perfStale || undefined}>
-      <MyBidsTab data={perf.data} allOwners={allOwners} onOpen={openMine} />
+      <MyBidsTab
+        data={perf.data}
+        allOwners={allOwners}
+        location={location}
+        onClearLocation={() => filterState?.patch({ loc: undefined })}
+        onOpen={openMine}
+      />
     </div>
   );
 
@@ -299,6 +307,27 @@ export default function BiddersPage() {
   const barShown: ShownWeeks | undefined = section === 'pay'
     ? (pay.data ? { first: pay.data.first, last: pay.data.last } : undefined)
     : (perf.data && shownWeeksOf(perf.data)) || undefined;
+
+  // Performance: the same /bids/performance result the Bidders tab uses, ranked with the owner's own profiles.
+  const performanceTab = (
+    <PerformanceTab
+      request={request}
+      data={request ? perf.data : undefined}
+      refreshing={perfStale}
+      error={request ? perf.error : undefined}
+      retrying={perf.isValidating}
+      onRetry={() => void perf.mutate()}
+      ownerId={ownerId}
+      allOwners={allOwners}
+      onOpenBidder={(id, wk) => setParam({ bidder: id, week: wk, day: null, view: null, tab: null })}
+      onOpenProfile={(accountId) => navigate(`/accounts/${accountId}`)}
+      renderStatus={(row) => (row.bidder ? statusText(byId[row.bidder.id], row.bidder.bidderStatus ?? row.bidder.status) : null)}
+      renderActions={(row) => (row.bidder && byId[row.bidder.id]
+        ? <BidderActions bidder={byId[row.bidder.id]} onChanged={refresh} />
+        : null)}
+      empty={<EmptyState title="Nothing to measure in this period" description="No bids from your bidders or your own profiles yet." />}
+    />
+  );
 
   const payTab = !request ? (
     <div className="panel p-4 text-sm text-muted">Pick a valid date range to see pay.</div>
@@ -365,12 +394,9 @@ export default function BiddersPage() {
 
       {reportClock.error && !filterState ? (
         <ErrorState title="Couldn't load the pay week" error={reportClock.error} onRetry={reportClock.retry} />
-      ) : !filterState || !filters || !ready ? loading : section === 'mine' ? myBids : section === 'pay' ? payTab : (
+      ) : !filterState || !filters || !ready ? loading : section === 'mine' ? myBids : section === 'performance' ? performanceTab : section === 'pay' ? payTab : (
         <BiddersOverview
-          lens={lensFromUrl((k) => params.get(k))}
-          onLensChange={(l) => setParam(lensPatch(l))}
           wholePayWeeks={isWholePayWeeks(filters.range)}
-          ownerId={ownerId}
           allOwners={allOwners}
           onOpenBidder={(id, wk, day) => setParam({ bidder: id, week: wk, day: day ?? null, view: null, tab: null })}
           // The row's own Pending: the shown period, filtered to the row (never `bidder`: Close returns to the list).
@@ -383,8 +409,6 @@ export default function BiddersPage() {
           error={request ? perf.error : undefined}
           retrying={perf.isValidating}
           onRetry={() => void perf.mutate()}
-          search={filters.q}
-          onClearSearch={() => filterState.patch({ q: '' })}
           // /bidders lists only the viewer's own bidders, so other owners' rows get no menu.
           renderActions={(row) =>
             byId[row.id] ? (
@@ -393,7 +417,7 @@ export default function BiddersPage() {
           }
           empty={otherOwner ? (
             <EmptyState
-              title={showArchived ? 'This owner has no bidders.' : 'This owner has no active bidders.'}
+              title="This owner has no active bidders."
               action={<Button variant="outline" onClick={() => filterState.patch({ owner: 'all' })}>Show all owners</Button>}
             />
           ) : (

@@ -10,7 +10,7 @@
  * change can never shift a day.
  *
  * URL keys: `range` (this_pay_week when absent), `date` (the period's anchor day, set by stepping with ‹ ›), `from` /
- * `to` (Custom), `q`, `archived=1`, `owner` (admin: absent = the first team member's team, `me`, a user id, or `all`; see bidsUrl.ts). Old links keep working: `week=<a day>` opens that pay week and
+ * `to` (Custom), `loc` (My bids: a profile region, absent = every location), `owner` (admin: absent = the first team member's team, `me`, a user id, or `all`; see bidsUrl.ts). Old links keep working: `week=<a day>` opens that pay week and
  * `period=month|custom` with `date` / `to` open that month or range.
  *
  * A pay week's `date` (and the old `week`) is any report day inside it; the server finds its pay week. Stepping with
@@ -60,23 +60,37 @@ export function bidderPresetOptions(active: BidderPreset): { value: BidderPreset
 /**
  * Every key the Bidders list reads or writes. `week` and `period` are the old URL's keys: they are read when `range`
  * is absent and removed when the period changes (a preset pick, a step, a custom range) and by Clear, so they can't
- * pin the page to an old period. The other filters (owner, archived, search) leave them as they are.
+ * pin the page to an old period. The other filters (owner, location) leave them as they are.
  * An empty `range` is the default (This pay week).
  */
-export type BidderKey = 'owner' | 'archived' | 'q' | 'range' | 'date' | 'from' | 'to' | 'week' | 'period';
+export type BidderKey = 'owner' | 'loc' | 'range' | 'date' | 'from' | 'to' | 'week' | 'period';
 export type BidderUrlValues = Record<BidderKey, string>;
 export const BIDDER_URL_DEFAULTS: BidderUrlValues = {
-  owner: '', archived: '', q: '', range: '', date: '', from: '', to: '', week: '', period: '',
+  owner: '', loc: '', range: '', date: '', from: '', to: '', week: '', period: '',
 };
-/** What Clear (and any filter change) puts back: the bar's own keys plus the old URL's period keys. */
-export const BIDDER_CLEAR_KEYS: BidderKey[] = [
-  'owner', 'archived', 'q', 'range', 'date', 'from', 'to', 'week', 'period',
+/**
+ * What Clear (and any filter change) puts back: the bar's own keys, the old URL's period keys, and `q` / `archived`,
+ * the removed search and Show archived. Nothing reads those two any more, but an old link still carries them, and
+ * Clear is what tidies them out of the URL.
+ */
+export const BIDDER_CLEAR_KEYS: (BidderKey | 'q' | 'archived' | 'lens')[] = [
+  'owner', 'loc', 'range', 'date', 'from', 'to', 'week', 'period', 'q', 'archived', 'lens',
+];
+
+/** The My bids tab's Location filter: a profile's region, or '' for every location. */
+export const BIDDER_LOCATIONS = ['US', 'EU', 'Latam'] as const;
+export type BidderLocation = (typeof BIDDER_LOCATIONS)[number];
+/** "LATAM" is how the app writes the `Latam` region everywhere it is shown. */
+export const locationLabel = (l: BidderLocation): string => (l === 'Latam' ? 'LATAM' : l);
+export const BIDDER_LOCATION_OPTIONS = [
+  { value: '', label: 'All locations' },
+  ...BIDDER_LOCATIONS.map((l) => ({ value: l as string, label: locationLabel(l) })),
 ];
 
 export type BidderFilters = {
   owner: string;
-  archived: boolean;
-  q: string;
+  /** '' = every location; otherwise one of BIDDER_LOCATIONS. */
+  loc: string;
   range: BidderPreset;
   /** The period's anchor day when stepping moved it off the preset's own period: any report day of the (last) pay
    *  week, the first of the month. '' = the preset's own period. */
@@ -210,7 +224,9 @@ function settleUrl(range: BidderPreset, date: string, clock: ReportClock): { ran
 export function parseBidderValues(
   values: BidderUrlValues, clock: ReportClock, defaultRange: BidderPreset = BIDDER_DEFAULT_RANGE,
 ): BidderFilters {
-  const base = { owner: values.owner, archived: values.archived === '1', q: values.q };
+  // An unknown location is every location, so a junk URL never hides rows.
+  const loc = (BIDDER_LOCATIONS as readonly string[]).includes(values.loc) ? values.loc : '';
+  const base = { owner: values.owner, loc };
   let range: BidderPreset = defaultRange;
   let date = values.date;
   let from = values.from;
@@ -233,7 +249,32 @@ export function parseBidderValues(
 
 /** Whether the bar shows anything that differs from its defaults (the Clear button). `owner` only counts for admins. */
 export function bidderCanClear(f: BidderFilters, isAdmin: boolean, defaultRange: BidderPreset = BIDDER_DEFAULT_RANGE): boolean {
-  return (isAdmin && !!f.owner) || f.archived || !!f.q || f.range !== defaultRange || !!f.date;
+  return (isAdmin && !!f.owner) || !!f.loc || f.range !== defaultRange || !!f.date;
+}
+
+/**
+ * The My bids rows at one location (`loc` from the URL; '' = every location, the rows unchanged).
+ * A row's own totals are the sum over every profile, so they are recomputed from the profiles that remain —
+ * otherwise the Total row would keep counting bids the table no longer shows. A profile whose region is unset
+ * (or absent, from an older server) is in no location, so it only ever shows under All locations, and a row left
+ * with no profile is dropped rather than shown as an empty block.
+ */
+export function selfRowsAtLocation(rows: api.SelfBidRow[], loc: string): api.SelfBidRow[] {
+  if (!loc) return rows;
+  const out: api.SelfBidRow[] = [];
+  for (const row of rows) {
+    const profiles = (row.profiles ?? []).filter((p) => p.region === loc);
+    if (profiles.length === 0) continue;
+    const weekly = row.weekly.map((_, i) => profiles.reduce((n, p) => n + (p.weekly[i] ?? 0), 0));
+    out.push({
+      ...row,
+      profiles,
+      weekly,
+      total: profiles.reduce((n, p) => n + p.total, 0),
+      interviews: profiles.reduce((n, p) => n + p.interviews, 0),
+    });
+  }
+  return out;
 }
 
 // ---- filters -> request ----------------------------------------------------
@@ -376,9 +417,3 @@ export function pickBidderPreset(
 
 // ---- search ----------------------------------------------------------------
 
-/** Whether a bidder row matches the search box: its name or its profile's name contains the text (any case). */
-export function matchesBidderSearch(row: { name: string; profileName?: string | null }, q: string): boolean {
-  const needle = q.trim().toLowerCase();
-  if (!needle) return true;
-  return row.name.toLowerCase().includes(needle) || (row.profileName ?? '').toLowerCase().includes(needle);
-}

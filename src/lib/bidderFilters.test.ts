@@ -13,7 +13,7 @@ import {
   bidderPresetOptions,
   bidderPeriodRequest,
   bidderRangeError,
-  matchesBidderSearch,
+  selfRowsAtLocation,
   parseBidderValues,
   pickBidderPreset,
   shownWeeksOf,
@@ -66,7 +66,7 @@ const request = (over: Parameters<typeof parse>[0] = {}) => bidderPeriodRequest(
 function apply(f: BidderFilters, patch: BidderPatch, clock = CLOCK): BidderFilters {
   const values = {
     ...BIDDER_URL_DEFAULTS,
-    owner: f.owner, q: f.q, archived: f.archived ? '1' : '',
+    owner: f.owner, loc: f.loc,
     range: f.range === 'this_pay_week' ? '' : f.range, date: f.date, from: f.from, to: f.to,
     ...Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v ?? ''])),
   };
@@ -117,7 +117,7 @@ describe('presets', () => {
   });
   it('defaults to This pay week with nothing in the URL', () => {
     expect(parse()).toEqual({
-      owner: '', archived: false, q: '', range: 'this_pay_week', date: '', from: '', to: '',
+      owner: '', loc: '', range: 'this_pay_week', date: '', from: '', to: '',
     });
   });
 });
@@ -551,8 +551,7 @@ describe('days and labels', () => {
 describe('Clear', () => {
   it('shows only when something differs from the defaults', () => {
     expect(bidderCanClear(parse(), true)).toBe(false);
-    expect(bidderCanClear(parse({ archived: '1' }), false)).toBe(true);
-    expect(bidderCanClear(parse({ q: 'ana' }), false)).toBe(true);
+    expect(bidderCanClear(parse({ loc: 'US' }), false)).toBe(true);
     expect(bidderCanClear(parse({ range: 'this_month' }), false)).toBe(true);
     expect(bidderCanClear(parse({ date: '2026-11-01' }), false)).toBe(true);
     expect(bidderCanClear(parse({ owner: 'u1' }), true)).toBe(true);
@@ -562,19 +561,45 @@ describe('Clear', () => {
   });
 });
 
-describe('search', () => {
-  const ana = { name: 'Ana Souza', profileName: 'Dev Profile' };
-  it('matches the bidder name or the profile, any case', () => {
-    expect(matchesBidderSearch(ana, 'souza')).toBe(true);
-    expect(matchesBidderSearch(ana, 'DEV')).toBe(true);
-    expect(matchesBidderSearch(ana, '  ana ')).toBe(true);
-    expect(matchesBidderSearch(ana, 'zed')).toBe(false);
+describe('Location', () => {
+  const row = (profiles: { accountId: string; region: string | null; weekly: number[]; total: number; interviews: number }[]) => ({
+    ownerId: 'o1',
+    ownerName: 'Ana',
+    weekly: [0, 0].map((_, i) => profiles.reduce((n, p) => n + (p.weekly[i] ?? 0), 0)),
+    total: profiles.reduce((n, p) => n + p.total, 0),
+    interviews: profiles.reduce((n, p) => n + p.interviews, 0),
+    lastBidAt: null,
+    profiles: profiles.map((p) => ({ ...p, name: `P-${p.accountId}` })),
   });
-  it('matches everything when empty, and a bidder without a profile by name', () => {
-    expect(matchesBidderSearch(ana, '')).toBe(true);
-    expect(matchesBidderSearch(ana, '   ')).toBe(true);
-    expect(matchesBidderSearch({ name: 'Bo', profileName: null }, 'bo')).toBe(true);
-    expect(matchesBidderSearch({ name: 'Bo', profileName: null }, 'null')).toBe(false);
+  const us = { accountId: 'a1', region: 'US', weekly: [3, 4], total: 7, interviews: 1 };
+  const eu = { accountId: 'a2', region: 'EU', weekly: [10, 1], total: 11, interviews: 2 };
+  const none = { accountId: 'a3', region: null, weekly: [5, 5], total: 10, interviews: 3 };
+
+  it('keeps every row when no location is picked', () => {
+    const rows = [row([us, eu])];
+    expect(selfRowsAtLocation(rows, '')).toBe(rows);
+  });
+
+  it('recomputes the row totals from the profiles that remain', () => {
+    const [only] = selfRowsAtLocation([row([us, eu, none])], 'US');
+    expect(only.profiles?.map((p) => p.accountId)).toEqual(['a1']);
+    // Not the 28 bids / 6 interviews of the whole row: the Total row must match the table under it.
+    expect(only.total).toBe(7);
+    expect(only.weekly).toEqual([3, 4]);
+    expect(only.interviews).toBe(1);
+  });
+
+  it('drops a row with no profile at the location, and a profile with no region', () => {
+    expect(selfRowsAtLocation([row([eu])], 'US')).toEqual([]);
+    expect(selfRowsAtLocation([row([none])], 'US')).toEqual([]);
+    expect(selfRowsAtLocation([row([none])], 'Latam')).toEqual([]);
+  });
+
+  it('reads only a known location from the URL, so junk never hides rows', () => {
+    expect(parse({ loc: 'US' }).loc).toBe('US');
+    expect(parse({ loc: 'Latam' }).loc).toBe('Latam');
+    expect(parse({ loc: 'Mars' }).loc).toBe('');
+    expect(parse({ loc: 'us' }).loc).toBe('');
   });
 });
 

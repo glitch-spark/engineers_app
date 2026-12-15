@@ -1,5 +1,5 @@
 /**
- * The Bids page's URL, as pure functions: the tab (`section`), the table view (`lens`), the owner (`owner`), and the review overlay's scope
+ * The Bids page's URL, as pure functions: the tab (`section`), the owner (`owner`), and the review overlay's scope
  * (`mode=focus`, `review`, `at`, `reviewBidder`). Nothing here reads the router, so the page passes a getter and
  * writes the patches these return (a `null` value removes its key; defaults are never written).
  *
@@ -20,27 +20,20 @@ export type BidsSection = 'bidders' | 'mine' | 'performance' | 'pay';
 /** `section` wins; then the old `show=self` opens My bids; anything else is the Bidders tab. */
 export function sectionFromUrl(get: UrlGet): BidsSection {
   const section = get('section');
-  if (section === 'mine' || section === 'pay') return section;
+  if (section === 'mine' || section === 'performance' || section === 'pay') return section;
   return get('show') === 'self' ? 'mine' : 'bidders';
 }
 
 /**
  * A tab change. Location belongs to the My bids tab, and the old `show` is replaced by `section`.
- * `q` / `archived` are the removed search and Show archived: nothing reads them, but an old link still carries
- * them, so a tab change drops them rather than leaving them stuck in the URL.
+ * `q` / `archived` (the removed search and Show archived) and `lens` (the retired Week/Performance view, now a tab
+ * of its own) are read by nothing, but an old link still carries them, so a tab change drops them rather than
+ * leaving them stuck in the URL.
  */
-export function sectionPatch(next: BidsSection): { section: string | null; show: null; loc: null; q: null; archived: null } {
-  return { section: next === 'bidders' ? null : next, show: null, loc: null, q: null, archived: null };
+export function sectionPatch(next: BidsSection):
+{ section: string | null; show: null; loc: null; q: null; archived: null; lens: null } {
+  return { section: next === 'bidders' ? null : next, show: null, loc: null, q: null, archived: null, lens: null };
 }
-
-// ---- table view ------------------------------------------------------------
-
-/** The Bidders table's view: Week (the default, absent from the URL) or Performance. */
-export type BidsLens = 'week' | 'performance';
-
-export const lensFromUrl = (get: UrlGet): BidsLens => (get('lens') === 'performance' ? 'performance' : 'week');
-
-export const lensPatch = (l: BidsLens): { lens: string | null } => ({ lens: l === 'week' ? null : l });
 
 // ---- owner -----------------------------------------------------------------
 

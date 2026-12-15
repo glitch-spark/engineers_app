@@ -3,6 +3,7 @@ import { rangeLabel } from '../../lib/dateRange';
 import {
   BIDDER_CLEAR_KEYS,
   BIDDER_DEFAULT_RANGE,
+  BIDDER_LOCATION_OPTIONS,
   BIDDER_URL_DEFAULTS,
   bidderCanClear,
   bidderCanStepBack,
@@ -25,9 +26,7 @@ import type { BidsSection } from '../../lib/bidsUrl';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import DateRangeFilter from '../filters/DateRangeFilter';
 import FilterBar, { FilterField } from '../filters/FilterBar';
-import SearchFilter from '../filters/SearchFilter';
 import Select from '../Select';
-import Switch from '../Switch';
 import { RefreshSpinner } from '../states';
 
 export type BidderFilterState = {
@@ -65,7 +64,7 @@ export function useBidderFilters(
 }
 
 /**
- * The Bids filter bar: Owner (admin: Me / each owner / All owners), then on the Bidders tab Show archived and search,
+ * The Bids filter bar: Owner (admin: Me / each owner / All owners), then on the My bids tab Location,
  * the date range, Clear. The pay-week presets are
  * stepped by the page's own logic from the report days the server showed (`shown`, undefined while the period loads:
  * ‹ waits for it) and labelled with the server's pay-week label (`serverLabel`, undefined while it loads; `failed`
@@ -77,7 +76,7 @@ export function BiddersFilterBar({
 }: {
   f: BidderFilterState;
   isAdmin: boolean;
-  /** Search and Show archived belong to the Bidders tab. */
+  /** Location belongs to the My bids tab. */
   section: BidsSection;
   ownerOptions: { value: string; label: string }[];
   /** The select's value (`ownerSelectValue`: `me` = Me). */
@@ -88,6 +87,7 @@ export function BiddersFilterBar({
   loading?: boolean;
 }) {
   const ownerFieldId = useId();
+  const locFieldId = useId();
   const { filters, clock, patch } = f;
   return (
     <FilterBar canClear={f.canClear} onClear={f.clear}>
@@ -102,13 +102,16 @@ export function BiddersFilterBar({
           />
         </FilterField>
       )}
-      {section === 'bidders' && (
-        <>
-          <div className="flex h-[38px] items-center">
-            <Switch checked={filters.archived} onChange={(on) => patch({ archived: on ? '1' : '' })} label="Show archived" />
-          </div>
-          <SearchFilter value={filters.q} onChange={(q) => patch({ q })} placeholder="Search bidders…" />
-        </>
+      {section === 'mine' && (
+        <FilterField label="Location" htmlFor={locFieldId} width="w-44">
+          <Select
+            id={locFieldId}
+            value={filters.loc}
+            onChange={(v) => patch({ loc: v || undefined })}
+            options={BIDDER_LOCATION_OPTIONS}
+            className="w-full text-sm"
+          />
+        </FilterField>
       )}
       <DateRangeFilter<BidderPreset>
         value={{ preset: filters.range, from: filters.from, to: filters.to }}

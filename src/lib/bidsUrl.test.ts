@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  REVIEW_EXIT, REVIEW_SWITCH_OPTIONS, lensFromUrl, lensPatch, ownerOptions, ownerScope, ownerSelectValue, pendingQuery, reviewFromUrl,
+  REVIEW_EXIT, REVIEW_SWITCH_OPTIONS, ownerOptions, ownerScope, ownerSelectValue, pendingQuery, reviewFromUrl,
   reviewPatch, reviewSwitchScope, reviewSwitchValue, sectionFromUrl, sectionPatch,
 } from './bidsUrl';
 import type { ReportClock } from './bidderFilters';
@@ -23,10 +23,20 @@ describe('sections', () => {
     expect(sectionFromUrl(url('section=pay'))).toBe('pay');
     expect(sectionFromUrl(url('section=junk'))).toBe('bidders');
   });
-  it('a tab change drops the Bidders-only filters and the old show key', () => {
-    expect(sectionPatch('bidders')).toEqual({ section: null, show: null, q: null, archived: null });
-    expect(sectionPatch('mine')).toEqual({ section: 'mine', show: null, q: null, archived: null });
-    expect(sectionPatch('pay')).toEqual({ section: 'pay', show: null, q: null, archived: null });
+  it('reads the performance tab from the URL', () => {
+    expect(sectionFromUrl(url('section=performance'))).toBe('performance');
+  });
+
+  it('an old ?lens=performance link opens the Bidders tab, not the new one', () => {
+    // `lens` was a table view, never a tab: moving someone to a different tab is worse than ignoring a stale key.
+    expect(sectionFromUrl(url('lens=performance'))).toBe('bidders');
+  });
+
+  it('a tab change drops the tab-only filters and the old show key', () => {
+    expect(sectionPatch('bidders')).toEqual({ section: null, show: null, loc: null, q: null, archived: null, lens: null });
+    expect(sectionPatch('mine')).toEqual({ section: 'mine', show: null, loc: null, q: null, archived: null, lens: null });
+    expect(sectionPatch('performance')).toEqual({ section: 'performance', show: null, loc: null, q: null, archived: null, lens: null });
+    expect(sectionPatch('pay')).toEqual({ section: 'pay', show: null, loc: null, q: null, archived: null, lens: null });
   });
 });
 
@@ -193,15 +203,3 @@ describe('pending queries', () => {
   });
 });
 
-describe('lens', () => {
-  it('reads the table view, defaulting to Week', () => {
-    expect(lensFromUrl(url(''))).toBe('week');
-    expect(lensFromUrl(url('lens=performance'))).toBe('performance');
-    expect(lensFromUrl(url('lens=junk'))).toBe('week');
-  });
-
-  it('never writes the default', () => {
-    expect(lensPatch('week')).toEqual({ lens: null });
-    expect(lensPatch('performance')).toEqual({ lens: 'performance' });
-  });
-});

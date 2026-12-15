@@ -123,7 +123,7 @@ describe('the Bids page', () => {
     renderPage('/bidders');
     expect(screen.getByRole('heading', { name: 'Bids' })).toBeTruthy();
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(tabs).toEqual(['Bidders', 'My bids', 'Pay']);
+    expect(tabs).toEqual(['Bidders', 'My bids', 'Performance', 'Pay']);
     expect(screen.getByRole('tab', { name: 'Bidders' }).getAttribute('aria-selected')).toBe('true');
     await waitFor(() => expect(api.getBidPerformance).toHaveBeenCalled());
     expect(lastPerfCall()).toMatchObject({ ownerId: 'u1' });
@@ -367,19 +367,25 @@ describe('To review', () => {
     expect(screen.queryByText(/^To review · /)).toBeNull();
   });
 
-  it('opens on the Week view; the View switch writes lens=performance and back to no key', async () => {
+  it('shows the Week table with no View switch: Performance is a tab of its own now', async () => {
     renderPage('/bidders');
-    const view = await screen.findByRole('radiogroup', { name: 'View' });
-    expect(within(view).getByRole('radio', { name: 'Week' }).getAttribute('aria-checked')).toBe('true');
     expect(await screen.findByRole('columnheader', { name: 'Pay' })).toBeTruthy();
+    expect(screen.queryByRole('radiogroup', { name: 'View' })).toBeNull();
     expect(screen.queryByText(/^Pay is counted per pay week/)).toBeNull();
+    // The comparison card's request belongs to the Performance tab now.
     expect(api.getBidInsights).not.toHaveBeenCalled();
-    fireEvent.click(within(view).getByRole('radio', { name: 'Performance' }));
-    expect(new URLSearchParams(seen.search).get('lens')).toBe('performance');
+  });
+
+  it('the Performance tab ranks the bidders and drops the retired lens key', async () => {
+    renderPage('/bidders?lens=performance');
+    // An old lens link is NOT a tab change: it opens Bidders, on the Week table.
+    expect(await screen.findByRole('columnheader', { name: 'Pay' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Performance' }));
     expect(await screen.findByRole('columnheader', { name: 'Days at 50+' })).toBeTruthy();
-    expect(screen.queryByRole('columnheader', { name: 'Pay' })).toBeNull();
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'View' })).getByRole('radio', { name: 'Week' }));
-    expect(new URLSearchParams(seen.search).has('lens')).toBe(false);
+    expect(screen.getByRole('columnheader', { name: /Who/ })).toBeTruthy();
+    const params = new URLSearchParams(seen.search);
+    expect(params.get('section')).toBe('performance');
+    expect(params.has('lens')).toBe(false);
   });
 
   it('a month hides Pay and points to the Pay tab, keeping the range', async () => {
