@@ -56,7 +56,7 @@ export function BidderName({ r, onOpen, status }: { r: BidPerformanceRow; onOpen
   return (
     <th scope="row" className={`px-4 py-2 text-left font-normal ${STICKY_NAME}`}>
       <button type="button" className="font-medium text-strong hover:underline"
-        onClick={(e) => { e.stopPropagation(); onOpen(); }}>
+        onClick={onOpen}>
         {r.country && <span aria-hidden className="mr-1.5">{countryFlag(r.country)}</span>}{r.name}
       </button>
       <div className="text-micro text-muted whitespace-nowrap">
@@ -137,8 +137,7 @@ export default function BiddersWeekTable({
           {shown.map((r) => {
             const m = rowMoney(r);
             return (
-              <tr key={r.id} className={`table-row cursor-pointer border-t border-zinc-100 dark:border-zinc-800 ${r.bidderStatus === 'archived' || r.status === 'archived' ? 'opacity-60' : ''}`}
-                onClick={() => onOpenBidder(r.id)}>
+              <tr key={r.id} className={`table-row border-t border-zinc-100 dark:border-zinc-800 ${r.bidderStatus === 'archived' || r.status === 'archived' ? 'opacity-60' : ''}`}>
                 <BidderName r={r} onOpen={() => onOpenBidder(r.id)} status={renderStatus(r)} />
                 {showOwner && <td className="px-3 py-2 text-left whitespace-nowrap">{r.ownerName ?? '—'}</td>}
                 {cols.map((c, i) => {
@@ -148,7 +147,7 @@ export default function BiddersWeekTable({
                       {weekMode && c.day && !c.isFuture ? (
                         <button type="button" className="w-full rounded-md px-1 py-1 hover:bg-zinc-100 dark:hover:bg-zinc-800"
                           aria-label={`${r.name}, ${c.label} ${c.sub}: ${cell.approved ?? 'unknown'} approved${cell.pending ? `, ${cell.pending} pending` : ''}`}
-                          onClick={(e) => { e.stopPropagation(); onOpenBidder(r.id, c.day); }}>
+                          onClick={() => onOpenBidder(r.id, c.day)}>
                           <DayCount c={cell} future={false} />
                         </button>
                       ) : <DayCount c={cell} future={!!c.isFuture} />}
@@ -160,13 +159,13 @@ export default function BiddersWeekTable({
                   {m.toReview ? (
                     <button type="button" className="badge-warning hover:brightness-95"
                       aria-label={`Review ${m.toReview} pending bids of ${r.name}`}
-                      onClick={(e) => { e.stopPropagation(); onReview(r.id); }}>{fmtCount(m.toReview)} →</button>
+                      onClick={() => onReview(r.id)}>{fmtCount(m.toReview)} →</button>
                   ) : <span className="text-muted">{m.toReview === 0 ? '0' : '—'}</span>}
                 </td>
                 {showPay && (
                   <td className="px-3 py-2 text-right whitespace-nowrap">{m.pay == null ? '—' : usd(m.pay)}<PayReadNote error={r.week?.error} /></td>
                 )}
-                <td className="px-2 py-2" onClick={(e) => e.stopPropagation()}>{renderActions(r)}</td>
+                <td className="px-2 py-2">{renderActions(r)}</td>
               </tr>
             );
           })}

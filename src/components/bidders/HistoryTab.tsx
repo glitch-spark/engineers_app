@@ -45,12 +45,12 @@ export default function HistoryTab({ bidderId, onOpenWeek }: { bidderId: string;
             const p = dayParts(r.periodKey);
             const folder = r.pending == null || r.rejected == null;
             return (
-              <tr key={r.periodKey} className="table-row cursor-pointer" onClick={() => onOpenWeek(r.periodKey)}>
+              <tr key={r.periodKey} className="table-row">
                 <th scope="row" className="px-4 py-2.5 text-left font-medium">
                   <button
                     type="button"
                     className="text-strong underline-offset-2 hover:underline focus-ring"
-                    onClick={(e) => { e.stopPropagation(); onOpenWeek(r.periodKey); }}
+                    onClick={() => onOpenWeek(r.periodKey)}
                   >
                     {p.weekday} {p.date}
                   </button>

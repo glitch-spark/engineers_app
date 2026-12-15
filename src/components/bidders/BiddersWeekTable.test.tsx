@@ -54,14 +54,14 @@ function monthData(): BidPerformance {
   } as BidPerformance;
 }
 
-function renderTable(data: BidPerformance, over: { showPay?: boolean; rows?: BidPerformanceRow[]; onReview?: (id: string) => void } = {}) {
+function renderTable(data: BidPerformance, over: { showPay?: boolean; rows?: BidPerformanceRow[]; onReview?: (id: string) => void; onOpenBidder?: (id: string, day?: string) => void } = {}) {
   return render(
     <BiddersWeekTable
       data={data}
       rows={over.rows ?? data.bidders}
       showOwner={false}
       showPay={over.showPay ?? true}
-      onOpenBidder={vi.fn()}
+      onOpenBidder={over.onOpenBidder ?? vi.fn()}
       onReview={over.onReview ?? vi.fn()}
       renderStatus={() => 'Active'}
       renderActions={() => null}
@@ -70,6 +70,18 @@ function renderTable(data: BidPerformance, over: { showPay?: boolean; rows?: Bid
 }
 
 describe('BiddersWeekTable', () => {
+  it('does not open a bidder when the row itself is clicked: the name is the control', () => {
+    // A clickable <tr> gave mouse users a way in that keyboard users never had, and the project forbids it.
+    const onOpenBidder = vi.fn();
+    const data = weekData();
+    renderTable(data, { onOpenBidder });
+    const row = screen.getByRole('row', { name: /^Ana/ });
+    fireEvent.click(row);
+    expect(onOpenBidder).not.toHaveBeenCalled();
+    fireEvent.click(within(row).getByRole('button', { name: 'Ana' }));
+    expect(onOpenBidder).toHaveBeenCalledWith('b1');
+  });
+
   it('hides Pay when the range is not whole pay weeks, keeps Approved and Pending', () => {
     renderTable(monthData(), { showPay: false });
     expect(screen.queryByRole('columnheader', { name: 'Pay' })).toBeNull();

@@ -259,10 +259,9 @@ export default function DayPanel({
                   return (
                     <tr
                       key={b.id}
-                      className={`table-row cursor-pointer ${selected.has(b.id) ? 'bg-sky-50/60 dark:bg-sky-950/30' : ''}`}
-                      onClick={() => onReview(b.id, shownIds)}
+                      className={`table-row ${selected.has(b.id) ? 'bg-sky-50/60 dark:bg-sky-950/30' : ''}`}
                     >
-                      <td className={`px-3 py-1.5 ${readOnly ? 'hidden' : ''}`} onClick={(e) => e.stopPropagation()}>
+                      <td className={`px-3 py-1.5 ${readOnly ? 'hidden' : ''}`}>
                         <input
                           type="checkbox"
                           aria-label={`Select ${b.jobTitle || 'bid'}`}
@@ -276,7 +275,7 @@ export default function DayPanel({
                         <button
                           type="button"
                           className="block max-w-full truncate text-left font-medium text-strong underline-offset-2 hover:underline focus-ring"
-                          onClick={(e) => { e.stopPropagation(); onReview(b.id, shownIds); }}
+                          onClick={() => onReview(b.id, shownIds)}
                         >
                           {b.jobTitle || 'Untitled job'}
                         </button>

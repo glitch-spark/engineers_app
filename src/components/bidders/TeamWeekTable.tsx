@@ -84,8 +84,7 @@ export default function TeamWeekTable({
           {bidders.map((row) => (
             <tr
               key={row.id}
-              className={`table-row cursor-pointer ${row.status === 'archived' ? 'opacity-60' : ''}`}
-              onClick={() => onOpenBidder(row.id)}
+              className={`table-row ${row.status === 'archived' ? 'opacity-60' : ''}`}
             >
               <th scope="row" className="whitespace-nowrap px-4 py-2.5 text-left font-medium">
                 <button
