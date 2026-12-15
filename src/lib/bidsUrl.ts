@@ -15,7 +15,7 @@ export type UrlGet = (key: string) => string | null;
 
 // ---- tabs ------------------------------------------------------------------
 
-export type BidsSection = 'bidders' | 'mine' | 'pay';
+export type BidsSection = 'bidders' | 'mine' | 'performance' | 'pay';
 
 /** `section` wins; then the old `show=self` opens My bids; anything else is the Bidders tab. */
 export function sectionFromUrl(get: UrlGet): BidsSection {
@@ -24,9 +24,13 @@ export function sectionFromUrl(get: UrlGet): BidsSection {
   return get('show') === 'self' ? 'mine' : 'bidders';
 }
 
-/** A tab change. Search and Show archived belong to the Bidders tab, and the old `show` is replaced by `section`. */
-export function sectionPatch(next: BidsSection): { section: string | null; show: null; q: null; archived: null } {
-  return { section: next === 'bidders' ? null : next, show: null, q: null, archived: null };
+/**
+ * A tab change. Location belongs to the My bids tab, and the old `show` is replaced by `section`.
+ * `q` / `archived` are the removed search and Show archived: nothing reads them, but an old link still carries
+ * them, so a tab change drops them rather than leaving them stuck in the URL.
+ */
+export function sectionPatch(next: BidsSection): { section: string | null; show: null; loc: null; q: null; archived: null } {
+  return { section: next === 'bidders' ? null : next, show: null, loc: null, q: null, archived: null };
 }
 
 // ---- table view ------------------------------------------------------------

@@ -3498,7 +3498,23 @@ export const listBids = (params: {
 }) => apiFetch<BidDay>(`/bids${qs(params)}`);
 
 /** One profile's share of an owner's self bids over the period (sub-row of the Self row). */
-export type SelfBidProfileRow = { accountId: string; name: string; total: number; weekly: number[]; interviews: number };
+export type SelfBidProfileRow = {
+  accountId: string; name: string; total: number; weekly: number[]; interviews: number;
+  /** The profile's region (an Account.region value), null when unset. Missing from an older server. */
+  region?: string | null;
+  /** The Performance tab's numbers, by the same rules as a bidder row. Missing from an older server. */
+  longestStreak?: number;
+  currentStreak?: number;
+  hitDays?: number;
+  weekdays?: number;
+  /** Fraction; null with no weekdays counted. */
+  hitRate?: number | null;
+  /** Interviews per 100 bids; null under MIN_BIDS_FOR_RATE (100) bids. */
+  per100?: number | null;
+  /** Fraction against the period before (0.122 = +12%); null when that period had none. */
+  change?: number | null;
+  lastBidAt?: string | null;
+};
 /** An owner's self bids over the period: the sum over `profiles`. */
 export type SelfBidRow = {
   ownerId: string; ownerName: string; total: number; weekly: number[]; interviews: number; lastBidAt: string | null;
