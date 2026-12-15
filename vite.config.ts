@@ -10,7 +10,9 @@ export default defineConfig({
     },
   },
   server: {
-    host: '0.0.0.0',
+    // Loopback only. '0.0.0.0' exposed the dev server (and its Node process) to every machine on the network;
+    // use `npm run dev -- --host` deliberately when a phone or another device needs to reach it.
+    host: '127.0.0.1',
     port: 3000,
   },
   preview: {
