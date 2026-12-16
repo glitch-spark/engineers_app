@@ -16,6 +16,7 @@ import { useAsyncAction } from '../../lib/useAsyncAction';
 import { safeHref } from '../../lib/safeHref';
 import { checksWarning, postedAge } from '../jobScraper/reviewFacts';
 import CompanyLine, { ManualTag } from './CompanyLine';
+import CompanySizeField from '../CompanySizeField';
 
 // A fixed (uploaded) resume counts too: its per-job copy (fork) is the tailoredJobId.
 export const hasResume = (p: JobProfileItem) => (p.state === 'tailored' || p.state === 'fixed') && !!p.tailoredJobId;
@@ -157,7 +158,8 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, re
   const dirty = !!data && jd !== (data.jdText ?? '');
   const [asking, setAsking] = useState<Record<string, boolean>>({});
   const askDirty = useCallback((acc: string, d: boolean) => setAsking((m) => (!!m[acc] === d ? m : { ...m, [acc]: d })), []);
-  const unsaved = dirty || Object.values(asking).some(Boolean);
+  const [sizeDirty, setSizeDirty] = useState(false); // an unsaved company-size pick (it has its own Save)
+  const unsaved = dirty || Object.values(asking).some(Boolean) || sizeDirty;
   useEffect(() => { onDirty?.(unsaved); }, [unsaved, onDirty]);
   useEffect(() => () => onDirty?.(false), [onDirty]);
   const profiles = row?.profiles ?? [];
@@ -245,6 +247,11 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, re
             {age && `posted ${age} ago · `}
             <a className="link" href={safeHref(row.url)} target="_blank" rel="noopener noreferrer">Open posting ↗</a>
           </p>
+          <CompanySizeField
+            company={row.company} size={row.companySize} manual={row.sizeManual ?? null}
+            blocked={row.suspectCompany ? 'Fix the company first' : undefined}
+            onChanged={() => { void reloadRow(); onChanged(); }} onDirty={setSizeDirty}
+          />
           {warning && <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{warning}</div>}
         </div>
 

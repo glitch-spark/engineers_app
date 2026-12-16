@@ -6,7 +6,7 @@ import JobSidePanel from './JobSidePanel';
 
 const api = vi.hoisted(() => ({
   getJobRow: vi.fn(), getJobApplyRow: vi.fn(), updateJobApplyRowInfo: vi.fn(), tailorJobApplyRow: vi.fn(), getResumeJob: vi.fn(),
-  regenerateCoverLetter: vi.fn(), askResumeJobScreening: vi.fn(), listResumeModels: vi.fn(), setJobRowReady: vi.fn(),
+  regenerateCoverLetter: vi.fn(), askResumeJobScreening: vi.fn(), listResumeModels: vi.fn(), setJobRowReady: vi.fn(), setCompanySize: vi.fn(),
 }));
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
@@ -58,6 +58,24 @@ describe('JobSidePanel', () => {
   it('a manual-sheet job carries the muted Manual tag', async () => {
     renderPanel({ ...(row([tailoredAna]) as object), manual: true });
     expect(await screen.findByText('Manual')).toBeTruthy();
+  });
+
+  it('shows the company size and saves a different one for the whole company', async () => {
+    api.setCompanySize.mockResolvedValue({ companyKey: 'acme', companySize: '201-500 employees', sizeBand: 'le1k', sizeManual: { by: 'Ana', at: '2026-12-16T10:00:00' }, suspectCompany: false, jobsUpdated: 3 });
+    const h = renderPanel({ ...(row([tailoredAna]) as object), companySize: '51-200 employees' });
+    const size = (await screen.findByLabelText('Company size')) as HTMLInputElement;
+    expect(size.value).toBe('51-200 employees');
+    fireEvent.change(size, { target: { value: '201-500 employees' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save size' }));
+    await waitFor(() => expect(api.setCompanySize).toHaveBeenCalledWith('Acme', '201-500 employees'));
+    await waitFor(() => expect(h.onChanged).toHaveBeenCalled());
+    expect(api.getJobRow.mock.calls.length).toBeGreaterThan(1); // the row is read again
+  });
+
+  it('a job-board company cannot take a size', async () => {
+    renderPanel({ ...(row([tailoredAna]) as object), suspectCompany: true });
+    expect(await screen.findByText('Fix the company first')).toBeTruthy();
+    expect((screen.getByLabelText('Company size') as HTMLInputElement).disabled).toBe(true);
   });
 
   it('writes a cover letter only on its button, for that one profile', async () => {

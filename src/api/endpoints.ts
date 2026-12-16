@@ -4197,7 +4197,24 @@ export type ScrapedJobDetail = DayJob & {
   sameCompanyToday: number;
   /** Needed to fix a company for the whole day; the fix is offered only when present. */
   companyKey?: string;
+  /** Who set this company's size by hand, and when (null: the scraper's size, or none). */
+  sizeManual?: SizeManual | null;
 };
+/** A person's company size: who set it and when (UTC, no zone suffix). */
+export type SizeManual = { by: string; at: string };
+export type CompanySizeResult = {
+  companyKey: string;
+  companySize: string | null;
+  sizeBand: SizeBand;
+  sizeManual: SizeManual | null;
+  /** The company name is a job board or has no employer: no size can be set. */
+  suspectCompany: boolean;
+  /** Scraped jobs of the company that now carry the size. */
+  jobsUpdated: number;
+};
+/** Set (`size` is one of `SIZE_CHOICES`' values) or clear (`null`) a company's size for every one of its jobs. */
+export const setCompanySize = (company: string, size: string | null) =>
+  putJSON<CompanySizeResult>('/job-scraper/company-size', { company, size });
 export type JobEdits = Partial<{ company: string; title: string; location: string; postedAt: string | null; url: string; description: string }>;
 export const getScrapedJob = (id: string) => apiFetch<ScrapedJobDetail>(`/job-scraper/jobs/${encodeURIComponent(id)}`);
 /** The stored description, or the posting page read now (no AI) and stored; a closed/unreadable page is not an error. */
@@ -4370,6 +4387,10 @@ export interface JobRowItem {
   location: string;
   postedDate: string | null;
   companySize: string | null;
+  /** The side panel's row also carries the company's size facts (read from the company record). */
+  sizeBand?: SizeBand;
+  sizeManual?: SizeManual | null;
+  suspectCompany?: boolean;
   checks: string[];
   topScore: number | null;
   origin: string;

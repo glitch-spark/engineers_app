@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { SWRConfig } from 'swr';
 import JobPanel from './JobPanel';
 
-const api = vi.hoisted(() => ({ getScrapedJob: vi.fn(), fetchScrapedJobDescription: vi.fn(), updateScrapedJob: vi.fn(), undoScrapedJobEdit: vi.fn(), setDayCompany: vi.fn(), reviewDayJobs: vi.fn() }));
+const api = vi.hoisted(() => ({ getScrapedJob: vi.fn(), fetchScrapedJobDescription: vi.fn(), updateScrapedJob: vi.fn(), undoScrapedJobEdit: vi.fn(), setDayCompany: vi.fn(), reviewDayJobs: vi.fn(), setCompanySize: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('../../lib/notify', async (orig) => ({ ...(await orig<object>()), notify }));
@@ -142,6 +142,78 @@ describe('JobPanel waiting and errors', () => {
     expect(btn.textContent).toBe('Approving…');
     done({ updated: 1 });
     await waitFor(() => expect(onAdvance).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('JobPanel company size', () => {
+  const renderIt = () => render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <JobPanel id="j1" onClose={onClose} onMove={onMove} onAdvance={onAdvance} onChanged={onChanged} />
+    </SWRConfig>,
+  );
+  const pick = (value: string) => fireEvent.change(screen.getByLabelText('Company size'), { target: { value } });
+
+  it('sets the size for the company, then reads the job again and tells the list', async () => {
+    api.getScrapedJob.mockResolvedValue({ ...DETAIL, companySize: null, sizeBand: 'unknown', sizeManual: null });
+    api.setCompanySize.mockResolvedValue({ companyKey: 'acme', companySize: '201-500 employees', sizeBand: 'le1k', sizeManual: { by: 'Ana', at: '2026-12-16T10:00:00' }, suspectCompany: false, jobsUpdated: 3 });
+    renderIt();
+    await screen.findByLabelText('Company size');
+    pick('201-500 employees');
+    fireEvent.click(screen.getByRole('button', { name: 'Save size' }));
+    await waitFor(() => expect(api.setCompanySize).toHaveBeenCalledWith('Acme', '201-500 employees'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(api.getScrapedJob).toHaveBeenCalledTimes(2);
+  });
+
+  it('is disabled while the Company field has unsaved edits', async () => {
+    renderIt();
+    await screen.findByLabelText('Company size');
+    fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'Acme Inc' } });
+    expect((screen.getByLabelText('Company size') as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByText('Save the company change first')).toBeTruthy();
+  });
+
+  it('cannot be set for a job-board company', async () => {
+    api.getScrapedJob.mockResolvedValue({ ...DETAIL, company: 'Dice', suspectCompany: true });
+    renderIt();
+    expect(await screen.findByText('Fix the company first')).toBeTruthy();
+    expect((screen.getByLabelText('Company size') as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it('Next asks before dropping an unsaved size', async () => {
+    renderIt();
+    await screen.findByLabelText('Company size');
+    pick('201-500 employees');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(onMove).not.toHaveBeenCalled();
+    expect(screen.getByText('Discard changes?')).toBeTruthy();
+  });
+
+  it('Approve and Skip ask before dropping an unsaved size, and go on only when told to', async () => {
+    renderIt();
+    await screen.findByLabelText('Company size');
+    pick('201-500 employees');
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Discard the company size?')).toBeTruthy();
+    expect(api.reviewDayJobs).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.reviewDayJobs).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalledWith('2026-12-02', { status: 'skipped', ids: ['j1'] }));
+    expect(api.setCompanySize).not.toHaveBeenCalled();
+  });
+
+  it('a size typed before the Company was edited cannot be saved to the old company', async () => {
+    renderIt();
+    await screen.findByLabelText('Company size');
+    pick('201-500 employees');
+    expect(screen.getByRole('button', { name: 'Save size' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'Acme Inc' } });
+    expect(screen.queryByRole('button', { name: 'Save size' })).toBeNull();
+    expect(screen.getByText('Save the company change first')).toBeTruthy();
   });
 });
 
