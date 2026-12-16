@@ -78,6 +78,7 @@ export default function RunDetail({ runId, onClose, onChanged, canRun }: { runId
                     <td className="px-3 py-2 text-right tabular-nums">{p.le1k}</td>
                     <td className="px-3 py-2">
                       {p.error && <div className="break-words text-red-700 dark:text-red-400">{p.error}</div>}
+                      {excludedNote(p.excluded) && <div className="text-xs text-muted">{excludedNote(p.excluded)}</div>}
                       {!!p.limits?.length && (
                         <div>
                           <span className="badge-warning">limit hit</span>
@@ -95,4 +96,11 @@ export default function RunDetail({ runId, onClose, onChanged, canRun }: { runId
       {confirmDialog}
     </SidePanel>
   );
+}
+
+function excludedNote(ex?: Record<string, number>): string | null {
+  const parts = Object.entries(ex ?? {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  if (!parts.length) return null;
+  const total = parts.reduce((n, [, c]) => n + c, 0);
+  return `Agent filter excluded ${total} (${parts.map(([k, n]) => `${k} ${n}`).join(', ')})`;
 }

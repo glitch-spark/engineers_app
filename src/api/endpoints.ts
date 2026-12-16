@@ -4041,6 +4041,8 @@ export type SiteProgress = {
   error: string | null;
   /** Limits the site hit (page caps etc.); absent on runs from older backends. */
   limits?: string[];
+  /** Jobs the agent's own filters kept from Engineer, by reason; absent on older backends. */
+  excluded?: Record<string, number>;
   startedAt: string | null;
   finishedAt: string | null;
 };

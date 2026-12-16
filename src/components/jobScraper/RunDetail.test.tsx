@@ -35,6 +35,13 @@ describe('limits', () => {
     expect(await screen.findByText('limit hit')).toBeTruthy();
     expect(screen.getByText('page limit (200)')).toBeTruthy();
   });
+
+  it('agent exclusions show as a note, not a limit', async () => {
+    api.getScrapeRun.mockResolvedValue(run({ perSite: [site('dice', { excluded: { remote: 2, role: 1 } })] }));
+    wrap(<RunDetail runId="r1" onClose={() => {}} onChanged={() => {}} />);
+    expect(await screen.findByText('Agent filter excluded 3 (remote 2, role 1)')).toBeTruthy();
+    expect(screen.queryByText('limit hit')).toBeNull();
+  });
 });
 
 describe('RunDetail', () => {

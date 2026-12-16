@@ -107,3 +107,11 @@ describe('day Source filter', () => {
     expect(dayCanClear(d())).toBe(false);
   });
 });
+
+describe('day review defaults: the team targets US remote jobs', () => {
+  it('sends remote / not-stated work mode and US-eligible locations unless changed', () => {
+    const p = dayJobsParams(DAY_URL_DEFAULTS);
+    expect(p.workMode).toBe('remote,unknown');
+    expect(p.location).toBe('us,worldwide,americas,not_stated');
+  });
+});
