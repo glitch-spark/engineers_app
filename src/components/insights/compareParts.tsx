@@ -10,7 +10,7 @@ export function Arrow({ dir, title, good }: { dir: 'up' | 'down'; title: string;
   const isGood = good ?? dir === 'up';
   return (
     <span
-      className={`ml-1 text-[11px] ${isGood ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}
+      className={`ml-1 text-micro ${isGood ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}
       title={title}
       aria-label={`${dir === 'up' ? 'Above' : 'Below'} the platform average. ${title}`}
       role="img"
@@ -44,13 +44,13 @@ function CellBars({ bar, tone }: { bar: BandCell['bar']; tone: Tone }) {
         <div className="h-1.5 flex-1 rounded-full bg-black/5 dark:bg-white/10">
           <div className={`h-1.5 rounded-full ${t.bar}`} style={{ width: `${Math.max(2, bar.mine * 100)}%` }} />
         </div>
-        <span className="w-14 text-[10px] text-muted">yours</span>
+        <span className="w-14 text-micro text-muted">yours</span>
       </div>
       <div className="flex items-center gap-2">
         <div className="h-1.5 flex-1 rounded-full bg-black/5 dark:bg-white/10">
           <div className="h-1.5 rounded-full bg-zinc-400 dark:bg-zinc-500" style={{ width: `${Math.max(2, bar.all * 100)}%` }} />
         </div>
-        <span className="w-14 text-[10px] text-muted">platform</span>
+        <span className="w-14 text-micro text-muted">platform</span>
       </div>
     </div>
   );
@@ -70,7 +70,7 @@ export function CompareCell({ c }: { c: Omit<BandCell, 'key'> }) {
         </div>
         <div className="text-xs text-muted">platform average: {c.all}</div>
         <CellBars bar={c.bar} tone={c.tone} />
-        {c.note && <div className="mt-1 text-[11px] text-muted">{c.note}</div>}
+        {c.note && <div className="mt-1 text-micro text-muted">{c.note}</div>}
       </dd>
     </div>
   );
@@ -82,7 +82,7 @@ export function Standing({ top }: { top: PlatformTop | null }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
       {top.chip && (
-        <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${CHIP[top.chip.kind]}`}>
+        <span className={`rounded-full px-1.5 py-0.5 text-micro font-medium ${CHIP[top.chip.kind]}`}>
           {top.chip.kind === 'lead' ? `🏆 ${top.chip.text}` : top.chip.text}
         </span>
       )}

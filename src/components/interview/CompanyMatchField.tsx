@@ -33,6 +33,8 @@ export default function CompanyMatchField({
   onChange,
   onPick,
   disabled,
+  invalid = false,
+  describedBy,
 }: {
   id: string;
   accountId: string;
@@ -40,6 +42,9 @@ export default function CompanyMatchField({
   onChange: (company: string) => void;
   onPick: (m: ResumeMatch) => void;
   disabled?: boolean;
+  /** Failed validation: `aria-invalid`, with `describedBy` pointing at the message. */
+  invalid?: boolean;
+  describedBy?: string;
 }) {
   const listId = `${id}-list`;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -144,6 +149,8 @@ export default function CompanyMatchField({
         aria-autocomplete="list"
         aria-activedescendant={showList && matches.length ? optionId(activeIndex) : undefined}
         aria-required
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         className="input w-full pr-9"
         value={value}
         disabled={disabled || !accountId}

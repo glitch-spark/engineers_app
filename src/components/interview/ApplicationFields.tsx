@@ -9,6 +9,8 @@ import type { InterviewAppliedBy, InterviewResumeLink, NoMatchReason } from '../
 import CompanyMatchField from './CompanyMatchField';
 import LinkedResumeCard from './LinkedResumeCard';
 import CompanyResearchField from './CompanyResearchField';
+import { InlineError } from '../states';
+import { FieldError, describedBy } from './FieldError';
 
 const POSITION_SUGGESTIONS = ['Backend', 'Frontend', 'Fullstack', 'AI / ML', 'Mobile', 'DevOps', 'Data', 'QA', 'Other'];
 
@@ -28,6 +30,7 @@ export default function ApplicationFields({
   onResearched,
   savedAppliedBy,
   autoAppliedBy,
+  errors,
 }: {
   app: ApplicationFormState;
   onChange: (patch: Partial<ApplicationFormState>) => void;
@@ -41,6 +44,8 @@ export default function ApplicationFields({
   savedAppliedBy?: InterviewAppliedBy | null;
   /** New interview: fill "Applied by" with the profile's default until the user picks. */
   autoAppliedBy?: boolean;
+  /** Validation messages after a submit attempt, keyed `app-<field>` (the field's id without the prefix). */
+  errors?: Record<string, string>;
 }) {
   const link = app.link;
   const matchId = link.mode === 'match' ? link.matchId : '';
@@ -51,7 +56,10 @@ export default function ApplicationFields({
   const toSearch = () => onChange({ link: { mode: 'search' } });
   // Owner-scoped: staff get their own profiles, admins get all. Archived
   // profiles are left out, except the one this interview already uses.
-  const { data } = useSWR(['accounts-own', 'all'], () => api.listAccounts({ limit: 1000, status: 'all' }));
+  const { data, error: profilesError, isValidating: profilesLoading, mutate: reloadProfiles } = useSWR(
+    ['accounts-own', 'all'],
+    () => api.listAccounts({ limit: 1000, status: 'all' }),
+  );
   const [initialAccountId] = useState(app.accountId);
   const rows = useMemo(() => (data?.accounts as ProfileRow[] | undefined) || [], [data]);
   const options = useMemo(() => {
@@ -86,6 +94,8 @@ export default function ApplicationFields({
   }, [bidders, savedAppliedBy]);
   const id = (k: string) => `${idPrefix}-app-${k}`;
   const req = <span className="text-red-700 dark:text-red-400" aria-hidden> *</span>;
+  const err = (k: string) => errors?.[`app-${k}`];
+  const errId = (k: string) => (err(k) ? `${id(k)}-error` : undefined);
 
   return (
     <fieldset className="space-y-3">
@@ -102,10 +112,25 @@ export default function ApplicationFields({
             // Not picked by hand: the new profile's default replaces it once its bidders load.
             ...(app.appliedByTouched ? {} : { appliedBy: '' }),
           })}
-          options={[{ value: '', label: !data ? 'Loading profiles…' : 'Select profile…' }, ...options]}
+          options={[{
+            value: '',
+            label: data ? 'Select profile…' : profilesError ? "Couldn't load profiles" : 'Loading profiles…',
+          }, ...options]}
           disabled={disabled}
           required
+          invalid={!!err('profile')}
+          ariaDescribedBy={errId('profile')}
         />
+        <FieldError id={`${id('profile')}-error`} message={err('profile')} />
+        {profilesError && !data && (
+          <InlineError
+            className="mt-2"
+            title="Couldn't load profiles"
+            error={profilesError}
+            onRetry={() => void reloadProfiles()}
+            retrying={profilesLoading}
+          />
+        )}
       </div>
       <div>
         <label htmlFor={id('applied-by')} className="form-label mb-1 block">
@@ -126,8 +151,10 @@ export default function ApplicationFields({
           ]}
           disabled={disabled || !app.accountId}
           required={!!autoAppliedBy}
-          ariaDescribedBy={id('applied-by-hint')}
+          invalid={!!err('applied-by')}
+          ariaDescribedBy={describedBy(errId('applied-by'), id('applied-by-hint'))}
         />
+        <FieldError id={`${id('applied-by')}-error`} message={err('applied-by')} />
         <p id={id('applied-by-hint')} className="hint mt-1">
           {appliedError
             ? "Couldn't load the bidders: you can still pick Self."
@@ -142,6 +169,8 @@ export default function ApplicationFields({
             accountId={app.accountId}
             value={app.companyName}
             disabled={disabled}
+            invalid={!!err('company')}
+            describedBy={errId('company')}
             onChange={(companyName) => onChange({ companyName })}
             onPick={(m) => onChange({
               companyName: m.company,
@@ -158,9 +187,12 @@ export default function ApplicationFields({
             // No company found: the name typed while searching is kept as is (untick to change it).
             readOnly={link.mode === 'none'}
             aria-required
+            aria-invalid={!!err('company') || undefined}
+            aria-describedby={errId('company')}
             onChange={(e) => onChange({ companyName: e.target.value })}
           />
         )}
+        <FieldError id={`${id('company')}-error`} message={err('company')} />
       </div>
       {link.mode === 'match' && (
         <LinkedResumeCard
@@ -201,7 +233,10 @@ export default function ApplicationFields({
               options={[{ value: '', label: 'Why no company was found…' }, ...NO_MATCH_REASONS]}
               disabled={disabled}
               required
+              invalid={!!err('reason')}
+              ariaDescribedBy={errId('reason')}
             />
+            <FieldError id={`${id('reason')}-error`} message={err('reason')} />
           </div>
           <div>
             <label htmlFor={id('reason-note')} className="form-label mb-1 block">
@@ -213,9 +248,12 @@ export default function ApplicationFields({
               value={link.note}
               disabled={disabled}
               aria-required={link.reason === 'other'}
+              aria-invalid={!!err('reason-note') || undefined}
+              aria-describedby={errId('reason-note')}
               placeholder={link.reason === 'other' ? 'What happened?' : 'Optional'}
               onChange={(e) => onChange({ link: { ...link, note: e.target.value } })}
             />
+            <FieldError id={`${id('reason-note')}-error`} message={err('reason-note')} />
           </div>
         </div>
       )}

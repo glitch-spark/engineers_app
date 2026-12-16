@@ -25,14 +25,31 @@ export const noneMatured = (groups: RateGroup[]) =>
 
 const EXPECTED_MIN = 3; // as the backend grades: below 3 expected interviews, a gap is chance
 
-/** Green/red when "You" is >= 1.5x / <= 0.5x the team rate, both sides have enough bids and the team rate would
- * give 3+ interviews on your matured bids. */
-function tone(you: RateCell, team: RateCell) {
-  if (you.tooFew || team.tooFew || you.per100 == null || !team.per100) return '';
-  if ((you.matured * team.per100) / 100 < EXPECTED_MIN) return '';
-  if (you.per100 >= 1.5 * team.per100) return 'font-medium text-emerald-700 dark:text-emerald-400';
-  if (you.per100 <= 0.5 * team.per100) return 'font-medium text-red-700 dark:text-red-400';
-  return '';
+/** Up (green) / down (red) when "You" is >= 1.5x / <= 0.5x the team rate, both sides have enough bids and the team
+ * rate would give 3+ interviews on your matured bids. */
+function verdict(you: RateCell, team: RateCell): 'up' | 'down' | null {
+  if (you.tooFew || team.tooFew || you.per100 == null || !team.per100) return null;
+  if ((you.matured * team.per100) / 100 < EXPECTED_MIN) return null;
+  if (you.per100 >= 1.5 * team.per100) return 'up';
+  if (you.per100 <= 0.5 * team.per100) return 'down';
+  return null;
+}
+const TONE = { up: 'font-medium text-emerald-700 dark:text-emerald-400', down: 'font-medium text-red-700 dark:text-red-400' };
+
+/** "You" with the verdict as a glyph and words, not colour alone. */
+function YouCell({ you, team }: { you: RateCell; team: RateCell }) {
+  const v = verdict(you, team);
+  return (
+    <td className={`whitespace-nowrap py-1 pr-3 text-right tabular-nums ${v ? TONE[v] : ''}`}>
+      {v && (
+        <>
+          <span aria-hidden className="mr-1 text-micro">{v === 'up' ? '▲' : '▼'}</span>
+          <span className="sr-only">{v === 'up' ? 'Clearly above the team: ' : 'Clearly below the team: '}</span>
+        </>
+      )}
+      <RateText c={you} />
+    </td>
+  );
 }
 
 /** One small table of interviews per 100 matured bids by group, you vs the team. `team`: the scope is the team, so
@@ -44,21 +61,21 @@ export default function RateTable({ title, caption, rows, team }: { title: strin
       {caption && <p className="text-xs text-muted">{caption}</p>}
       <div className="mt-1 overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead>
-            <tr className="text-xs text-muted">
-              <th className="pb-1 pr-3 font-normal">Group</th>
-              <th className="pb-1 pr-3 font-normal">{team ? 'Team bids' : 'Your bids'}</th>
-              {!team && <th className="pb-1 pr-3 font-normal">You</th>}
-              <th className="pb-1 font-normal">Team</th>
+          <thead className="table-head">
+            <tr>
+              <th scope="col" className="py-1.5 pl-1 pr-3 font-medium">Group</th>
+              <th scope="col" className="py-1.5 pr-3 text-right font-medium">{team ? 'Team bids' : 'Your bids'}</th>
+              {!team && <th scope="col" className="py-1.5 pr-3 text-right font-medium">You</th>}
+              <th scope="col" className="py-1.5 pr-1 text-right font-medium">Team</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((g) => (
               <tr key={g.label} className="border-t border-zinc-200 dark:border-zinc-800">
                 <td className="py-1 pr-3">{g.label}</td>
-                <td className="py-1 pr-3 tabular-nums">{g.you.bids}</td>
-                {!team && <td className={`whitespace-nowrap py-1 pr-3 tabular-nums ${tone(g.you, g.team)}`}><RateText c={g.you} /></td>}
-                <td className="whitespace-nowrap py-1 tabular-nums"><RateText c={g.team} /></td>
+                <td className="py-1 pr-3 text-right tabular-nums">{g.you.bids}</td>
+                {!team && <YouCell you={g.you} team={g.team} />}
+                <td className="whitespace-nowrap py-1 pr-1 text-right tabular-nums"><RateText c={g.team} /></td>
               </tr>
             ))}
           </tbody>

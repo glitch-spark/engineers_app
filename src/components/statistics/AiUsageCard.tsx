@@ -39,11 +39,11 @@ const GROUPS: { value: GroupBy; label: string }[] = [
 const groupName = (by: GroupBy, g: UsageGroup) =>
   by === 'user' ? g.name : by === 'provider' ? providerLabel(g.key) : by === 'feature' ? featureLabel(g.key) : modelLabel(g.key);
 
-// Provider colours: orange / blue differ in lightness too, so they read apart without hue.
+// Provider colours: orange / sky differ in lightness too, so they read apart without hue.
 const PROVIDERS = [
   // The amounts stay neutral text (an orange or red amount reads like an error); only the bars and pills carry the hue.
   { key: 'anthropic', bar: 'bg-orange-500', text: 'text-zinc-700 dark:text-zinc-300', pill: 'bg-orange-50 text-orange-800 dark:bg-orange-950/50 dark:text-orange-300' },
-  { key: 'openai', bar: 'bg-blue-600', text: 'text-zinc-700 dark:text-zinc-300', pill: 'bg-blue-50 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300' },
+  { key: 'openai', bar: 'bg-sky-700 dark:bg-sky-600', text: 'text-zinc-700 dark:text-zinc-300', pill: 'bg-sky-50 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300' },
 ] as const;
 const pillOf = (providers: string[]) =>
   providers.length === 1 ? PROVIDERS.find((p) => p.key === providers[0])?.pill ?? 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
@@ -315,7 +315,7 @@ export default function AiUsageCard() {
                       {providerLabel(p.key)}
                     </span>
                   ))}
-                  <span>Click a row to see what it is made of · click a provider card to filter to it.</span>
+                  <span>Open a name to see what it is made of · pick a provider card to filter to it.</span>
                 </p>
                 {rows.some((r) => r.estimated) && (
                   <p className="text-xs text-muted">* Includes an estimated screening / cover-letter split.</p>

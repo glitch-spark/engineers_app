@@ -57,7 +57,7 @@ function StageChips({ stages }: { stages?: Record<string, number> }) {
       {entries.map(([group, n]) => (
         <span
           key={group}
-          className={`inline-flex items-center rounded-[8px] border px-1.5 py-0.5 text-[10px] font-medium ${stageBadgeClass(STAGE_COLOR_KEY[group])}`}
+          className={`inline-flex items-center rounded-[8px] border px-1.5 py-0.5 text-micro font-medium ${stageBadgeClass(STAGE_COLOR_KEY[group])}`}
         >
           {STAGE_LABELS[group] ?? group} {n}
         </span>
@@ -162,7 +162,7 @@ export default function GoalDoneFields({
     <div className={`${row} py-1`}>
       <div className="min-w-0 pt-2 text-sm text-body">
         Self (other regions)
-        <div className="text-[11px] text-muted">
+        <div className="text-micro text-muted">
           Canada, Asia, no region, or saved before the region split{replacedByRegion ? ' · typing a region replaces it' : ''}
         </div>
       </div>
@@ -205,7 +205,7 @@ export default function GoalDoneFields({
     <div key={field} className={`${row} py-1`}>
       <div className="min-w-0 pt-2 text-sm text-body">
         {label}
-        {adminEdit && field === 'interviewsCaller' && <div className="text-[11px] text-muted">Edited by the person</div>}
+        {adminEdit && field === 'interviewsCaller' && <div className="text-micro text-muted">Edited by the person</div>}
         {showDone && <StageChips stages={chips} />}
       </div>
       {showInterviewGoal ? goalCell(field, `Interviews ${label.toLowerCase()}`) : <span className="pt-2 text-right text-xs text-muted">—</span>}
@@ -229,12 +229,12 @@ export default function GoalDoneFields({
           </div>
         )}
         {SELF_REGIONS.filter((r) => showRegion(r.field)).map((r) => bidRow(r.field, `Self (${r.label})`))}
-        {adminEdit && <p className="py-1 text-[11px] text-muted">Region split: Edited by the person</p>}
+        {adminEdit && <p className="py-1 text-micro text-muted">Region split: Edited by the person</p>}
         {preSplitRow}
         {otherRow}
         {perProfile && shownProfiles.map(profileRow)}
         {savedByRegion && (
-          <p className="py-1 text-[11px] text-muted">
+          <p className="py-1 text-micro text-muted">
             Saved by region: {SELF_REGIONS.map((r) => `${r.label} ${done[r.field] ?? 0}`).join(' · ')} — typing per profile replaces it
           </p>
         )}

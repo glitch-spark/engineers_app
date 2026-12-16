@@ -1,5 +1,7 @@
-import { AlertTriangle, CheckCircle2, Loader2, RotateCcw, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, RotateCcw, XCircle } from 'lucide-react';
+import Button from '../Button';
 import type { JobApplyRun, JobApplyView } from '../../api/endpoints';
+import ErrorDetails from './ErrorDetails';
 import ProgressBar from './ProgressBar';
 import { APPLIED_UI } from './appliedUi';
 import { RUN_STATUS_BADGE, RUN_STATUS_LABEL, isActive } from './format';
@@ -29,15 +31,13 @@ export default function RunSummary({
   onRetry,
   retrying,
   onCancelTailoring,
-  cancellingTailoring = false,
 }: {
   run: JobApplyRun;
   onView: (view: JobApplyView) => void;
   onRetry: () => void;
   retrying: boolean;
-  /** Asks to cancel the run's queued tailored resumes; without it there's no Cancel button. */
+  /** Asks to cancel the run's queued tailored resumes (the page confirms); without it there's no Cancel button. */
   onCancelTailoring?: () => void;
-  cancellingTailoring?: boolean;
 }) {
   const active = isActive(run.status);
   const expiresInMs = run.expiresAt ? new Date(run.expiresAt.endsWith('Z') ? run.expiresAt : `${run.expiresAt}Z`).getTime() - Date.now() : null;
@@ -98,17 +98,16 @@ export default function RunSummary({
             <span className={RUN_STATUS_BADGE[run.status]}>{RUN_STATUS_LABEL[run.status]}</span>
           )}
           {!active && (run.retryable ?? run.counts.failed) > 0 && (
-            <button type="button" className="btn-outline btn-sm" onClick={onRetry} disabled={retrying}>
-              {retrying ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RotateCcw className="h-4 w-4" aria-hidden />}
+            <Button variant="outline" size="sm" icon={<RotateCcw className="h-4 w-4" aria-hidden />} busy={retrying} busyLabel="Retrying…" onClick={onRetry}>
               Retry {run.retryable ?? run.counts.failed} failed
-            </button>
+            </Button>
           )}
         </div>
       </div>
 
       {run.tailoring && run.tailoring.queued + run.tailoring.inProgress + run.tailoring.ready + run.tailoring.failed > 0 && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400">
-          <span className="font-medium text-violet-700 dark:text-violet-300">Tailored resumes</span>
+          <span className="font-medium text-strong">Tailored resumes</span>
           <span>{run.tailoring.ready} ready</span>
           {run.tailoring.queued + run.tailoring.inProgress > 0 && (
             <span className="inline-flex items-center gap-1">
@@ -117,10 +116,9 @@ export default function RunSummary({
           )}
           {run.tailoring.failed > 0 && <span className="text-red-700 dark:text-red-400">{run.tailoring.failed} failed</span>}
           {onCancelTailoring && run.tailoring.queued > 0 && (
-            <button type="button" className="btn-outline btn-sm" onClick={onCancelTailoring} disabled={cancellingTailoring}>
-              {cancellingTailoring ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <XCircle className="h-4 w-4" aria-hidden />}
+            <Button variant="outline" size="sm" icon={<XCircle className="h-4 w-4" aria-hidden />} onClick={onCancelTailoring}>
               Cancel {run.tailoring.queued} queued
-            </button>
+            </Button>
           )}
         </p>
       )}
@@ -131,7 +129,7 @@ export default function RunSummary({
           {APPLIED_UI ? 'Your applied marks are kept; re-running' : 'Re-running'} the sheet is quick.
         </p>
       )}
-      {run.error && <p className="text-sm text-red-700 dark:text-red-400">Run stopped: {run.error}</p>}
+      {run.error && <ErrorDetails className="text-sm" message="The run stopped because of an error. Retry the failed jobs, or start a new run." details={run.error} />}
       {(run.notes ?? []).map((n) => (
         <p key={n} className="hint">
           {n}

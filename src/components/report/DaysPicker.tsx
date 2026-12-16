@@ -22,7 +22,7 @@ export default function DaysPicker({ value, onChange, label = 'Runs on' }: { val
       <div className="flex gap-1">
         {DAY_NAMES.map((n, d) => (
           <button key={n} type="button" aria-label={n} aria-pressed={on.includes(d)} onClick={() => toggle(d)}
-            className={`w-9 rounded-md border py-1 text-[11px] font-semibold ${on.includes(d) ? 'border-violet-300 bg-violet-100 text-violet-800 dark:border-violet-700 dark:bg-violet-900/40 dark:text-violet-200' : 'border-zinc-300 text-muted dark:border-zinc-700'}`}>
+            className={`w-9 rounded-md border py-1 text-micro font-semibold ${on.includes(d) ? 'border-violet-300 bg-violet-100 text-violet-800 dark:border-violet-700 dark:bg-violet-900/40 dark:text-violet-200' : 'border-zinc-300 text-muted dark:border-zinc-700'}`}>
             {n.slice(0, 2)}
           </button>
         ))}

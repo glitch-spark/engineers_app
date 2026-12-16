@@ -43,7 +43,7 @@ export default function ImportSheetDialog({ day, onClose, onImported }: { day: s
       const res = await previewJobSheet(src);
       if (id === latest.current) setPreview(res);
     } catch (e) {
-      if (id === latest.current) setError(messageOf(e, 'Could not read the sheet'));
+      if (id === latest.current) setError(messageOf(e, "Couldn't read the sheet"));
     } finally {
       if (id === latest.current) setBusy(null);
     }
@@ -75,8 +75,8 @@ export default function ImportSheetDialog({ day, onClose, onImported }: { day: s
       onImported();
       onClose();
     } catch (e) {
-      if (!mounted.current) return void notify.error(e, 'Could not import the sheet');
-      setError(messageOf(e, 'Could not import the sheet'));
+      if (!mounted.current) return void notify.error(e, "Couldn't import the sheet");
+      setError(messageOf(e, "Couldn't import the sheet"));
       setBusy(null);
     }
   }

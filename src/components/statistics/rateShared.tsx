@@ -10,14 +10,19 @@ export function ServerUpdateNote() {
   );
 }
 
-/** A row of headline numbers. */
-export function StatTiles({ tiles }: { tiles: { label: string; value: string }[] }) {
+/** A row of headline numbers, each with an optional small line under it. */
+export function StatTiles({ tiles, className = 'lg:grid-cols-4' }: {
+  tiles: { label: string; value: string; note?: string }[];
+  /** Columns from `lg` up. */
+  className?: string;
+}) {
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div className={`grid grid-cols-2 gap-3 ${className}`}>
       {tiles.map((t) => (
         <div key={t.label} className="stat-card p-4">
           <p className="stat-card-label">{t.label}</p>
           <p className="stat-card-value mt-1 tabular-nums">{t.value}</p>
+          {t.note && <p className="mt-0.5 text-xs text-muted tabular-nums">{t.note}</p>}
         </div>
       ))}
     </div>

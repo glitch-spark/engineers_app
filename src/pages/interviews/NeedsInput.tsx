@@ -1,5 +1,5 @@
 import useSWR from 'swr';
-import { ErrorState } from '../../components/states';
+import { ErrorState, SlotSkeleton } from '../../components/states';
 import * as api from '../../api/endpoints';
 import type { NeedsInputItem } from '../../api/endpoints';
 import { useAuth } from '../../auth/useAuth';
@@ -38,6 +38,15 @@ export default function NeedsInput({ filterUser, onSaved }: { filterUser: string
         {dialog}
         <ErrorState compact className="panel" title="Couldn't load the rounds that need your input" error={error}
           onRetry={() => void mutate()} retrying={isValidating} />
+      </>
+    );
+  }
+  // First load: keep the block's place, so the list below doesn't jump down under the cursor when it arrives.
+  if (!data) {
+    return (
+      <>
+        {dialog}
+        <SlotSkeleton label="Loading rounds that need your input…" />
       </>
     );
   }

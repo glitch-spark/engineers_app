@@ -9,7 +9,7 @@ import { teamDay } from '../../lib/jobScraperFilters';
 const HEADERS = ['Day', 'Scraped', 'To review', 'To tailor', 'To prepare', 'To apply', 'Applied', 'Skipped', ''];
 const n = (x: number) => x.toLocaleString('en-US');
 
-/** `/jobs`: one row per scraped day, a row opens that day's pipeline; the middle steps are this user's profiles, To review and Skipped are the whole team's. */
+/** `/jobs`: one row per scraped day, a row (its stretched day link) opens that day's pipeline; the middle steps are this user's profiles, To review and Skipped are the whole team's. */
 export default function DaysOverview({ onOpen }: { onOpen: (day: string) => void }) {
   const { data, error, isLoading, isValidating, mutate } = useSWR(['jobs-days'], () => listJobDays(30));
   if (error && !data) {
@@ -25,8 +25,13 @@ export default function DaysOverview({ onOpen }: { onOpen: (day: string) => void
   const row = (d: JobDay) => {
     const to = `/jobs?day=${d.day}`;
     return (
-      <tr key={d.day} className="table-row cursor-pointer" onClick={(e) => { if (!(e.target as HTMLElement).closest('a')) onOpen(d.day); }}>
-        <td className="whitespace-nowrap px-3 py-2"><Link className="link font-semibold" to={to}><time dateTime={d.day}>{formatDate(d.day)}</time></Link></td>
+      // The day link is stretched over the row by its ::after: the whole row opens the day, with one real link.
+      <tr key={d.day} className="table-row relative cursor-pointer">
+        <td className="whitespace-nowrap px-3 py-2">
+          <Link className="link font-semibold outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-sky-600 dark:focus-visible:after:ring-sky-400" to={to}>
+            <time dateTime={d.day}>{formatDate(d.day)}</time>
+          </Link>
+        </td>
         <td className={num}>{n(d.newJobs)}</td>
         <td className={`${num} ${d.toReview > 0 ? 'font-semibold text-amber-700 dark:text-amber-300' : ''}`}>{n(d.toReview)}</td>
         <td className={num}>{n(d.mine.ready)}</td>
@@ -35,7 +40,7 @@ export default function DaysOverview({ onOpen }: { onOpen: (day: string) => void
         <td className={num}>{n(d.mine.applied)}</td>
         <td className={num}>{n(d.skipped)}</td>
         <td className="whitespace-nowrap px-3 py-2 text-right">
-          <span aria-hidden className={`${d.toReview > 0 ? 'btn' : 'btn-outline'} btn-sm pointer-events-none`}>Open</span> {/* the row and the day link open it; one tab stop */}
+          <span aria-hidden className={`${d.toReview > 0 ? 'btn' : 'btn-outline'} btn-sm pointer-events-none`}>Open</span> {/* the day link, stretched over the row, opens it; one tab stop */}
         </td>
       </tr>
     );

@@ -24,9 +24,11 @@ describe('RoleGuard', () => {
     at('/jobs');
     expect(screen.getByText('page')).toBeTruthy();
   });
-  it('staff is still sent away from /users', () => {
+  it('staff opening /users is told it is off limits, with a way home', () => {
     auth.role = 'staff';
     at('/users');
-    expect(screen.getByText('dash')).toBeTruthy();
+    expect(screen.queryByText('page')).toBeNull();
+    expect(screen.getByText("You don't have access to this page")).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Go to Home' }).getAttribute('href')).toBe('/dashboard');
   });
 });

@@ -1,77 +1,52 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { useParams } from 'react-router-dom';
-import { CheckCheck, ChevronDown, ChevronRight, Copy, Download, ExternalLink, FileText, Keyboard, Loader2, Sparkles, Square, X } from 'lucide-react';
+import { CheckCheck, ChevronDown, ChevronRight, Copy, Download, ExternalLink, FileText, Keyboard, Sparkles, Square, X } from 'lucide-react';
 import * as api from '../api/endpoints';
 import type { JobApplyAppliedFilter, JobApplyMarkRef, JobApplyRow, JobApplySuggestion, JobApplyView } from '../api/endpoints';
 import PageHeader from '../components/PageHeader';
-import Select from '../components/Select';
-import Modal from '../components/Modal';
+import Button from '../components/Button';
 import ConfirmDialog from '../components/ConfirmDialog';
-import ModelSelect from '../components/ModelSelect';
+import Spinner from '../components/Spinner';
+import { useConfirmDialog } from '../components/useConfirmDialog';
 import RowDetail from '../components/jobApplies/RowDetail';
 import Pagination from '../components/Pagination';
-import { type AppliedFile, ProfileCells, firstReadyTailored, orderedProfiles, profilesToTailor } from '../components/jobApplies/Suggestions';
+import { type AppliedFile, ProfileCells, firstReadyTailored, orderedProfiles } from '../components/jobApplies/Suggestions';
 import { JobRoleMarks } from '../components/jobApplies/JobRoleMarks';
 import ApplyWorkflow from '../components/jobApplies/ApplyWorkflow';
 import { APPLIED_UI } from '../components/jobApplies/appliedUi';
 import RunSummary from '../components/jobApplies/RunSummary';
+import RunFilters from '../components/jobApplies/RunFilters';
+import RunFlags from '../components/jobApplies/RunFlags';
+import ShortcutsDialog from '../components/jobApplies/ShortcutsDialog';
 import StepTrack, { type Step } from '../components/jobApplies/StepTrack';
 import ScreeningReport from '../components/jobApplies/ScreeningReport';
 import SourceLine from '../components/jobApplies/SourceLine';
+import TailorDialog, { type TailorResult } from '../components/jobApplies/TailorDialog';
 import { saveResumes as saveResumesTo } from '../components/jobApplies/download';
 import ExportSheetDialog from '../components/jobApplies/ExportSheetDialog';
 import JobInfoPanel from '../components/jobApplies/JobInfoPanel';
 import { useRunRefresh } from '../components/jobApplies/useRunRefresh';
+import { useDiscardGuard } from '../components/jobScraper/useDiscardGuard';
 import Segmented from '../components/Segmented';
 import {
-  ROW_STATUS_LABEL,
-  TONE_CLASS,
   ageDays,
   collectLinks,
   formatDate,
-  gateChip,
   isActive,
   runStep,
   locationLabel,
 } from '../components/jobApplies/format';
 import { notify } from '../lib/notify';
-import { ErrorState } from '../components/states';
-import { formatUsd } from '../lib/modelCost';
+import { EmptyState, ErrorState, LoadingState, TableStateRow } from '../components/states';
 import { useModelChoice, type ModelChoice } from '../lib/useModelChoice';
 import { safeHref } from '../lib/safeHref';
 
-const APPLIED_FILTERS: { value: JobApplyAppliedFilter; label: string }[] = [
-  { value: 'no', label: 'To apply' },
-  { value: 'yes', label: 'Applied' },
-  { value: 'any', label: 'Any' },
-];
-const SIZE_OPTIONS = [
-  { value: '', label: 'Any' },
-  { value: '50', label: '≤50' },
-  { value: '200', label: '≤200' },
-  { value: '1000', label: '≤1k' },
-  { value: '5000', label: '≤5k' },
-];
+/** The table's columns: select, job (with its flags), location, then one profile's 4 cells (ProfileCells). */
+const COLS = 7;
 const PAGE_SIZE_KEY = 'jobApplies.pageSize';
 /** The run table keeps its own sizes (not the shared 10/20/50/100). */
 const PAGE_SIZES = [25, 50, 100, 200];
-const SHORTCUTS: [string, string][] = [
-  ['j / k', 'Next / previous job'],
-  ['o', 'Open the job posting in a new tab'],
-  ['t', 'Tailor a resume for every profile on this job that doesn’t have one'],
-  ['d', 'Download the first ready tailored PDF, otherwise the top uploaded PDF'],
-  ...(APPLIED_UI
-    ? ([
-        ['1 – 9', 'Toggle “applied” for suggestion 1–9'],
-        ['a', 'Mark the job applied for every profile with a resume ready (tailored, else the matching upload), and go to the next job'],
-      ] as [string, string][])
-    : []),
-  ['x', APPLIED_UI ? 'Select / unselect the job (for copying links, tailoring or marking several at once)' : 'Select / unselect the job (for copying links or tailoring several at once)'],
-  ['c', 'Copy the links of the selected jobs (or of this job when none are selected)'],
-  ['Enter', 'Show / hide the score breakdown'],
-  ['?', 'Show this list'],
-];
 
 function readPageSize(): number {
   try {
@@ -109,38 +84,6 @@ function isTyping(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
 
-function Flags({ row, profileNames }: { row: JobApplyRow; profileNames: Record<string, string> }) {
-  if (row.status === 'fetch_failed' || row.status === 'llm_failed') {
-    return (
-      <span className="badge-danger" title={row.statusReason ?? undefined}>
-        {ROW_STATUS_LABEL[row.status]}
-      </span>
-    );
-  }
-  if (row.status === 'pending' || row.status === 'fetched') return <span className="hint">{ROW_STATUS_LABEL[row.status]}…</span>;
-  const chips = row.gates.map(gateChip).filter((c): c is NonNullable<typeof c> => c !== null);
-  for (const pg of row.profileGates) {
-    for (const g of pg.gates) {
-      if (g.result === 'fail') {
-        chips.push({
-          label: `${profileNames[pg.accountId] ?? 'Profile'}: ${g.name === 'workAuth' ? 'work auth' : 'location'}`,
-          tone: 'fail',
-          title: g.reason,
-        });
-      }
-    }
-  }
-  if (chips.length === 0) return <span className="hint">—</span>;
-  return (
-    <ul className="flex flex-wrap gap-1">
-      {chips.map((c, i) => (
-        <li key={i} className={TONE_CLASS[c.tone]} title={c.title}>
-          {c.label}
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 type RowsPage = Awaited<ReturnType<typeof api.listJobApplyRows>> & { _key?: string };
 
@@ -160,24 +103,23 @@ export default function JobApplyRun() {
   const [downloadingPicked, setDownloadingPicked] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [thresholdDraft, setThresholdDraft] = useState<number | null>(null);
-  const [busy, setBusy] = useState<'cancel' | 'retry' | 'bulk' | 'cancelTailoring' | null>(null);
-  const [confirmCancelTailoring, setConfirmCancelTailoring] = useState(false);
-  const [confirmAll, setConfirmAll] = useState(false);
-  const [confirmTailorAll, setConfirmTailorAll] = useState(false);
+  // `bulk`: Mark applied on the selected jobs; `retry`: Retry failed. (Dialogs show their own busy state.)
+  const [busy, setBusy] = useState<'retry' | 'bulk' | null>(null);
+  const [ask, confirmDialog] = useConfirmDialog();
   const [showExport, setShowExport] = useState(false);
   // Asked before exporting while some applications have no resume to send yet (they'd be left out of the sheet).
   const [confirmExport, setConfirmExport] = useState(false);
   const [infoRow, setInfoRow] = useState<string | null>(null);
+  // The info panel's unsaved edits: closing it, opening another job or leaving the page asks first.
+  const discard = useDiscardGuard();
+  const openInfo = (id: string) => (id === infoRow ? undefined : discard.guard(() => setInfoRow(id)));
   // An earlier step opened from the step track (null: the run's own step).
   const [stepView, setStepView] = useState<Step | null>(null);
-  const [tailorCoverLetter, setTailorCoverLetter] = useState(false);
-  const [tailorProfiles, setTailorProfiles] = useState<Set<string>>(new Set());
+  const [tailorOpen, setTailorOpen] = useState(false);
   // The jobs the open tailor dialog is for: the ones that were selected when it opened, or null for every suggested job.
   const [tailorRowIds, setTailorRowIds] = useState<string[] | null>(null);
-  const [tailorPreview, setTailorPreview] = useState<{ queued: number; skippedCap: number } | null>(null);
-  // Picked in the tailor dialog and remembered (the cover letter's shared with the Resume page; the resume's is Job
-  // Applies' own, from its cheap models). '' when the model list can't load: the server then uses its default.
-  const coverLetterModel = useModelChoice('cover_letter');
+  // Picked in the tailor dialog and remembered (Job Applies' own, from its cheap models). '' when the model list can't
+  // load: the server then uses its default.
   const resumeModel = useModelChoice('resume', 'job_applies');
   const resumeModelLabel = pickedModel(resumeModel)?.label ?? 'the selected model';
   const resumeModelId = resumeModel.value || undefined;
@@ -259,7 +201,7 @@ export default function JobApplyRun() {
         setPage(1);
         await mutateRun();
       } catch (err) {
-        notify.error(err, 'Could not update the minimum score');
+        notify.error(err, "Couldn't update the minimum score");
       } finally {
         setSavingThreshold(false);
       }
@@ -339,7 +281,7 @@ export default function JobApplyRun() {
           );
         }
       } catch (err) {
-        notify.error(err, 'Could not save — reloaded the list');
+        notify.error(err, "Couldn't save. The list was reloaded.");
         void mutateRows();
         void mutateRun();
       }
@@ -352,13 +294,17 @@ export default function JobApplyRun() {
     [toggleFile, profileNames],
   );
 
-  // Tailor requests in flight (row + profile): a second click or `t` press waits for the first.
+  // Tailor requests in flight (row + profile): their buttons show "Tailoring…", and a second click or `t` press waits
+  // for the first. The ref answers at once; the state drives the buttons.
   const tailoringNow = useRef(new Set<string>());
-  const tailor = useCallback(
+  const [tailoringKeys, setTailoringKeys] = useState<ReadonlySet<string>>(new Set());
+  /** Queue one profile's tailored resume for this job; throws on failure (the caller reports it). */
+  const startTailor = useCallback(
     async (row: JobApplyRow, accountId: string) => {
       const key = `${row._id}:${accountId}`;
       if (tailoringNow.current.has(key)) return;
       tailoringNow.current.add(key);
+      setTailoringKeys(new Set(tailoringNow.current));
       try {
         const { tailored } = await api.tailorJobApplyRow(row._id, { accountId, resumeModel: resumeModelId });
         await mutateRows(
@@ -372,14 +318,34 @@ export default function JobApplyRun() {
           { revalidate: false },
         );
         void mutateRun();
-      } catch (err) {
-        notify.error(err, 'Could not start tailoring');
       } finally {
         tailoringNow.current.delete(key);
+        setTailoringKeys(new Set(tailoringNow.current));
       }
     },
     [mutateRows, mutateRun, resumeModelId],
   );
+  const tailor = useCallback(
+    (row: JobApplyRow, accountId: string) => startTailor(row, accountId).catch((err: unknown) => void notify.error(err, "Couldn't start tailoring")),
+    [startTailor],
+  );
+  /** Tailor again over a finished resume (a paid AI call that replaces it): ask first; the dialog shows a failure. */
+  const retailor = (row: JobApplyRow, accountId: string, fixed: boolean) => {
+    const who = profileNames[accountId] ?? 'this profile';
+    void ask({
+      title: fixed ? 'Tailor a resume instead?' : 'Tailor this resume again?',
+      body: fixed
+        ? `${who}'s fixed resume for ${row.title || 'this job'} is replaced by a new tailored one. This uses an AI call.`
+        : `${who}'s tailored resume for ${row.title || 'this job'} is replaced by a new one. This uses another AI call.`,
+      confirmLabel: fixed ? 'Tailor resume' : 'Tailor again',
+      busyLabel: 'Tailoring…',
+      tone: 'default',
+      action: async () => {
+        await startTailor(row, accountId);
+        notify.success(`Tailoring a new resume for ${who}`);
+      },
+    });
+  };
 
   /** Save the resume prompt a profile tailors this job with; the row comes back with the new choice. */
   const changePrompt = useCallback(
@@ -392,7 +358,7 @@ export default function JobApplyRun() {
           { revalidate: false },
         );
       } catch (err) {
-        notify.error(err, 'Could not change the prompt');
+        notify.error(err, "Couldn't change the prompt");
       }
     },
     [mutateRows],
@@ -466,7 +432,7 @@ export default function JobApplyRun() {
           await api.unmarkJobApplied(runId, marks);
           await Promise.all([mutateRows(), mutateRun()]);
         } catch (err) {
-          notify.error(err, 'Could not undo');
+          notify.error(err, "Couldn't undo");
         }
       },
       { duration: 8000 },
@@ -474,27 +440,51 @@ export default function JobApplyRun() {
 
   const applicationsText = (n: number) => `${n} application${n === 1 ? '' : 's'}`;
 
-  /** Mark every ready application applied: on all suggested jobs, or on the selected ones. */
-  const bulkMark = async (scope: 'selected' | 'all') => {
+  /** Mark every ready application applied, on all suggested jobs or on the selected ones; throws on failure. */
+  const markApplied = async (scope: 'selected' | 'all') => {
+    const res = await api.markTopJobApplied(runId, scope === 'all' ? { all: true, accountId } : { rowIds: [...selected], accountId });
+    setSelected(new Set());
+    await Promise.all([mutateRows(), mutateRun()]);
+    if (!res.marked) {
+      notify.info('Nothing to mark: no ready application on those jobs (already applied, still tailoring, or no resume).');
+      return;
+    }
+    undoToast(`Marked ${applicationsText(res.marked)} applied`, res.marks);
+  };
+  const markSelected = async () => {
+    if (busy) return;
     setBusy('bulk');
-    setConfirmAll(false);
     try {
-      const res = await api.markTopJobApplied(
-        runId,
-        scope === 'all' ? { all: true, accountId } : { rowIds: [...selected], accountId },
-      );
-      setSelected(new Set());
-      await Promise.all([mutateRows(), mutateRun()]);
-      if (!res.marked) {
-        notify.info('Nothing to mark: no ready application on those jobs (already applied, still tailoring, or no resume).');
-        return;
-      }
-      undoToast(`Marked ${applicationsText(res.marked)} applied`, res.marks);
+      await markApplied('selected');
     } catch (err) {
-      notify.error(err, 'Could not mark the jobs applied');
+      notify.error(err, "Couldn't mark the jobs applied");
     } finally {
       setBusy(null);
     }
+  };
+  /** Mark applied across all pages: the confirm stays open and busy until it's done, and shows a failure. */
+  const askMarkAll = () => {
+    const c = run?.applications;
+    const ready = accountId ? c?.byProfile.find((p) => p.accountId === accountId)?.ready ?? 0 : c?.ready ?? 0;
+    const left = accountId ? 0 : (c?.tailoring ?? 0) + (c?.needsResume ?? 0);
+    void ask({
+      title: 'Mark as applied?',
+      tone: 'default',
+      body: (
+        <div className="space-y-2">
+          <p>
+            <span className="font-semibold">{applicationsText(ready)}</span>
+            {accountId ? ` of ${profileNames[accountId] ?? 'this profile'}` : ''} will be marked applied, across all pages: each
+            profile with its tailored resume when it’s ready, otherwise its matching uploaded resume.
+          </p>
+          {left > 0 && <p className="hint">{applicationsText(left)} still tailoring or without a resume are left as they are.</p>}
+          <p className="hint">You can undo it right after.</p>
+        </div>
+      ),
+      confirmLabel: 'Mark applied',
+      busyLabel: 'Marking…',
+      action: () => markApplied('all'),
+    });
   };
 
   /** `a`: mark this job's ready applications applied, at once on screen, then save. */
@@ -521,7 +511,7 @@ export default function JobApplyRun() {
           undoToast(`Applied: ${row.title || 'job'} · ${who}`, res.marks);
         }
       } catch (err) {
-        notify.error(err, 'Could not save — reloaded the list');
+        notify.error(err, "Couldn't save. The list was reloaded.");
         void mutateRows();
         void mutateRun();
       }
@@ -579,23 +569,8 @@ export default function JobApplyRun() {
   /** Open the tailor dialog for the given jobs (the selected ones), or for every suggested job with `null`. */
   const openTailor = (rowIds: string[] | null) => {
     setTailorRowIds(rowIds);
-    setTailorProfiles(new Set((run?.profiles ?? []).map((p) => p.accountId)));
-    setTailorPreview(null);
-    setConfirmTailorAll(true);
+    setTailorOpen(true);
   };
-  // Exact count for the dialog, from a dry run with the profiles ticked.
-  useEffect(() => {
-    if (!confirmTailorAll) return;
-    let cancelled = false;
-    setTailorPreview(null);
-    api
-      .tailorAllJobApplies(runId, { accountIds: [...tailorProfiles], ...(tailorRowIds && { rowIds: tailorRowIds }), maxEmployees, dryRun: true })
-      .then((res) => !cancelled && setTailorPreview(res))
-      .catch(() => !cancelled && setTailorPreview({ queued: 0, skippedCap: 0 }));
-    return () => {
-      cancelled = true;
-    };
-  }, [confirmTailorAll, tailorProfiles, tailorRowIds, maxEmployees, runId]);
 
   const selectedRows = rows.filter((r) => selected.has(r._id));
   // What Download saves for the checked jobs, one per job × profile (only the filtered profile's, when filtering): its
@@ -627,72 +602,54 @@ export default function JobApplyRun() {
       await navigator.clipboard.writeText(links.join('\n'));
       notify.success(`Copied ${links.length} link${links.length === 1 ? '' : 's'}${skipped ? ` · ${skipped} left out (no link, or repeated)` : ''}`);
     } catch (err) {
-      notify.error(err, 'Could not copy the links');
+      notify.error(err, "Couldn't copy the links");
     }
   }, []);
 
-  // Typical LLM spend of one tailored resume (plus its cover letter when asked) with these models; null if unknown.
-  const resumeCostUsd = pickedModel(resumeModel)?.estCostUsd;
-  const letterCostUsd = tailorCoverLetter ? pickedModel(coverLetterModel)?.estCostUsd : 0;
-  const perTailorUsd = resumeCostUsd == null || letterCostUsd == null ? null : resumeCostUsd + letterCostUsd;
-
-  const tailorAll = async () => {
-    setConfirmTailorAll(false);
-    setBusy('bulk');
-    try {
-      const res = await api.tailorAllJobApplies(runId, {
-        accountIds: [...tailorProfiles],
-        ...(tailorRowIds && { rowIds: tailorRowIds }),
-        maxEmployees,
-        resumeModel: resumeModelId,
-        coverLetter: tailorCoverLetter,
-        coverLetterModel: tailorCoverLetter ? coverLetterModel.value || undefined : undefined,
-      });
-      if (tailorRowIds) setSelected(new Set());
-      notify.success(
-        res.queued
-          ? `Tailoring ${res.queued} resume${res.queued === 1 ? '' : 's'}${res.skippedCap ? ` · ${res.skippedCap} skipped (daily limit)` : ''}${res.skipped ? ` · ${res.skipped} skipped (profile has no HTML template?)` : ''}`
-          : res.skippedCap
-            ? `Daily limit reached · ${res.skippedCap} not queued`
-            : 'Every job to apply to already has a tailored resume',
-      );
-      await Promise.all([mutateRows(), mutateRun()]);
-    } catch (err) {
-      notify.error(err, 'Could not start tailoring');
-    } finally {
-      setBusy(null);
-    }
+  const onTailorStarted = (res: TailorResult) => {
+    if (tailorRowIds) setSelected(new Set());
+    const n = (k: number) => `${k} resume${k === 1 ? '' : 's'}`;
+    notify.success(
+      res.queued
+        ? `Tailoring ${n(res.queued)}${res.skippedCap ? ` · ${res.skippedCap} skipped (daily limit)` : ''}${res.skipped ? ` · ${res.skipped} skipped (no HTML template on the profile)` : ''}`
+        : res.skippedCap
+          ? `Daily limit reached · ${res.skippedCap} not queued`
+          : 'Every job to apply to already has a tailored resume',
+    );
+    void Promise.all([mutateRows(), mutateRun()]);
   };
 
-  const onCancel = async () => {
-    setBusy('cancel');
-    try {
-      await api.cancelJobApplyRun(runId);
-      await mutateRun();
-    } catch (err) {
-      notify.error(err, 'Could not cancel the run');
-    } finally {
-      setBusy(null);
-    }
-  };
+  /** Stop the check or scoring run: asked first; the dialog stays busy ("Cancelling…") until it has stopped. */
+  const askCancelRun = () =>
+    void ask({
+      title: 'Cancel this run?',
+      body: 'The jobs not checked or scored yet are left as they are. You can start a new run later.',
+      confirmLabel: 'Cancel run',
+      busyLabel: 'Cancelling…',
+      action: async () => {
+        await api.cancelJobApplyRun(runId);
+        await mutateRun();
+      },
+    });
 
-  const onCancelTailoring = async () => {
-    setConfirmCancelTailoring(false);
-    setBusy('cancelTailoring');
-    try {
-      const { cancelled } = await api.cancelJobApplyTailoring(runId);
-      notify.success(
-        cancelled ? `Cancelled ${cancelled} queued resume${cancelled === 1 ? '' : 's'}` : 'Nothing was waiting in the queue',
-      );
-      await Promise.all([mutateRows(), mutateRun()]);
-    } catch (err) {
-      notify.error(err, 'Could not cancel tailoring');
-    } finally {
-      setBusy(null);
-    }
+  /** Cancel the run's queued tailored resumes: asked first, with the count; the dialog shows a failure. */
+  const askCancelTailoring = () => {
+    const queued = run?.tailoring?.queued ?? 0;
+    void ask({
+      title: `Cancel ${queued} queued resume${queued === 1 ? '' : 's'}?`,
+      body: 'They won’t be generated and won’t count toward today’s limit. Resumes already generating will finish. You can tailor those jobs again later.',
+      confirmLabel: 'Cancel queued',
+      busyLabel: 'Cancelling…',
+      action: async () => {
+        const { cancelled } = await api.cancelJobApplyTailoring(runId);
+        notify.success(cancelled ? `Cancelled ${cancelled} queued resume${cancelled === 1 ? '' : 's'}` : 'Nothing was waiting in the queue');
+        await Promise.all([mutateRows(), mutateRun()]);
+      },
+    });
   };
 
   const onRetry = async () => {
+    if (busy) return;
     setBusy('retry');
     try {
       const res = await api.retryJobApplyRun(runId);
@@ -700,7 +657,7 @@ export default function JobApplyRun() {
       await mutateRun();
       await mutateRows();
     } catch (err) {
-      notify.error(err, 'Could not retry');
+      notify.error(err, "Couldn't retry");
     } finally {
       setBusy(null);
     }
@@ -713,13 +670,16 @@ export default function JobApplyRun() {
         {runError ? (
           <ErrorState title="Couldn't load this run" error={runError} onRetry={() => void mutateRun()} retrying={runLoading} />
         ) : (
-          <p role="status" className="flex items-center gap-2 text-sm text-muted">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading run…
-          </p>
+          <LoadingState label="Loading run…" />
         )}
       </div>
     );
   }
+  const cancelRunButton = active && (
+    <Button variant="outline" size="sm" icon={<Square className="h-4 w-4" aria-hidden />} onClick={askCancelRun}>
+      Cancel run
+    </Button>
+  );
 
   // Screen phase: progress while jobs are checked, then the report where profiles are picked per location group.
   if (run.phase === 'screen') {
@@ -727,18 +687,8 @@ export default function JobApplyRun() {
     const done = Math.min(c.total, c.extracted + c.failed);
     return (
       <div className="space-y-5">
-        <PageHeader
-          title={run.fileName}
-          backTo="/job-applies"
-          action={
-            active ? (
-              <button type="button" className="btn-outline btn-sm" onClick={onCancel} disabled={busy !== null}>
-                {busy === 'cancel' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}
-                Cancel
-              </button>
-            ) : undefined
-          }
-        />
+        <PageHeader title={run.fileName} backTo="/job-applies" action={cancelRunButton || undefined} />
+        {confirmDialog}
         <StepTrack
           current={stepView ?? runStep(run)}
           reached={runStep(run)}
@@ -759,7 +709,7 @@ export default function JobApplyRun() {
         ) : active ? (
           <section className="panel space-y-3 p-6" aria-label="Checking jobs">
             <p className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300" role="status">
-              <Loader2 className="h-4 w-4 animate-spin text-sky-600" aria-hidden />
+              <Spinner size="sm" className="text-sky-600 dark:text-sky-400" />
               Checking {done} / {c.total} jobs · {c.extracted} read · {c.failed} couldn’t be used so far
             </p>
             <div
@@ -781,30 +731,34 @@ export default function JobApplyRun() {
     );
   }
 
-  const profileOptions = [
-    { value: '', label: 'All profiles' },
-    ...(run.profiles ?? []).map((p) => ({ value: p.accountId, label: p.name })),
-  ];
+  const defaultApplied: JobApplyAppliedFilter = APPLIED_UI ? 'no' : 'any';
+  const filtersOn = (accountId ? 1 : 0) + (maxEmployees ? 1 : 0) + (appliedFilter !== defaultApplied ? 1 : 0);
+  const clearFilters = () => {
+    setView('suggested');
+    setAppliedFilter(defaultApplied);
+    setAccountId('');
+    setMaxEmployees(undefined);
+    resetPaging();
+  };
   const allOnPageSelected = rows.length > 0 && rows.every((r) => selected.has(r._id));
   const header = (
-    <PageHeader
-      title={run.fileName}
-      backTo="/job-applies"
-      action={
-        <>
-          <button type="button" className="btn-outline btn-sm" onClick={() => setShowHelp(true)}>
-            <Keyboard className="h-4 w-4" aria-hidden />
-            Shortcuts
-          </button>
-          {active && (
-            <button type="button" className="btn-outline btn-sm" onClick={onCancel} disabled={busy !== null}>
-              {busy === 'cancel' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Square className="h-4 w-4" aria-hidden />}
-              Cancel run
+    <>
+      <PageHeader
+        title={run.fileName}
+        backTo="/job-applies"
+        action={
+          <>
+            <button type="button" className="btn-outline btn-sm" onClick={() => setShowHelp(true)}>
+              <Keyboard className="h-4 w-4" aria-hidden />
+              Shortcuts
             </button>
-          )}
-        </>
-      }
-    />
+            {cancelRunButton}
+          </>
+        }
+      />
+      {confirmDialog}
+      {discard.dialog}
+    </>
   );
   const track = (
     <StepTrack
@@ -819,8 +773,8 @@ export default function JobApplyRun() {
               ? 'Scoring is running with these picks. You can change them once it’s done.'
               : 'Change who applies in each location group, then score again. Your tailored resumes and sheet rows stay.'
             : active
-              ? 'Scoring your resumes against each job. Next: export to your sheet, tailor the rest, apply.'
-              : 'Export to your sheet and tailor the jobs that need it, then download the resumes you want.'
+              ? 'Scoring your resumes against each job. Next: tailor the jobs that need it, export to your sheet, apply.'
+              : 'Tailor the jobs that need it, export to your sheet, then download the resumes you want.'
       }
     />
   );
@@ -862,101 +816,6 @@ export default function JobApplyRun() {
       {header}
       {track}
 
-      <RunSummary
-        run={run}
-        onView={(v) => {
-          setView(v);
-          setAppliedFilter('any');
-          resetPaging();
-        }}
-        onRetry={onRetry}
-        retrying={busy === 'retry'}
-        onCancelTailoring={() => setConfirmCancelTailoring(true)}
-        cancellingTailoring={busy === 'cancelTailoring'}
-      />
-
-      <div className="toolbar space-y-3">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <Segmented
-            label="Jobs"
-            value={view}
-            onChange={(v) => {
-              setView(v);
-              resetPaging();
-            }}
-            options={[
-              { value: 'suggested', label: 'Suggested', count: run.suggested },
-              { value: 'all', label: 'All', count: run.counts.total },
-              { value: 'excluded', label: 'Excluded', count: run.excludedCount ?? run.counts.excluded },
-              { value: 'failed', label: 'Failed', count: run.counts.failed },
-            ]}
-          />
-          {APPLIED_UI && (
-            <Segmented
-              label="Status"
-              value={appliedFilter}
-              onChange={(v) => {
-                setAppliedFilter(v);
-                resetPaging();
-              }}
-              options={APPLIED_FILTERS}
-            />
-          )}
-        </div>
-        <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
-          <div className="w-56">
-            <Select
-              value={accountId}
-              onChange={(v) => {
-                setAccountId(v);
-                resetPaging();
-              }}
-              options={profileOptions}
-              ariaLabel="Profile"
-            />
-          </div>
-          <div className="w-40">
-            <Select
-              value={maxEmployees ? String(maxEmployees) : ''}
-              onChange={(v) => {
-                setMaxEmployees(v ? Number(v) : undefined);
-                resetPaging();
-              }}
-              options={SIZE_OPTIONS}
-              ariaLabel="Company size"
-            />
-            {maxEmployees ? <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Counts on the tabs include all sizes</p> : null}
-          </div>
-          <div className="min-w-[14rem] flex-1 sm:max-w-xs">
-            <label htmlFor="threshold" className="form-label">
-              Minimum score <span className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-50">{threshold}</span>
-            </label>
-            <input
-              id="threshold"
-              type="range"
-              min={50}
-              max={95}
-              value={threshold}
-              onChange={(e) => setThresholdDraft(Number(e.target.value))}
-              className="w-full accent-sky-600"
-            />
-            {recounting ? (
-              <p className="hint flex items-center gap-1.5" aria-live="polite">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Updating counts…
-              </p>
-            ) : run.applications?.tailorNeeded != null && (
-              <p className="hint tabular-nums" aria-live="polite">
-                <span className="font-medium text-emerald-700 dark:text-emerald-400">
-                  {run.applications.noTailorNeeded ?? 0} no need to tailor
-                </span>
-                {' · '}
-                <span className="font-medium text-violet-700 dark:text-violet-300">{run.applications.tailorNeeded} need tailoring</span>
-              </p>
-            )}
-          </div>
-        </div>
-      </div>
-
       {run.applications && (
         <ApplyWorkflow
           counts={run.applications}
@@ -970,9 +829,61 @@ export default function JobApplyRun() {
               ? setConfirmExport(true)
               : setShowExport(true)
           }
-          onMark={APPLIED_UI ? () => setConfirmAll(true) : undefined}
+          onMark={APPLIED_UI ? askMarkAll : undefined}
         />
       )}
+
+      <RunSummary
+        run={run}
+        onView={(v) => {
+          setView(v);
+          setAppliedFilter('any');
+          resetPaging();
+        }}
+        onRetry={onRetry}
+        retrying={busy === 'retry'}
+        onCancelTailoring={askCancelTailoring}
+      />
+
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+        <Segmented
+          label="Jobs"
+          value={view}
+          onChange={(v) => {
+            setView(v);
+            resetPaging();
+          }}
+          options={[
+            { value: 'suggested', label: 'Suggested', count: run.suggested },
+            { value: 'all', label: 'All', count: run.counts.total },
+            { value: 'excluded', label: 'Excluded', count: run.excludedCount ?? run.counts.excluded },
+            { value: 'failed', label: 'Failed', count: run.counts.failed },
+          ]}
+        />
+        <RunFilters
+          appliedFilter={appliedFilter}
+          onAppliedFilter={(v) => {
+            setAppliedFilter(v);
+            resetPaging();
+          }}
+          accountId={accountId}
+          onAccountId={(v) => {
+            setAccountId(v);
+            resetPaging();
+          }}
+          profiles={run.profiles ?? []}
+          maxEmployees={maxEmployees}
+          onMaxEmployees={(v) => {
+            setMaxEmployees(v);
+            resetPaging();
+          }}
+          threshold={threshold}
+          onThreshold={setThresholdDraft}
+          recounting={recounting}
+          counts={run.applications}
+          active={filtersOn}
+        />
+      </div>
 
       {/* The job's info opens beside the table, on the right (above it on narrow screens), as in the step-2 lists. */}
       <div className="flex flex-col-reverse gap-4 lg:flex-row lg:items-start">
@@ -994,13 +905,16 @@ export default function JobApplyRun() {
                   <Sparkles className="h-4 w-4" aria-hidden />
                   Tailor
                 </button>
-                <button
-                  type="button"
-                  className="btn-outline btn-sm"
+                <Button
+                  variant="outline"
+                  size="sm"
+                  icon={<Download className="h-4 w-4" aria-hidden />}
+                  busy={downloadingPicked}
+                  busyLabel="Downloading…"
                   onClick={() =>
                     void saveResumes({ rowIds: [...selected], accountId: accountId || undefined, tailoredJobIds: [...picked] })
                   }
-                  disabled={downloadingPicked || downloadCount === 0}
+                  disabled={downloadCount === 0}
                   title={
                     downloadCount
                       ? `Download ${downloadCount} resume${downloadCount === 1 ? '' : 's'} as <Profile>/<Company>/Resume.pdf: each`
@@ -1009,14 +923,20 @@ export default function JobApplyRun() {
                       : 'No resume to send on the selected jobs yet: tailor the ones below the minimum score'
                   }
                 >
-                  {downloadingPicked ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Download className="h-4 w-4" aria-hidden />}
                   Download{downloadCount ? ` (${downloadCount})` : ''}
-                </button>
+                </Button>
                 {APPLIED_UI && (
-                  <button type="button" className="btn btn-sm" onClick={() => void bulkMark('selected')} disabled={busy !== null}>
-                    {busy === 'bulk' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <CheckCheck className="h-4 w-4" aria-hidden />}
+                  <Button
+                    variant="success"
+                    size="sm"
+                    icon={<CheckCheck className="h-4 w-4" aria-hidden />}
+                    busy={busy === 'bulk'}
+                    busyLabel="Marking…"
+                    disabled={busy !== null}
+                    onClick={() => void markSelected()}
+                  >
                     Mark applied
-                  </button>
+                  </Button>
                 )}
                 <button
                   type="button"
@@ -1039,44 +959,58 @@ export default function JobApplyRun() {
             <Pagination info={pagination} onPage={goToPage} label="Pages (top)" loading={rowsLoading || rowsValidating} />
           </div>
 
-          <div className="table-wrap">
-            {rowsFailed ? (
-              <ErrorState compact title="Couldn't load the jobs" error={rowsError} onRetry={() => void mutateRows()} retrying={rowsValidating} />
-            ) : (rowsLoading || rowsStale) && rows.length === 0 ? (
-              <p role="status" className="flex items-center gap-2 p-6 text-sm text-muted">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading jobs…
-              </p>
-            ) : rows.length === 0 ? (
-              <p className="p-6 text-sm text-muted">
-                {active
-                  ? 'Jobs appear here as they are processed.'
-                  : appliedFilter === 'no' && view === 'suggested'
-                    ? 'Nothing left to apply to here. Switch to “All” or lower the minimum score.'
-                    : 'No jobs match this view.'}
-              </p>
-            ) : (
-              <table className="w-full text-sm">
-                <thead className="table-head whitespace-nowrap">
-                  <tr>
-                    <th className="w-8 px-3 py-2 font-medium">
-                      <input
-                        type="checkbox"
-                        checked={allOnPageSelected}
-                        onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((r) => r._id)) : new Set())}
-                        aria-label="Select all jobs on this page"
-                      />
-                    </th>
-                    <th className="w-10 px-3 py-2 font-medium">#</th>
-                    <th className="px-3 py-2 font-medium">Location</th>
-                    <th className="px-3 py-2 font-medium">Posted</th>
-                    <th className="px-3 py-2 font-medium">Job</th>
-                    <th className="px-3 py-2 font-medium">Flags</th>
-                    <th className="px-3 py-2 font-medium">Profile</th>
-                    <th className="px-3 py-2 font-medium">Sample resumes (.pdf)</th>
-                    <th className="min-w-[16rem] px-3 py-2 font-medium">Prompt</th>
-                    <th className="px-3 py-2 font-medium" title="The job's own resume: tailored, or the fixed resume copied for it">Resume</th>
-                  </tr>
-                </thead>
+          <div className="table-wrap refresh-region" aria-busy={rowsValidating || undefined}>
+            <table className="w-full text-sm">
+              <thead className="table-head whitespace-nowrap">
+                <tr>
+                  <th className="w-8 px-3 py-2 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={allOnPageSelected}
+                      disabled={!rows.length}
+                      onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((r) => r._id)) : new Set())}
+                      aria-label="Select all jobs on this page"
+                    />
+                  </th>
+                  <th className="px-3 py-2 font-medium">Job</th>
+                  <th className="px-3 py-2 font-medium">Location</th>
+                  <th className="px-3 py-2 font-medium">Profile</th>
+                  <th className="px-3 py-2 font-medium">Sample resumes (.pdf)</th>
+                  <th className="min-w-[16rem] px-3 py-2 font-medium">Prompt</th>
+                  <th className="px-3 py-2 font-medium" title="The job's own resume: tailored, or the fixed resume copied for it">Resume</th>
+                </tr>
+              </thead>
+              {rows.length === 0 && (
+                <tbody>
+                  <TableStateRow
+                    colSpan={COLS}
+                    loading={!rowsFailed && (rowsLoading || rowsStale)}
+                    error={rowsFailed ? rowsError : undefined}
+                    errorTitle="Couldn't load the jobs"
+                    onRetry={() => void mutateRows()}
+                    retrying={rowsValidating}
+                    skeletonRows={5}
+                    empty={
+                      active ? (
+                        <EmptyState compact title="No jobs yet" description="Jobs appear here as they are processed." />
+                      ) : filtersOn > 0 || view !== 'suggested' ? (
+                        <EmptyState
+                          compact
+                          title="No jobs match these filters"
+                          description="Try another view, profile or company size."
+                          action={<Button variant="outline" size="sm" onClick={clearFilters}>Clear filters</Button>}
+                        />
+                      ) : (
+                        <EmptyState
+                          compact
+                          title={appliedFilter === 'no' ? 'Nothing left to apply to here' : 'No suggested jobs'}
+                          description="Switch to All, or lower the minimum score in Filters."
+                        />
+                      )
+                    }
+                  />
+                </tbody>
+              )}
                 {rows.map((row) => {
                   const isOpen = expanded === row._id;
                   const isFocused = focusedId === row._id;
@@ -1084,7 +1018,6 @@ export default function JobApplyRun() {
                   // One table row per profile the job is open to; the job's own cells span them.
                   const profiles = orderedProfiles(row);
                   const span = Math.max(1, profiles.length);
-                  const toTailor = profilesToTailor(row, run.threshold);
                   const jobCell = 'px-3 py-2 align-middle';
                   return (
                     <tbody
@@ -1114,30 +1047,6 @@ export default function JobApplyRun() {
                                   onChange={() => toggleSelected(row._id)}
                                   aria-label={`Select ${row.title || 'job'}`}
                                 />
-                              </td>
-                              <td rowSpan={span} className={`${jobCell} tabular-nums text-zinc-500`}>
-                                {row.rowIndex}
-                              </td>
-                              <td rowSpan={span} className={`${jobCell} max-w-[10rem]`}>
-                                {row.groupKey ? (
-                                  locationLabel(row.groupKey)
-                                ) : row.allowedLocations.length ? (
-                                  row.allowedLocations.map((l) => l.value).join(', ')
-                                ) : (
-                                  <span className="hint">Not stated</span>
-                                )}
-                                <p className="hint">{capitalize(row.workMode) || 'Work mode not stated'}</p>
-                                {row.status === 'unassigned' && <p className="hint">No profile picked</p>}
-                              </td>
-                              <td rowSpan={span} className={`${jobCell} whitespace-nowrap`}>
-                                {row.postedDate ? (
-                                  <>
-                                    {formatDate(row.postedDate)}
-                                    {age !== null && <span className="hint block">{age === 0 ? 'today' : `${age}d ago`}</span>}
-                                  </>
-                                ) : (
-                                  <span className="hint">Unknown</span>
-                                )}
                               </td>
                               <td rowSpan={span} className={`${jobCell} min-w-[18rem] max-w-md`}>
                                 <div className="flex items-center gap-1.5">
@@ -1173,7 +1082,7 @@ export default function JobApplyRun() {
                                       <button
                                         type="button"
                                         className="btn-icon ml-1 inline-flex align-middle"
-                                        onClick={() => setInfoRow(row._id)}
+                                        onClick={() => openInfo(row._id)}
                                         aria-label="Job info and description"
                                         title="Job info and description"
                                       >
@@ -1181,24 +1090,36 @@ export default function JobApplyRun() {
                                       </button>
                                       {row.humanEdited && <span className="badge-info ml-1 align-middle">Edited</span>}
                                     </p>
-                                    <p className="text-xs text-zinc-400 dark:text-zinc-500">{row.companySize ?? 'size unknown'}</p>
+                                    <p className="text-xs text-muted">
+                                      <span className="tabular-nums">#{row.rowIndex}</span> · <span>{row.companySize ?? 'size unknown'}</span>
+                                    </p>
                                     <JobRoleMarks jobRole={row.jobRole} />
-                                    {toTailor.length > 1 && (
-                                      <button
-                                        type="button"
-                                        className="text-xs font-medium text-violet-700 hover:underline dark:text-violet-300"
-                                        onClick={() => void tailorRow(row)}
-                                        title={`Tailor with ${resumeModelLabel}`}
-                                      >
-                                        <Sparkles className="mr-1 inline h-3 w-3" aria-hidden />
-                                        Tailor all {toTailor.length} profiles
-                                      </button>
-                                    )}
+                                    <div className="mt-1">
+                                      <RunFlags row={row} profileNames={profileNames} />
+                                    </div>
                                   </div>
                                 </div>
                               </td>
-                              <td rowSpan={span} className={`${jobCell} max-w-[14rem]`}>
-                                <Flags row={row} profileNames={profileNames} />
+                              <td rowSpan={span} className={`${jobCell} max-w-[10rem]`}>
+                                {row.groupKey ? (
+                                  locationLabel(row.groupKey)
+                                ) : row.allowedLocations.length ? (
+                                  row.allowedLocations.map((l) => l.value).join(', ')
+                                ) : (
+                                  <span className="hint">Not stated</span>
+                                )}
+                                <p className="hint">{capitalize(row.workMode) || 'Work mode not stated'}</p>
+                                {row.status === 'unassigned' && <p className="hint">No profile picked</p>}
+                                <p className="hint whitespace-nowrap">
+                                  {row.postedDate ? (
+                                    <>
+                                      Posted {formatDate(row.postedDate)}
+                                      {age !== null && ` · ${age === 0 ? 'today' : `${age}d ago`}`}
+                                    </>
+                                  ) : (
+                                    'Posted: unknown'
+                                  )}
+                                </p>
                               </td>
                             </>
                           )}
@@ -1212,7 +1133,9 @@ export default function JobApplyRun() {
                               hasFile={(id) => !!resumesById.get(id)?.hasFile}
                               onDownload={(s) => download(row, s)}
                               tailorModel={resumeModelLabel}
+                              tailoring={tailoringKeys.has(`${row._id}:${acc}`)}
                               onTailor={(a) => void tailor(row, a)}
+                              onRetailor={(a, fixed) => retailor(row, a, fixed)}
                               onDownloadTailored={downloadTailored}
                               isPicked={(id) => picked.has(id)}
                               onPick={pick}
@@ -1220,14 +1143,14 @@ export default function JobApplyRun() {
                             />
                           ) : (
                             <td colSpan={4} className={`${jobCell} hint`}>
-                              No profile can take this job (see Flags).
+                              No profile can take this job (see the flags under the job).
                             </td>
                           )}
                         </tr>
                       ))}
                       {isOpen && (
                         <tr>
-                          <td colSpan={10} className="bg-zinc-50/60 px-4 py-4 dark:bg-zinc-900/40">
+                          <td colSpan={COLS} className="bg-zinc-50/60 px-4 py-4 dark:bg-zinc-900/40">
                             <RowDetail rowId={row._id} profileNames={profileNames} healthByResume={healthByResume} />
                           </td>
                         </tr>
@@ -1235,8 +1158,7 @@ export default function JobApplyRun() {
                     </tbody>
                   );
                 })}
-              </table>
-            )}
+            </table>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1251,35 +1173,11 @@ export default function JobApplyRun() {
             rowId={infoRow}
             runId={runId}
             onClose={() => setInfoRow(null)}
+            onDirty={discard.onDirty}
             canEdit
           />
         )}
       </div>
-
-      <ConfirmDialog
-        open={confirmAll}
-        title="Mark as applied?"
-        body={(() => {
-          const c = run.applications;
-          const ready = accountId ? c?.byProfile.find((p) => p.accountId === accountId)?.ready ?? 0 : c?.ready ?? 0;
-          const left = accountId ? 0 : (c?.tailoring ?? 0) + (c?.needsResume ?? 0);
-          return (
-            <div className="space-y-2">
-              <p>
-                <span className="font-semibold">{applicationsText(ready)}</span>
-                {accountId ? ` of ${profileNames[accountId] ?? 'this profile'}` : ''} will be marked applied, across all pages: each
-                profile with its tailored resume when it’s ready, otherwise its matching uploaded resume.
-              </p>
-              {left > 0 && <p className="hint">{applicationsText(left)} still tailoring or without a resume are left as they are.</p>}
-              <p className="hint">You can undo it right after.</p>
-            </div>
-          );
-        })()}
-        confirmLabel="Mark applied"
-        busy={busy === 'bulk'}
-        onConfirm={() => void bulkMark('all')}
-        onCancel={() => setConfirmAll(false)}
-      />
 
       <ConfirmDialog
         open={confirmExport}
@@ -1320,87 +1218,16 @@ export default function JobApplyRun() {
         onCancel={() => setConfirmExport(false)}
       />
 
-      <ConfirmDialog
-        open={confirmTailorAll}
-        title={
-          tailorRowIds
-            ? `Tailor resumes for ${tailorRowIds.length} selected job${tailorRowIds.length === 1 ? '' : 's'}`
-            : `Tailor resumes${run.applications?.needsResume ? ` (${run.applications.needsResume})` : ''}`
-        }
-        body={
-          <div className="space-y-4">
-            <fieldset className="space-y-1.5">
-              <legend className="form-label mb-1">For these profiles</legend>
-              {(run.profiles ?? []).map((p) => (
-                <label key={p.accountId} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={tailorProfiles.has(p.accountId)}
-                    onChange={() =>
-                      setTailorProfiles((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(p.accountId)) next.delete(p.accountId);
-                        else next.add(p.accountId);
-                        return next;
-                      })
-                    }
-                  />
-                  {p.name}
-                </label>
-              ))}
-            </fieldset>
-            <div>
-              <ModelSelect label="Resume model" choice={resumeModel} labelClassName="form-label mb-1 block" />
-              <p className="hint mt-1">Each job uses the prompt selected in its Prompt column.</p>
-            </div>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={tailorCoverLetter} onChange={(e) => setTailorCoverLetter(e.target.checked)} />
-              Also write a cover letter for each (doubles the AI calls)
-            </label>
-            {tailorCoverLetter && (
-              <ModelSelect label="Cover letter model" choice={coverLetterModel} labelClassName="form-label mb-1 block" />
-            )}
-            <p className="text-sm">
-              {tailorPreview === null ? (
-                <span className="inline-flex items-center gap-1.5 text-zinc-500">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Counting…
-                </span>
-              ) : tailorPreview.queued ? (
-                <>
-                  <span className="font-semibold">{tailorPreview.queued}</span> tailored resume{tailorPreview.queued === 1 ? '' : 's'} will be
-                  generated (one per job and profile, skipping ones that already have one)
-                  {tailorPreview.skippedCap ? `; ${tailorPreview.skippedCap} more are over today’s limit` : ''}.
-                  {perTailorUsd != null && (
-                    <span className="hint block mt-1">About {formatUsd(perTailorUsd * tailorPreview.queued)} in AI costs.</span>
-                  )}
-                </>
-              ) : (
-                'Nothing to tailor: these jobs already have tailored resumes for these profiles, aren’t open to them, or today’s limit is reached.'
-              )}
-            </p>
-          </div>
-        }
-        confirmLabel={tailorPreview?.queued ? `Tailor ${tailorPreview.queued}` : 'Start tailoring'}
-        busy={busy === 'bulk'}
-        onConfirm={() => {
-          if (tailorPreview?.queued) void tailorAll();
-        }}
-        onCancel={() => setConfirmTailorAll(false)}
-      />
-
-      <ConfirmDialog
-        open={confirmCancelTailoring}
-        title={`Cancel ${run.tailoring?.queued ?? 0} queued resume${run.tailoring?.queued === 1 ? '' : 's'}?`}
-        body={
-          <p>
-            They won’t be generated and won’t count toward today’s limit. Resumes already generating will finish. You can
-            tailor those jobs again later.
-          </p>
-        }
-        confirmLabel="Yes, cancel them"
-        busy={busy === 'cancelTailoring'}
-        onConfirm={() => void onCancelTailoring()}
-        onCancel={() => setConfirmCancelTailoring(false)}
+      <TailorDialog
+        open={tailorOpen}
+        runId={runId}
+        profiles={run.profiles ?? []}
+        rowIds={tailorRowIds}
+        maxEmployees={maxEmployees}
+        needsResume={run.applications?.needsResume}
+        resumeModel={resumeModel}
+        onClose={() => setTailorOpen(false)}
+        onStarted={onTailorStarted}
       />
 
       <ExportSheetDialog
@@ -1413,21 +1240,7 @@ export default function JobApplyRun() {
         }}
       />
 
-      <Modal open={showHelp} onClose={() => setShowHelp(false)} title="Keyboard shortcuts" size="sm">
-        <p className="hint mb-3">The highlighted job is the one the keys act on. Click a row to highlight it.</p>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-          {SHORTCUTS.map(([k, what]) => (
-            <Fragment key={k}>
-              <dt>
-                <kbd className="rounded-md border border-zinc-300 bg-zinc-50 px-1.5 py-0.5 font-mono text-xs dark:border-zinc-600 dark:bg-zinc-800">
-                  {k}
-                </kbd>
-              </dt>
-              <dd className="text-zinc-700 dark:text-zinc-300">{what}</dd>
-            </Fragment>
-          ))}
-        </dl>
-      </Modal>
+      <ShortcutsDialog open={showHelp} onClose={() => setShowHelp(false)} />
     </div>
   );
 }

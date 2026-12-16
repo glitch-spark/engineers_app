@@ -9,7 +9,7 @@ export function JobRoleMarks({ jobRole }: { jobRole?: JobApplyRow['jobRole'] }) 
       {jobRole.roles.slice(0, 3).map((r) => (
         <li
           key={r}
-          className="badge-role px-1.5 text-[11px] font-semibold"
+          className="badge-role px-1.5 text-micro font-semibold"
         >
           {PROMPT_ROLE_LABEL[r]}
         </li>

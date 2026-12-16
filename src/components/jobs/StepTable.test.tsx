@@ -404,7 +404,12 @@ describe('StepTable', () => {
     await screen.findByText('Acme · Remote');
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Cancel tailoring' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('across 1 run');
+    expect(api.cancelJobApplyTailoring).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel tailoring' }));
     await waitFor(() => expect(api.cancelJobApplyTailoring).toHaveBeenCalledWith('r1'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Retry failed' }));
     await waitFor(() => expect(api.retryJobApplyRun).toHaveBeenCalledWith('r1'));
@@ -699,20 +704,23 @@ describe('StepTable', () => {
       await waitFor(() => expect(all.getAttribute('aria-busy')).toBeNull());
     });
 
-    it('More actions: Cancel tailoring cannot be picked again while it runs', async () => {
+    it('More actions: Cancel tailoring asks first, stays busy while it runs, and shows a failure', async () => {
       const d = deferred();
       api.cancelJobApplyTailoring.mockReturnValueOnce(d.promise);
       renderTable();
       await screen.findByText('Acme · Remote');
       fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Cancel tailoring' }));
-      fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-      const item = await screen.findByRole('menuitem', { name: 'Cancel tailoring' });
-      expect(item.getAttribute('aria-busy')).toBe('true');
-      fireEvent.click(item);
+      const dialog = await screen.findByRole('dialog');
+      const confirm = within(dialog).getByRole('button', { name: 'Cancel tailoring' });
+      fireEvent.click(confirm);
+      const busy = await within(dialog).findByRole('button', { name: 'Cancelling…' });
+      expect(busy.getAttribute('aria-busy')).toBe('true');
+      fireEvent.click(busy);
       expect(api.cancelJobApplyTailoring).toHaveBeenCalledTimes(1);
-      d.resolve({ cancelled: 0 });
-      await waitFor(() => expect(api.listJobRows.mock.calls.length).toBeGreaterThan(1));
+      d.reject(new Error('The queue is unavailable'));
+      expect((await within(dialog).findByRole('alert')).textContent).toContain('The queue is unavailable');
+      expect(screen.getByRole('dialog')).toBeTruthy();
     });
 
     it('Tailor all: the confirm stays open with a busy button until tailoring has started, then closes', async () => {
@@ -824,6 +832,7 @@ describe('StepTable', () => {
       await screen.findByText('Acme · Remote');
       fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Cancel tailoring' }));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel tailoring' }));
       await waitFor(() => expect(api.cancelJobApplyTailoring).toHaveBeenCalledTimes(2));
       expect(api.cancelJobApplyTailoring.mock.calls.map((c) => c[0])).toEqual(['r1', 'r2']);
     });
@@ -851,6 +860,7 @@ describe('StepTable', () => {
       await screen.findByText('Acme · Remote');
       fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Cancel tailoring' }));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel tailoring' }));
       expect(await screen.findByText('Cancelled 1 of 2 runs · 1 failed: gone')).toBeTruthy();
     });
 

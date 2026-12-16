@@ -10,6 +10,7 @@ import Button from '../Button';
 import { SkeletonTable } from '../LoadingSpinner';
 import Modal from '../Modal';
 import { EmptyState, ErrorState } from '../states';
+import { useUnsavedGuard } from '../LeaveGuard';
 import { NUMBER_FIELD } from './WeekTable';
 
 /** What the admin types per person, as text so a half-typed number stays on screen. */
@@ -86,15 +87,7 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
 
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useUnsavedGuard(dirty);
 
   if (cur.error && !cur.data) {
     return <ErrorState title="Couldn't load the team" error={cur.error} onRetry={() => void cur.mutate()} retrying={cur.isValidating} />;

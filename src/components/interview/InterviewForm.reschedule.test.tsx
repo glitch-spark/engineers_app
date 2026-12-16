@@ -47,8 +47,17 @@ describe('InterviewForm: why a round was rescheduled', () => {
   it('asks when the time of a scheduled round changes, and sends the reason and details', async () => {
     edit(iv());
     fireEvent.change(screen.getByLabelText(/^Start/), { target: { value: '20:00' } });
-    expect(saveButton().disabled).toBe(true);
+    // Save stays enabled: pressing it names what is missing under the field and moves focus there.
+    expect(saveButton().disabled).toBe(false);
+    fireEvent.click(saveButton());
+    expect(update).not.toHaveBeenCalled();
+    const why = screen.getByLabelText(WHY);
+    expect(screen.getByText('Pick why it was rescheduled.')).toBeTruthy();
+    expect(why.getAttribute('aria-invalid')).toBe('true');
+    expect(why.getAttribute('aria-describedby')).toContain(screen.getByText('Pick why it was rescheduled.').id);
+    await waitFor(() => expect(document.activeElement).toBe(why));
     fireEvent.change(screen.getByLabelText(WHY), { target: { value: 'company' } });
+    expect(screen.queryByText('Pick why it was rescheduled.')).toBeNull();
     fireEvent.change(screen.getByLabelText('Details (optional)'), { target: { value: ' recruiter moved it ' } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
@@ -75,7 +84,6 @@ describe('InterviewForm: why a round was rescheduled', () => {
     expect(screen.getByLabelText(WHY)).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/^Start/), { target: { value: '18:30' } });
     expect(screen.queryByLabelText(WHY)).toBeNull();
-    expect(saveButton().disabled).toBe(false);
   });
 
   it('does not ask for a round that is not scheduled', async () => {
@@ -99,7 +107,11 @@ describe('InterviewForm: why a round was rescheduled', () => {
   it('an old canceled round opens with an empty reason and saves once one is picked', async () => {
     edit(iv('canceled', { statusNote: 'role filled' }));
     expect((screen.getByLabelText(/Why was it canceled\?/) as HTMLSelectElement).value).toBe('');
-    expect(saveButton().disabled).toBe(true);
+    // No error before a submit attempt; one after it.
+    expect(screen.queryByText('Pick why it was canceled.')).toBeNull();
+    fireEvent.click(saveButton());
+    expect(update).not.toHaveBeenCalled();
+    expect(screen.getByText('Pick why it was canceled.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/Why was it canceled\?/), { target: { value: 'company' } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));

@@ -5,6 +5,7 @@ import * as api from '../../api/endpoints';
 import { ApiError } from '../../api/client';
 import Button from '../Button';
 import Spinner from '../Spinner';
+import { InlineError } from '../states';
 import { useAsyncAction } from '../../lib/useAsyncAction';
 import {
   DIMENSION_LABELS, DIMENSION_ORDER, TONE_BADGE, isPending, scoreTone,
@@ -189,12 +190,7 @@ export default function EvaluationCard({
         {ev?.status === 'ready' && canRegenerate && action('Regenerate')}
       </div>
       {error && !ev && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-          Couldn&apos;t load the evaluation.{' '}
-          <button type="button" className="link font-medium" onClick={() => void mutate()} disabled={isValidating}>
-            {isValidating ? 'Retrying…' : 'Retry'}
-          </button>
-        </p>
+        <InlineError title="Couldn't load the evaluation" error={error} onRetry={() => void mutate()} retrying={isValidating} />
       )}
       {!error && !ev && (
         <div className="flex items-center justify-between gap-2">
@@ -202,7 +198,11 @@ export default function EvaluationCard({
           {canRegenerate && canEvaluate && action('Evaluate')}
         </div>
       )}
-      {ev && pending && (
+      {/* A failed check stops polling (no endless spinner): say so and let Retry pick it up again. */}
+      {ev && pending && error && (
+        <InlineError title="Couldn't check the evaluation's progress" error={error} onRetry={() => void mutate()} retrying={isValidating} />
+      )}
+      {ev && pending && !error && (
         <p className="flex items-center gap-2 text-sm text-muted" role="status">
           <Spinner size="sm" className="text-sky-600 dark:text-sky-400" /> Evaluating…
         </p>

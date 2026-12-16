@@ -1,7 +1,7 @@
-import { Plus } from 'lucide-react';
+import { Plus, XCircle } from 'lucide-react';
 import type { InterviewRoundRow } from '../../api/endpoints';
 import { sameDay } from '../../lib/calendarLayout';
-import { eventClass, eventDetail, eventStatusSuffix, localDateKey, timeText, type RoundEvent } from './calendarShared';
+import { eventClass, eventDetail, eventStatusSuffix, isRejected, localDateKey, timeText, type RoundEvent } from './calendarShared';
 
 /** Phone layout: rounds listed day by day. The week shows every day; a month (`onlyDaysWithRounds`) only the days that
  *  have rounds, in the month shown. */
@@ -51,6 +51,7 @@ export default function CalendarAgenda({
                     <button type="button" onClick={() => onOpen(e.row)}
                       className={`flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left text-sm ${eventClass(e)}`}>
                       <span className="w-16 shrink-0 tabular-nums">{e.allDay ? 'All day' : timeText(e.start)}</span>
+                      {isRejected(e.row) && <XCircle size={14} className="shrink-0" aria-hidden />}
                       <span className="min-w-0 truncate">{e.row.companyName || 'Interview'} · {eventDetail(e)}{eventStatusSuffix(e)}</span>
                     </button>
                   </li>

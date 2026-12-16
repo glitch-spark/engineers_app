@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   approveUser: vi.fn(),
 }));
 vi.mock('../api/endpoints', () => api);
+vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'me', role: 'admin' } }) }));
 
 import { ApiError } from '../api/client';
 import UsersPage from './Users';
@@ -147,7 +148,64 @@ describe('Users row actions', () => {
   });
 });
 
+describe('The signed-in admin', () => {
+  it("can't delete their own account or change their own role, and is told why", async () => {
+    api.listUsers.mockResolvedValue({ users: [person(1), { ...person(2), _id: 'me', role: 'admin' }], pagination: pageOf(1, 2) });
+    renderPage();
+    const del = await screen.findByRole('button', { name: 'Delete Person 2' }) as HTMLButtonElement;
+    expect(del.disabled).toBe(true);
+    expect(del.title).toBe("You can't delete your own account");
+    expect((screen.getByRole('button', { name: 'Delete Person 1' }) as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Person 2' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit user' });
+    expect((within(dialog).getByLabelText('Role') as HTMLSelectElement).disabled).toBe(true);
+    expect(within(dialog).getByText("You can't change your own role.")).toBeTruthy();
+    expect(within(dialog).queryByLabelText('Reset password (optional)')).toBeNull(); // their own: Account settings
+  });
+
+  it('an admin can reset someone else\'s password; a blank field leaves it unchanged', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Person 1' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Edit user' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.updateUser).toHaveBeenCalledTimes(1));
+    expect(api.updateUser.mock.calls[0][1]).not.toHaveProperty('password');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Person 1' }));
+    dialog = await screen.findByRole('dialog', { name: 'Edit user' });
+    const reset = within(dialog).getByLabelText('Reset password (optional)');
+    fireEvent.change(reset, { target: { value: 'short' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(await within(dialog).findByText('Use at least 8 characters.')).toBeTruthy();
+    expect(api.updateUser).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(reset, { target: { value: 'longenough1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.updateUser).toHaveBeenCalledTimes(2));
+    expect(api.updateUser.mock.calls[1][1]).toMatchObject({ password: 'longenough1' });
+  });
+});
+
 describe('New user dialog', () => {
+  it('shows inline errors instead of sending an empty form, and drops a field error once it is fixed', async () => {
+    renderPage();
+    await screen.findByText('Person 1');
+    fireEvent.click(screen.getByRole('button', { name: 'New user' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New user' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
+    expect(within(dialog).getByText('Enter a full name.')).toBeTruthy();
+    expect(within(dialog).getByText('Enter an email address.')).toBeTruthy();
+    expect(within(dialog).getByText('Enter a temporary password.')).toBeTruthy();
+    const name = within(dialog).getByLabelText('Full name');
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(name);
+    expect(api.createUser).not.toHaveBeenCalled();
+    fireEvent.change(name, { target: { value: 'Nadia' } });
+    expect(within(dialog).queryByText('Enter a full name.')).toBeNull();
+    expect(name.getAttribute('aria-invalid')).toBeNull();
+  });
+
   it('has an outline Cancel, and opens empty again after a user was created', async () => {
     renderPage();
     await screen.findByText('Person 1');

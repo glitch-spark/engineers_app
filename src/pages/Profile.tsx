@@ -109,6 +109,7 @@ export default function ProfilePage() {
   const [profileErrors, setProfileErrors] = useState<Partial<Record<'username' | 'email', string>>>({});
   const usernameRef = useRef<HTMLInputElement>(null);
   const editButtonRef = useRef<HTMLButtonElement>(null);
+  const passwordButtonRef = useRef<HTMLButtonElement>(null);
 
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [passwordData, setPasswordData] = useState<PasswordData>(EMPTY_PASSWORDS);
@@ -178,6 +179,7 @@ export default function ProfilePage() {
       onSuccess: () => {
         setPasswordData(EMPTY_PASSWORDS);
         setIsChangingPassword(false);
+        requestAnimationFrame(() => passwordButtonRef.current?.focus());
       },
       onError: (err) => setPasswordFormError(friendlyMessage(err, "Couldn't change your password. Try again.")),
     },
@@ -220,6 +222,11 @@ export default function ProfilePage() {
     setPasswordErrors({});
     setPasswordFormError('');
     setIsChangingPassword(false);
+    requestAnimationFrame(() => passwordButtonRef.current?.focus());
+  };
+
+  const startChangingPassword = () => {
+    setIsChangingPassword(true); // the form mounts with focus on Current password (autoFocus)
   };
 
   const hasChanges = JSON.stringify(formData) !== JSON.stringify(originalData);
@@ -409,11 +416,11 @@ export default function ProfilePage() {
                         </Button>
                       ) : (
                         <>
-                          <Button type="submit" disabled={!hasChanges} busy={saveProfile.pending} busyLabel="Saving…" icon={<Save className="h-4 w-4" aria-hidden />}>
-                            Save changes
-                          </Button>
                           <Button variant="outline" onClick={handleCancel} disabled={saveProfile.pending}>
                             Cancel
+                          </Button>
+                          <Button type="submit" disabled={!hasChanges} busy={saveProfile.pending} busyLabel="Saving…" icon={<Save className="h-4 w-4" aria-hidden />}>
+                            Save changes
                           </Button>
                         </>
                       )}
@@ -431,7 +438,7 @@ export default function ProfilePage() {
                 <p className="text-sm text-muted">Pick a new password for signing in.</p>
               </div>
               {!isChangingPassword && (
-                <Button variant="outline" onClick={() => setIsChangingPassword(true)} icon={<KeyRound className="h-4 w-4" aria-hidden />}>
+                <Button ref={passwordButtonRef} variant="outline" onClick={startChangingPassword} icon={<KeyRound className="h-4 w-4" aria-hidden />}>
                   Change password
                 </Button>
               )}
@@ -448,6 +455,9 @@ export default function ProfilePage() {
                     <input
                       id="currentPassword"
                       name="currentPassword"
+                      // Only mounted when the person opens the form, so focus lands here at once (not a frame later,
+                      // where it could pull focus off a field a fast submit had just moved it to).
+                      autoFocus
                       type="password"
                       value={passwordData.currentPassword}
                       onChange={handlePasswordChange}
@@ -500,11 +510,11 @@ export default function ProfilePage() {
                   <p role="alert" className="alert-error break-words">{passwordFormError}</p>
                 )}
                 <div className="flex flex-col sm:flex-row gap-3">
-                  <Button type="submit" busy={changePassword.pending} busyLabel="Changing password…" icon={<KeyRound className="h-4 w-4" aria-hidden />}>
-                    Change password
-                  </Button>
                   <Button variant="outline" onClick={handlePasswordCancel} disabled={changePassword.pending}>
                     Cancel
+                  </Button>
+                  <Button type="submit" busy={changePassword.pending} busyLabel="Changing password…" icon={<KeyRound className="h-4 w-4" aria-hidden />}>
+                    Change password
                   </Button>
                 </div>
               </form>
@@ -708,6 +718,7 @@ function SlackAlertsCard() {
 
               <div className="flex flex-wrap items-center gap-3">
                 <Button
+                  variant="outline"
                   disabled={!zoneChanged}
                   busy={savePrefs.pending}
                   busyLabel="Saving…"
@@ -718,7 +729,7 @@ function SlackAlertsCard() {
                 </Button>
                 {connected && (
                   <Button
-                    variant="accent"
+                    variant="outline"
                     disabled={!botReady}
                     busy={testDm.pending}
                     busyLabel="Sending…"

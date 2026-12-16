@@ -64,4 +64,20 @@ describe('Shared prompts page', () => {
     const screening = await screen.findByLabelText('Global screening prompt');
     expect((screening as HTMLTextAreaElement).value).toBe('S');
   });
+  it('marks typed changes as unsaved, enables Save only then, and says Saved after saving', async () => {
+    renderPage();
+    const cover = await screen.findByLabelText('Global cover letter prompt');
+    const saveBtn = screen.getByRole('button', { name: 'Save prompts' }) as HTMLButtonElement;
+    expect(screen.getByRole('status').textContent).toBe('Saved');
+    expect(saveBtn.disabled).toBe(true);
+    fireEvent.change(cover, { target: { value: 'Warm' } });
+    expect(screen.getByRole('status').textContent).toBe('Unsaved changes');
+    expect(saveBtn.disabled).toBe(false);
+    fireEvent.change(cover, { target: { value: '' } });
+    expect(screen.getByRole('status').textContent).toBe('Saved');
+    fireEvent.change(cover, { target: { value: 'Warm' } });
+    fireEvent.click(saveBtn);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved'));
+    expect(api.updateProfile).toHaveBeenCalledTimes(1);
+  });
 });

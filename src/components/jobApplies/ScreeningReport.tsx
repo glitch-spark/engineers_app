@@ -169,7 +169,7 @@ export default function ScreeningReport({
       savePrefs({ maxAgeDays: days });
       await mutate();
     } catch (err) {
-      notify.error(err, 'Could not change the max age');
+      notify.error(err, "Couldn't change the max age");
     } finally {
       setSavingAge(false);
     }
@@ -209,7 +209,7 @@ export default function ScreeningReport({
       a.click();
       URL.revokeObjectURL(a.href);
     } catch (err) {
-      notify.error(err, 'Could not export the links');
+      notify.error(err, "Couldn't export the links");
     } finally {
       setExporting(false);
     }
@@ -229,7 +229,7 @@ export default function ScreeningReport({
       notify.success('Scoring started');
       onStarted?.();
     } catch (err) {
-      notify.error(err, 'Could not start scoring');
+      notify.error(err, "Couldn't start scoring");
       setStarting(false);
     }
   };

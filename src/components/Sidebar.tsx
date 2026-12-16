@@ -84,7 +84,7 @@ const SECTIONS: Section[] = [
   },
 ];
 
-function NavLink({ item, isCollapsed }: { item: Item; isCollapsed: boolean }) {
+function NavLink({ item, isCollapsed, onNavigate }: { item: Item; isCollapsed: boolean; onNavigate?: () => void }) {
   const { pathname } = useLocation();
   const active = item.isActive
     ? item.isActive(pathname)
@@ -96,6 +96,7 @@ function NavLink({ item, isCollapsed }: { item: Item; isCollapsed: boolean }) {
       className={`nav-item ${active ? 'nav-item-active' : 'nav-item-inactive'} ${isCollapsed ? 'justify-center px-0' : ''}`}
       title={isCollapsed ? item.label : undefined}
       aria-current={active ? 'page' : undefined}
+      onClick={onNavigate}
     >
       <Icon aria-hidden size={18} strokeWidth={1.75} className="shrink-0" />
       <span className={isCollapsed ? 'sr-only' : 'truncate'}>{item.label}</span>
@@ -104,7 +105,9 @@ function NavLink({ item, isCollapsed }: { item: Item; isCollapsed: boolean }) {
 }
 
 // A block of the menu: a heading when it has a label, else a thin line. Collapsed, every heading becomes a line.
-function NavSection({ section, isCollapsed, first }: { section: Section; isCollapsed: boolean; first: boolean }) {
+function NavSection({ section, isCollapsed, first, onNavigate }: {
+  section: Section; isCollapsed: boolean; first: boolean; onNavigate?: () => void;
+}) {
   const labelled = !!section.label;
   const line = !first && (isCollapsed || !labelled);
   return (
@@ -113,10 +116,30 @@ function NavSection({ section, isCollapsed, first }: { section: Section; isColla
       {line && <div aria-hidden="true" className="mx-3 mb-3 border-t border-zinc-200 dark:border-zinc-800" />}
       <div className="space-y-0.5">
         {section.items.map((item) => (
-          <NavLink key={item.href} item={item} isCollapsed={isCollapsed} />
+          <NavLink key={item.href} item={item} isCollapsed={isCollapsed} onNavigate={onNavigate} />
         ))}
       </div>
     </div>
+  );
+}
+
+/** The menu's blocks for this user's role: the sidebar and the mobile drawer (MobileNav) render the same list.
+ *  `onNavigate` runs when a link is picked (the drawer closes itself). */
+export function NavSections({ isCollapsed = false, onNavigate }: { isCollapsed?: boolean; onNavigate?: () => void }) {
+  const { user } = useAuth();
+  const sections = SECTIONS.filter((s) => !s.adminOnly || user?.role === 'admin');
+  return (
+    <>
+      {sections.map((section, i) => (
+        <NavSection
+          key={section.label ?? `block-${i}`}
+          section={section}
+          isCollapsed={isCollapsed}
+          first={i === 0}
+          onNavigate={onNavigate}
+        />
+      ))}
+    </>
   );
 }
 
@@ -127,9 +150,6 @@ export default function Sidebar({
   isCollapsed: boolean;
   onToggle?: () => void;
 }) {
-  const { user } = useAuth();
-  const sections = SECTIONS.filter((s) => !s.adminOnly || user?.role === 'admin');
-
   // The rail switches width at once: animating `width` re-lays out the page every frame (docs/ui-ux-guidelines.md §7),
   // and AppShell's content padding switches with it.
   return (
@@ -139,9 +159,7 @@ export default function Sidebar({
       }`}
     >
       <nav aria-label="Main" className="flex-1 overflow-y-auto overscroll-contain px-3 py-4">
-        {sections.map((section, i) => (
-          <NavSection key={section.label ?? `block-${i}`} section={section} isCollapsed={isCollapsed} first={i === 0} />
-        ))}
+        <NavSections isCollapsed={isCollapsed} />
       </nav>
 
       {onToggle && (

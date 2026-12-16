@@ -105,7 +105,7 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
       onChanged();
       return true;
     } catch (e) {
-      setSaveError(friendlyMessage(e, 'Could not save the changes'));
+      setSaveError(friendlyMessage(e, "Couldn't save the changes"));
       return false;
     }
   }

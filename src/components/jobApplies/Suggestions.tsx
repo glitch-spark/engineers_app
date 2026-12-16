@@ -1,5 +1,8 @@
-import { Download, FileCheck2, Loader2, MessageSquareText, RotateCcw, Sparkles } from 'lucide-react';
+import { Download, FileCheck2, MessageSquareText, RotateCcw, Sparkles } from 'lucide-react';
 import type { JobApplyProfile, JobApplyRow, JobApplyTailored, JobApplyTailoredMatch } from '../../api/endpoints';
+import Button from '../Button';
+import Spinner from '../Spinner';
+import ErrorDetails from './ErrorDetails';
 import { bandClass } from './format';
 import { PromptCell, effectiveUnitId } from './PromptCell';
 
@@ -113,8 +116,10 @@ export function ProfileCells({
   profileName,
   hasFile,
   tailorModel,
+  tailoring = false,
   onDownload,
   onTailor,
+  onRetailor,
   onDownloadTailored,
   isPicked,
   onPick,
@@ -130,7 +135,11 @@ export function ProfileCells({
   /** Name of the model the Tailor buttons use, shown on hover. */
   tailorModel?: string;
   onDownload: (s: { accountId: string; resumeId: string }) => void;
+  /** A tailor request for this profile is being sent: its button shows "Tailoring…". */
+  tailoring?: boolean;
   onTailor: (accountId: string) => void;
+  /** Tailor again over a finished resume (`fixed`: over the fixed copy); the page asks first. Default: `onTailor`. */
+  onRetailor?: (accountId: string, fixed: boolean) => void;
   onDownloadTailored: (t: JobApplyTailored) => void;
   /** Download selection by tailored job id: clicking a finished tailored resume picks it. */
   isPicked?: (tailoredJobId: string) => boolean;
@@ -163,12 +172,12 @@ export function ProfileCells({
           {profileName}
         </span>
         {toTailor && (
-          <span className="block text-[11px] text-violet-700 dark:text-violet-300">
+          <span className="block text-micro text-amber-700 dark:text-amber-300">
             {best ? `below ${threshold} · tailor` : 'tailor'}
           </span>
         )}
         {row.exportedProfiles.includes(acc) && (
-          <span className="block text-[10px] font-medium uppercase tracking-wide text-emerald-700 dark:text-emerald-400" title="In the exported Google Sheet">
+          <span className="block text-micro font-medium uppercase tracking-wide text-emerald-700 dark:text-emerald-400" title="In the exported Google Sheet">
             Exported
           </span>
         )}
@@ -183,7 +192,7 @@ export function ProfileCells({
               const knockouts = isBest ? best?.knockouts ?? [] : [];
               return (
                 <li key={r.resumeId} className="flex items-center gap-1.5">
-                  <kbd className="hidden w-3 text-center text-[10px] text-zinc-400 sm:inline" aria-hidden>
+                  <kbd className="hidden w-3 text-center text-micro text-zinc-400 sm:inline" aria-hidden>
                     {isBest && n > 0 && n <= 9 ? n : ''}
                   </kbd>
                   <span
@@ -233,19 +242,22 @@ export function ProfileCells({
       <td className={CELL}>
         <div className="flex items-center gap-1">
           {!t ? (
-            <button
-              type="button"
-              className="btn-outline btn-sm whitespace-nowrap py-0.5 disabled:cursor-not-allowed disabled:opacity-50"
+            <Button
+              variant="outline"
+              size="sm"
+              className="whitespace-nowrap py-0.5"
+              icon={<Sparkles className="h-3.5 w-3.5" aria-hidden />}
+              busy={tailoring}
+              busyLabel="Tailoring…"
               onClick={() => onTailor(acc)}
               disabled={noTemplate}
               title={noTemplate ? 'This resume unit has no HTML template: add one on the profile page' : withModel}
             >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden />
               Tailor
-            </button>
+            </Button>
           ) : t.status === 'queued' || t.status === 'in_progress' ? (
             <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-zinc-600 dark:text-zinc-400">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+              <Spinner size="xs" />
               {t.status === 'queued' ? 'Queued' : 'Generating…'}
             </span>
           ) : t.status === 'completed' ? (
@@ -258,7 +270,7 @@ export function ProfileCells({
                 {t.fixedFrom ? (
                   <FileCheck2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
                 ) : (
-                  <Sparkles className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" aria-hidden />
+                  <Sparkles className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" aria-hidden />
                 )}
                 <span
                   className="text-sm font-medium"
@@ -291,36 +303,34 @@ export function ProfileCells({
               >
                 <MessageSquareText className="h-3.5 w-3.5" aria-hidden />
               </a>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => onTailor(acc)}
+              <Button
+                variant="icon"
+                icon={<RotateCcw className="h-3.5 w-3.5" aria-hidden />}
+                busy={tailoring}
+                onClick={() => (onRetailor ? onRetailor(acc, !!t.fixedFrom) : onTailor(acc))}
                 title={t.fixedFrom
                   ? `Tailor a resume instead${tailorModel ? ` with ${tailorModel}` : ''}`
                   : tailorModel ? `Generate again with ${tailorModel}` : 'Generate again'}
                 aria-label={t.fixedFrom ? `Tailor a resume instead for ${profileName}` : `Re-tailor for ${profileName}`}
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-              </button>
+              />
               </div>
             </div>
           ) : (
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-red-700 hover:underline dark:text-red-400"
+            <Button
+              variant="outline"
+              size="sm"
+              className="whitespace-nowrap py-0.5"
+              icon={<RotateCcw className="h-3.5 w-3.5" aria-hidden />}
+              busy={tailoring}
+              busyLabel="Tailoring…"
               onClick={() => onTailor(acc)}
-              title={t.error ?? 'Generation failed'}
+              aria-label={`Retry tailoring for ${profileName}`}
             >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-              Failed · Retry
-            </button>
+              Retry
+            </Button>
           )}
         </div>
-        {t?.status === 'failed' && (
-          <p className="mt-0.5 line-clamp-2 max-w-[16rem] break-words text-xs text-red-700 dark:text-red-400" title={t.error ?? undefined}>
-            {t.error || 'Generation failed (no details recorded).'}
-          </p>
-        )}
+        {t?.status === 'failed' && <ErrorDetails className="mt-0.5" message="Couldn't tailor this resume." details={t.error} />}
       </td>
     </>
   );

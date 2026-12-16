@@ -3,7 +3,7 @@ import * as api from '../../api/endpoints';
 import { usd } from '../../lib/money';
 import { SkeletonTable } from '../LoadingSpinner';
 import { EmptyState, ErrorState } from '../states';
-import { FOLDER_TIP } from './TeamWeekTable';
+import { FOLDER_TIP } from './DayCount';
 import { dayParts } from './weekDates';
 
 /** Past pay weeks from the stored weekly reports, newest first; a row opens that week. */

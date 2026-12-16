@@ -10,7 +10,8 @@ import { useApproveJob } from './useApproveJob';
 import { useInvalidJob } from './useInvalidJob';
 import { APPROVABLE_BUCKETS, BUCKET_LABEL, formatDate, locationLabel } from './format';
 import { safeHref } from '../../lib/safeHref';
-import { ErrorState } from '../states';
+import { EmptyState, ErrorState } from '../states';
+import { useDiscardGuard } from '../jobScraper/useDiscardGuard';
 
 const PAGE_SIZE = 25;
 
@@ -48,6 +49,9 @@ export default function BucketJobs({
   const [page, setPage] = useState(1);
   const [busy, setBusy] = useState<string | null>(null);
   const [infoRow, setInfoRow] = useState<string | null>(null);
+  // The info panel's unsaved edits: opening another job (or leaving the page) asks first.
+  const discard = useDiscardGuard();
+  const openInfo = (id: string) => (id === infoRow ? undefined : discard.guard(() => setInfoRow(id)));
   const { data, error, isLoading, isValidating, mutate } = useSWR(['job-apply-bucket', runId, bucket, page], () =>
     api.listJobApplyRows(runId, { screen: bucket, page, limit: PAGE_SIZE }),
   );
@@ -71,7 +75,7 @@ export default function BucketJobs({
       onChanged();
       onRetried?.();
     } catch (err) {
-      notify.error(err, 'Could not retry');
+      notify.error(err, "Couldn't retry");
     } finally {
       setBusy(null);
     }
@@ -99,7 +103,7 @@ export default function BucketJobs({
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading jobs…
           </p>
         ) : rows.length === 0 ? (
-          <p className="hint p-4">No jobs here.</p>
+          <EmptyState compact title="No jobs here" />
         ) : (
           <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
             {rows.map((row) => {
@@ -116,7 +120,7 @@ export default function BucketJobs({
                 >
                   <button
                     type="button"
-                    onClick={() => setInfoRow(row._id)}
+                    onClick={() => openInfo(row._id)}
                     aria-current={isOpen ? 'true' : undefined}
                     className="min-w-0 flex-1 cursor-pointer text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-sky-600 dark:focus-visible:after:ring-sky-400"
                   >
@@ -199,8 +203,10 @@ export default function BucketJobs({
           canEdit
           canApprove={mayApprove}
           onChanged={onChanged}
+          onDirty={discard.onDirty}
         />
       )}
+      {discard.dialog}
     </div>
   );
 }

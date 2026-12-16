@@ -5,7 +5,7 @@ import type { ConversionParams, ConversionReport } from '../../api/endpoints';
 import { useAuth } from '../../auth/useAuth';
 import Select from '../Select';
 import { ErrorState, LoadingState, RefreshSpinner } from '../states';
-import { ServerUpdateNote } from '../statistics/rateShared';
+import { ServerUpdateNote, StatTiles } from '../statistics/rateShared';
 import { StatsFilterBar, useStatsFilters, type StatsFilterState } from '../statistics/statsFilters';
 import ChangesCard from './ChangesCard';
 import { ConversionCards, EveryoneList, KeyFindings } from './ConversionSummary';
@@ -38,10 +38,20 @@ function Breakdown({ d, onShowLastMonth }: { d: ConversionReport; onShowLastMont
   ];
   return (
     <div className="panel p-4">
-      <p className="font-medium tabular-nums">
-        {`${d.label} · ${n(t.bids)} bids · ${n(t.matured)} matured · ${n(t.interviews)} interviews from matured bids (${n(t.interviewsAll)} in all) · ${pct(t.rate)} · ${n(t.inPlay)} in play${t.untied > 0 ? ` · ${n(t.untied)} more interviews not tied to a bid` : ''}`}
-      </p>
-      <p className="text-xs text-muted">{`Rate = interviews per 100 bids that had ${d.window.matured_days}+ days to work ("matured").`}</p>
+      <h3 className="mb-3 font-medium">{d.label}</h3>
+      {/* The rate first: it is the number this tab is about; the counts behind it follow. */}
+      <StatTiles
+        className="lg:grid-cols-5"
+        tiles={[
+          { label: 'Interview rate', value: pct(t.rate), note: 'per 100 matured bids' },
+          { label: 'Bids', value: n(t.bids) },
+          { label: 'Matured bids', value: n(t.matured), note: `${d.window.matured_days}+ days old` },
+          { label: 'Interviews', value: n(t.interviews), note: `from matured bids · ${n(t.interviewsAll)} in all` },
+          { label: 'In play', value: n(t.inPlay), note: 'too young to judge' },
+        ]}
+      />
+      <p className="mt-2 text-xs text-muted">{`Rate = interviews per 100 bids that had ${d.window.matured_days}+ days to work ("matured").`}</p>
+      {t.untied > 0 && <p className="text-xs text-muted">{`${n(t.untied)} more interviews are not tied to a bid.`}</p>}
       {t.interviewOnly > 0 && (
         <p className="text-xs text-muted">{`${n(t.interviewOnly)} of these ${n(t.interviewsAll)} interviews are from applications known only from their interview (no tracked bid), so rates can read high.`}</p>
       )}

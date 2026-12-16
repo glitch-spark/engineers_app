@@ -47,6 +47,8 @@ const SORT_COLUMNS = [
 
 /** Every column of the table, for the loading / error / empty rows. */
 const COLUMNS = 12;
+/** Number cells: right-aligned with tabular figures, so digits line up down the column. */
+const NUM = 'text-right tabular-nums';
 
 const sortValue = (m: api.ProfileMetricsRow | undefined, key: SortKey): number | null => {
   if (!m || m.spanWeeks === 0) return null;
@@ -272,7 +274,7 @@ export default function AccountsPage() {
   const METRIC_COLS = 6;
   const metricCells = (a: Acc): ReactNode => {
     const dashes = (title?: string) => Array.from({ length: METRIC_COLS }, (_, i) => (
-      <td key={i} className="px-4 py-2.5 text-muted" title={title}>—</td>
+      <td key={i} className={`px-4 py-2.5 text-muted ${i > 0 ? NUM : ''}`} title={title}>—</td>
     ));
     if (a.archived) return dashes('No metrics for archived profiles');
     if (metricsError) return dashes("Couldn't load metrics");
@@ -284,15 +286,16 @@ export default function AccountsPage() {
     }
     if (metricsLoading) {
       return Array.from({ length: METRIC_COLS }, (_, i) => (
-        <td key={i} className="px-4 py-2.5"><div className="skeleton h-4 w-12 animate-pulse" aria-hidden /></td>
+        <td key={i} className="px-4 py-2.5"><div className={`skeleton h-4 w-12 animate-pulse ${i > 0 ? 'ml-auto' : ''}`} aria-hidden /></td>
       ));
     }
     const m = metricsById.get(a._id);
     if (!m) return dashes('Not loaded yet');
     if (m.spanWeeks === 0) return dashes('Not enough history yet');
     const split = (text: string) => <div className="text-micro text-muted">{text}</div>;
-    // Totals over the selected range; the weekly average is in the tooltip.
+    // Totals over the selected range, with the weekly average on a line under them.
     const perWeek = (n: number | null) => `${fmtPerWeek(n)} per week on average`;
+    const weekly = (n: number | null) => (n == null ? null : split(`${fmtPerWeek(n)}/wk avg`));
     return (
       <>
         <td
@@ -307,16 +310,17 @@ export default function AccountsPage() {
           ) : <span className="text-muted">—</span>}
         </td>
         <td
-          className="px-4 py-2.5 whitespace-nowrap"
+          className={`px-4 py-2.5 whitespace-nowrap ${NUM}`}
           title={allTime ? `${perWeek(m.bidsPerWeek)}. ${selfSinceNote}` : perWeek(m.bidsPerWeek)}
         >
           <div>{fmtCount(m.bids)}</div>
+          {weekly(m.bidsPerWeek)}
           {bidsBreakdown(m) && (
-            <div className="max-w-[16rem] whitespace-normal text-micro text-muted">{bidsBreakdown(m)}</div>
+            <div className="ml-auto max-w-[16rem] whitespace-normal text-micro text-muted">{bidsBreakdown(m)}</div>
           )}
         </td>
         <td
-          className="px-4 py-2.5 whitespace-nowrap"
+          className={`px-4 py-2.5 whitespace-nowrap ${NUM}`}
           title={`Who took the interviews: self or each caller. ${
             interviewsAppliedBy(m) ? `Who applied for the jobs: ${interviewsAppliedBy(m)}. ` : ''}${perWeek(m.interviewsPerWeek)}`}
         >
@@ -328,8 +332,9 @@ export default function AccountsPage() {
               </span>
             )}
           </div>
+          {weekly(m.interviewsPerWeek)}
           {interviewsBreakdown(m) && (
-            <div className="max-w-[16rem] whitespace-normal text-micro text-muted">{interviewsBreakdown(m)}</div>
+            <div className="ml-auto max-w-[16rem] whitespace-normal text-micro text-muted">{interviewsBreakdown(m)}</div>
           )}
         </td>
         {rateTd(m)}
@@ -346,9 +351,9 @@ export default function AccountsPage() {
   const arrow = (kind: 'rate' | 'pass' | 'tailor', m: api.ProfileMetricsRow): ReactNode => {
     const a = compared ? rowArrow(kind, m.compare, compared, comparedFrom) : null;
     if (!a) return null;
-    if (!arrowSince) return <Arrow dir={a.dir} title={a.title} />;
+    if (!arrowSince) return <span className="relative"><Arrow dir={a.dir} title={a.title} /></span>;
     return (
-      <div className="text-micro text-muted whitespace-nowrap">
+      <div className="relative text-micro text-muted whitespace-nowrap">
         <Arrow dir={a.dir} title={a.title} /> {a.value} since {shortDay(arrowSince)}
       </div>
     );
@@ -360,14 +365,14 @@ export default function AccountsPage() {
     const detail = passDetail(r, m.interviews);
     if (!r || r.passRate == null) {
       return (
-        <td className="px-4 py-2.5 whitespace-nowrap text-muted" title={detail ? 'No interview round has a result yet in this range' : undefined}>
+        <td className={`px-4 py-2.5 whitespace-nowrap text-muted ${NUM}`}>
           <div>—</div>
           {detail && <div className="text-micro">{detail}</div>}
         </td>
       );
     }
     return (
-      <td className="px-4 py-2.5 whitespace-nowrap" title={`${fmtCount(r.passed)} of ${fmtCount(r.decided)} interview rounds with a result were passed`}>
+      <td className={`px-4 py-2.5 whitespace-nowrap ${NUM}`} title={`${fmtCount(r.passed)} of ${fmtCount(r.decided)} interview rounds with a result were passed`}>
         <div>{Math.round(r.passRate * 100)}%{arrow('pass', m)}</div>
         <div className="text-micro text-muted">{detail}</div>
       </td>
@@ -380,9 +385,12 @@ export default function AccountsPage() {
       <td className="px-4 py-2.5 whitespace-nowrap" title={s.warnings.length ? s.warnings.join('\n') : undefined}>
         <span className={s.text === '—' ? 'text-muted' : ''}>{s.text}</span>
         {s.warnings.length > 0 && (
-          <span className="ml-1 inline-flex align-[-2px] text-amber-700 dark:text-amber-300" role="img" aria-label={`Setup warnings: ${s.warnings.join('; ')}`}>
+          // Above the row's stretched link, so the tooltip with the warnings still shows.
+          <div className="relative flex items-center gap-1 text-micro text-amber-700 dark:text-amber-300">
             <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
-          </span>
+            <span className="sr-only">Setup warnings: {s.warnings.join('; ')}</span>
+            <span aria-hidden>{s.warnings.length === 1 ? '1 warning' : `${s.warnings.length} warnings`}</span>
+          </div>
         )}
       </td>
     );
@@ -392,16 +400,16 @@ export default function AccountsPage() {
   // rate is muted and the line under it says so (not only the tooltip).
   const rateTd = (m: api.ProfileMetricsRow): ReactNode => {
     if (m.interviewsPerBid == null) {
-      return <td className="px-4 py-2.5 text-muted" title="No bids in this range">—</td>;
+      return <td className={`px-4 py-2.5 text-muted ${NUM}`}>—<div className="text-micro">no bids</div></td>;
     }
     return (
       <td
-        className={`px-4 py-2.5 whitespace-nowrap ${m.lowVolume ? 'text-muted' : ''}`}
+        className={`px-4 py-2.5 whitespace-nowrap ${NUM} ${m.lowVolume ? 'text-muted' : ''}`}
         title={`${fmtCount(m.interviews)} interviews ÷ ${fmtCount(m.bids)} bids`
           + (m.lowVolume ? ' · fewer than 30 bids, too few to rank' : '')}
       >
         <div>{fmtRate(m.interviewsPerBid)}{arrow('rate', m)}</div>
-        <div className="text-micro text-muted">{rateDetail(m.interviews, m.bids)}{m.lowVolume ? ' · few bids' : ''}</div>
+        <div className="text-micro text-muted">{rateDetail(m.interviews, m.bids)}{m.lowVolume ? ' · under 30, too few to rank' : ''}</div>
       </td>
     );
   };
@@ -409,7 +417,7 @@ export default function AccountsPage() {
   // Resume score: the same in every range.
   const scoreTd = (m: api.ProfileMetricsRow): ReactNode => (
     <td
-      className="px-4 py-2.5 whitespace-nowrap"
+      className={`px-4 py-2.5 whitespace-nowrap ${NUM}`}
       title={
         scoreCell(m) === '—'
           ? 'No scored resumes yet'
@@ -456,7 +464,14 @@ export default function AccountsPage() {
     setSort((s) => (s?.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: 'desc' }));
 
   const rawAccounts = useMemo(() => (data?.accounts as Acc[] | undefined) ?? [], [data]);
+  const pagination = data?.pagination;
+  // The server pages the list and the metrics come from a separate, range-dependent request, so sorting happens here
+  // and can only be honest when every profile is on this page: with more pages the headers don't sort (the hint says
+  // how to get one page). ponytail: a server-side sort would need the whole metrics pipeline inside GET /accounts.
+  const multiPage = (pagination?.totalPages ?? 1) > 1;
+  const activeSort = multiPage ? null : sort;
   const accounts = useMemo(() => {
+    const sort = activeSort;
     if (!sort) return rawAccounts;
     const val = (a: Acc) => (a.archived ? null : sortValue(metricsById.get(a._id), sort.key));
     const sign = sort.dir === 'desc' ? -1 : 1;
@@ -466,11 +481,13 @@ export default function AccountsPage() {
       if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1;
       return (x - y) * sign;
     });
-  }, [rawAccounts, sort, metricsById]);
-  const pagination = data?.pagination;
-  const sortLabel = sort ? SORT_COLUMNS.find(([k]) => k === sort.key)?.[1] ?? '' : '';
-  // The server pages the list and sorting happens here: with more than one page it orders this page only.
-  const sortsOnePage = !!sort && (pagination?.totalPages ?? 1) > 1;
+  }, [rawAccounts, activeSort, metricsById]);
+  const sortLabel = activeSort ? SORT_COLUMNS.find(([k]) => k === activeSort.key)?.[1] ?? '' : '';
+  const sortWords = activeSort
+    ? `Sorted by ${sortLabel.toLowerCase()}, ${activeSort.key === 'lastApply'
+      ? (activeSort.dir === 'desc' ? 'newest' : 'oldest')
+      : (activeSort.dir === 'desc' ? 'highest' : 'lowest')} first, across all ${fmtCount(pagination?.total ?? accounts.length)} profiles.`
+    : '';
 
   // The band: one owner's profiles (every non-admin; an admin with a user picked) vs all profiles. An older server
   // sends no `mine`: no band. Left out when the list itself is empty (the empty state says it all).
@@ -631,10 +648,10 @@ export default function AccountsPage() {
 
       {band}
 
-      {(sortsOnePage || listError && listCurrent) && (
+      {(multiPage || listError && listCurrent) && (
         <div className="space-y-1">
-          {sortsOnePage && (
-            <p className="hint">Sorted by {sortLabel.toLowerCase()} within this page only. Show more per page to compare more profiles.</p>
+          {multiPage && (
+            <p className="hint">Sorting works when every profile fits on one page: show more per page or narrow the filters to sort.</p>
           )}
           {listError && listCurrent && (
             <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-700 dark:text-red-400">
@@ -646,7 +663,7 @@ export default function AccountsPage() {
           )}
         </div>
       )}
-      <p role="status" className="sr-only">{sort ? `Sorted by ${sortLabel}, ${sort.dir === 'desc' ? 'descending' : 'ascending'}` : ''}</p>
+      <p role="status" className="text-xs text-muted empty:hidden">{sortWords}</p>
 
       <div
         className="table-wrap refresh-region"
@@ -659,32 +676,35 @@ export default function AccountsPage() {
         <table className="min-w-full text-sm">
           <thead className="table-head">
             <tr>
-              <th className="min-w-[10rem] px-4 py-2.5">Name</th>
-              <th className="px-4 py-2.5">Region</th>
+              <th scope="col" className="min-w-[10rem] px-4 py-2.5">Name</th>
+              <th scope="col" className="px-4 py-2.5">Region</th>
               {SORT_COLUMNS.map(([key, label]) => (
                 <th
                   key={key}
-                  className="px-4 py-2.5 whitespace-nowrap"
-                  aria-sort={sort?.key === key ? (sort.dir === 'desc' ? 'descending' : 'ascending') : undefined}
+                  scope="col"
+                  className={`px-4 py-2.5 whitespace-nowrap ${key === 'lastApply' ? '' : 'text-right'}`}
+                  aria-sort={activeSort?.key === key ? (activeSort.dir === 'desc' ? 'descending' : 'ascending') : undefined}
                   title={allTime && key === 'bids' ? selfSinceNote : undefined}
                 >
-                  <button
-                    type="button"
-                    className="rounded uppercase tracking-wide hover:underline"
-                    aria-description="Sortable"
-                    onClick={() => toggleSort(key)}
-                  >
-                    {label}
-                    {sort?.key === key && <span aria-hidden> {sort.dir === 'desc' ? '↓' : '↑'}</span>}
-                  </button>
+                  {multiPage ? label : (
+                    <button
+                      type="button"
+                      className="rounded uppercase tracking-wide hover:underline"
+                      aria-description="Sortable"
+                      onClick={() => toggleSort(key)}
+                    >
+                      {label}
+                      {activeSort?.key === key && <span aria-hidden> {activeSort.dir === 'desc' ? '↓' : '↑'}</span>}
+                    </button>
+                  )}
                 </th>
               ))}
-              <th className="px-4 py-2.5" title="Fixed resumes and tailoring units; a warning sign when a unit can't be used well">Setup</th>
-              <th className="px-4 py-2.5">Owner</th>
-              <th className="px-4 py-2.5 w-24 text-center" title="Include in Resume Generator profile picker">
+              <th scope="col" className="px-4 py-2.5">Setup</th>
+              <th scope="col" className="px-4 py-2.5">Owner</th>
+              <th scope="col" className="px-4 py-2.5 w-24 text-center" title="Include in Resume Generator profile picker">
                 Generate
               </th>
-              <th className="px-4 py-2.5 w-20">Actions</th>
+              <th scope="col" className="px-4 py-2.5 w-20">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -700,18 +720,17 @@ export default function AccountsPage() {
               const generatePick = generatePending[a._id];
               const generateSavingNow = generatePick !== undefined;
               return (
-                // The name is the row's real link; the rest of the row opens the profile too for mouse users.
+                // The name is the row's one link, stretched over the row by its ::after; the checkbox, menu, arrows and
+                // warnings sit above it (relative).
                 <tr
                   key={a._id}
-                  className={`table-row cursor-pointer transition-colors ${a.archived ? 'text-muted' : ''} ${
+                  className={`table-row relative transition-colors ${a.archived ? 'text-muted' : ''} ${
                     noInterviewIds.has(a._id) ? 'bg-red-50 dark:bg-red-950/30' : ''}`}
-                  onClick={() => navigate(`/accounts/${a._id}`)}
                 >
                   <td className="px-4 py-2.5">
                     <Link
                       to={`/accounts/${a._id}`}
-                      className="rounded break-words hover:underline"
-                      onClick={(e) => e.stopPropagation()}
+                      className="break-words hover:underline focus-visible:outline-0 after:absolute after:inset-0 after:content-[''] focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-sky-600 dark:focus-visible:after:outline-sky-400"
                     >
                       {a.name}
                     </Link>
@@ -732,8 +751,8 @@ export default function AccountsPage() {
                   {metricCells(a)}
                   {setupTd(a)}
                   <td className="px-4 py-2.5"><NameWithAvatar name={a.ownerName} imageUrl={a.ownerImage} /></td>
-                  <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex items-center justify-center gap-1.5">
+                  <td className="px-4 py-2.5">
+                    <div className="relative flex items-center justify-center gap-1.5">
                       <input
                         type="checkbox"
                         checked={generatePick ?? a.showInGenerate !== false}
@@ -747,7 +766,7 @@ export default function AccountsPage() {
                       {generateSavingNow && <Spinner size="xs" className="text-sky-600 dark:text-sky-400" />}
                     </div>
                   </td>
-                  <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
+                  <td className="relative px-4 py-2.5">
                     <ActionMenu label={`Actions for ${a.name}`} items={rowActions(a)} />
                   </td>
                 </tr>
@@ -757,16 +776,15 @@ export default function AccountsPage() {
         </table>
       </div>
 
-      {!showListError && (
-        <Pagination
-          info={pagination}
-          onPage={(page) => patchUrl({ page: String(page) })}
-          pageSize={filters.size}
-          onPageSize={(size) => patchUrl({ size: String(size) })}
-          label="Profiles pagination"
-          loading={listLoading}
-        />
-      )}
+      <Pagination
+        info={showListError ? undefined : pagination}
+        // After a failed page the pager shows the last good page; a click on the failed page retries it.
+        onPage={(page) => (showListError && page === filters.page ? void mutate() : patchUrl({ page: String(page) }))}
+        pageSize={filters.size}
+        onPageSize={(size) => patchUrl({ size: String(size) })}
+        label="Profiles pagination"
+        loading={listLoading}
+      />
 
       {confirmDialog}
     </div>

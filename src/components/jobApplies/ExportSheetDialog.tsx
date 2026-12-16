@@ -109,7 +109,7 @@ export default function ExportSheetDialog({
       })
       .catch((err) => {
         if (cancelled) return;
-        const message = err instanceof Error ? err.message : 'Could not check the sheet';
+        const message = err instanceof Error ? err.message : "Couldn't check the sheet";
         setCheck(message.startsWith('Paste the Google Sheet link') ? { state: 'idle' } : { state: 'error', message });
       });
     return () => {
@@ -140,7 +140,7 @@ export default function ExportSheetDialog({
     const timer = window.setTimeout(() => {
       preview(mode, runIds, trimmed, scope)
         .then((result) => !cancelled && setCheck({ state: 'ok', result }))
-        .catch((err) => !cancelled && setCheck({ state: 'error', message: err instanceof Error ? err.message : 'Could not check the sheet' }));
+        .catch((err) => !cancelled && setCheck({ state: 'error', message: err instanceof Error ? err.message : "Couldn't check the sheet" }));
     }, 600);
     return () => {
       cancelled = true;

@@ -150,7 +150,7 @@ export default function ActionMenu({
               aria-busy={item.busy || undefined}
               aria-label={item.hint ? item.label : undefined}
               aria-describedby={item.hint ? `${id}-hint-${i}` : undefined}
-              className={`block w-full px-3 py-1.5 text-left focus:outline-none enabled:hover:bg-zinc-100 enabled:focus:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-progress aria-busy:opacity-100 dark:enabled:hover:bg-zinc-800 dark:enabled:focus:bg-zinc-800 ${item.danger ? 'text-red-700 dark:text-red-400' : ''}`}
+              className={`block w-full px-3 py-1.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-600 dark:focus-visible:ring-sky-400 enabled:hover:bg-zinc-100 enabled:focus:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-progress aria-busy:opacity-100 dark:enabled:hover:bg-zinc-800 dark:enabled:focus:bg-zinc-800 ${item.danger ? 'text-red-700 dark:text-red-400' : ''}`}
               onClick={() => pick(item)}
             >
               {item.label}

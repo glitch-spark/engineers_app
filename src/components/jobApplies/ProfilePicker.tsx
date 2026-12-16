@@ -49,7 +49,7 @@ export function ResumeChecklist({
   }
   if (profile.resumes.length === 0) {
     return (
-      <p className="inline-flex items-center gap-1.5 text-violet-700 dark:text-violet-300">
+      <p className="inline-flex items-center gap-1.5 text-sky-700 dark:text-sky-300">
         <Sparkles className="h-3.5 w-3.5" aria-hidden /> Tailored resumes only
       </p>
     );

@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { PhoneCall, Plus } from 'lucide-react';
+import { PhoneCall, Plus, XCircle } from 'lucide-react';
 import type { InterviewRoundRow } from '../../api/endpoints';
 import { layoutDayEvents, sameDay } from '../../lib/calendarLayout';
-import { eventClass, eventDetail, eventStatusSuffix, localDateKey, timeText, type RoundEvent } from './calendarShared';
+import {
+  eventClass, eventDetail, eventLabel, eventStatusSuffix, isRejected, localDateKey, timeText, type RoundEvent,
+} from './calendarShared';
 import { toWall } from '../../lib/interviewTimezone';
 
 const SLOT_PX = 24; // one 30-minute row
@@ -57,7 +59,8 @@ export default function CalendarWeek({
 
   return (
     <div ref={scrollRef} className="panel relative max-h-[calc(100dvh-13rem)] min-h-[24rem] overflow-auto overscroll-contain">
-      <div className="grid min-w-[760px] grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]">
+      {/* Below md the page shows the week as a list (CalendarAgenda); from there the columns shrink to fit. */}
+      <div className="grid min-w-[40rem] grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]">
         <div ref={headRef} className="sticky top-0 z-30 border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950" />
         {days.map((d) => {
           const today = sameDay(d, now);
@@ -80,8 +83,9 @@ export default function CalendarWeek({
             {days.map((d) => (
               <div key={`ad-${localDateKey(d)}`} className="space-y-0.5 border-b border-l border-zinc-200 p-0.5 dark:border-zinc-800">
                 {events.filter((e) => e.allDay && sameDay(e.start, d)).map((e) => (
-                  <button key={e.id} type="button" onClick={() => onOpen(e.row)}
+                  <button key={e.id} type="button" onClick={() => onOpen(e.row)} aria-label={eventLabel(e)}
                     className={`block w-full truncate rounded border px-1 py-0.5 text-left text-micro ${eventClass(e)}`}>
+                    {isRejected(e.row) && <XCircle size={10} className="mr-0.5 inline align-[-1px]" aria-hidden />}
                     {e.row.companyName || 'Interview'} · {eventDetail(e)}{eventStatusSuffix(e)}
                   </button>
                 ))}
@@ -130,7 +134,7 @@ export default function CalendarWeek({
                     key={e.id}
                     type="button"
                     onClick={() => onOpen(e.row)}
-                    aria-label={`${timeText(e.start)} ${e.row.companyName || 'Interview'} · ${eventDetail(e)}${eventStatusSuffix(e)}`}
+                    aria-label={eventLabel(e)}
                     className={`absolute z-20 overflow-hidden rounded-md border px-1 py-0.5 text-left text-micro leading-tight shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-600 dark:focus-visible:outline-sky-400 ${eventClass(e)}`}
                     style={{
                       top,
@@ -140,7 +144,8 @@ export default function CalendarWeek({
                     }}
                   >
                     <span className="flex items-center gap-1 font-medium">
-                      {e.row.hasCaller && <PhoneCall size={10} aria-hidden />}
+                      {isRejected(e.row) && <XCircle size={10} className="shrink-0" aria-hidden />}
+                      {e.row.hasCaller && <PhoneCall size={10} className="shrink-0" aria-hidden />}
                       <span className="truncate">{e.row.companyName || 'Interview'}</span>
                     </span>
                     <span className="block truncate opacity-80">{timeText(e.start)} · {eventDetail(e)}{eventStatusSuffix(e)}</span>

@@ -41,7 +41,7 @@ export default function ExportModal({ filters, dayScope, sheet, isAdmin, onClose
     setCounting(true);
     const run = () => api.exportScrapedJobs(body(true, tab ?? undefined))
       .then((r) => { if (live) { setPreview(r); if (tab === null || !tab) setDefaultTab(r.tab); } })
-      .catch((e) => { if (live) setError(messageOf(e, 'Could not count jobs')); })
+      .catch((e) => { if (live) setError(messageOf(e, "Couldn't count jobs")); })
       .finally(() => { if (live) setCounting(false); });
     if (tab === null) {
       void run();
@@ -62,7 +62,7 @@ export default function ExportModal({ filters, dayScope, sheet, isAdmin, onClose
       setSavedUrl(next);
       onSheetSaved?.();
     } catch (e) {
-      setError(messageOf(e, 'Could not save the sheet link'));
+      setError(messageOf(e, "Couldn't save the sheet link"));
     } finally {
       inFlight.current = false;
       setBusy(null);

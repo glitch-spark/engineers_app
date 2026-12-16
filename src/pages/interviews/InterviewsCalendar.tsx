@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import useSWR from 'swr';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import * as api from '../../api/endpoints';
+import Button from '../../components/Button';
 import Segmented from '../../components/Segmented';
 import Spinner from '../../components/Spinner';
 import { ErrorState } from '../../components/states';
@@ -75,6 +76,13 @@ export default function InterviewsCalendar({
   };
   const newAt = (date: string, time?: string) => onNew({ date, time });
   const go = (dir: -1 | 1) => update(stepCalendar(view, anchorKey, dir, today));
+  // Filters that hide rounds inside the period shown (the date range is the period itself, the User whose calendar it is).
+  const narrowed = !!(filters.region || filters.stage || filters.status || filters.q.trim() || filters.profile
+    || filters.owner || filters.caller);
+  // Clears those and keeps the period, so the grid doesn't jump back to this week.
+  const clearFilters = () => update({
+    region: undefined, stage: undefined, status: undefined, q: undefined, profile: undefined, owner: undefined, caller: undefined,
+  });
 
   return (
     <div className="space-y-3">
@@ -93,9 +101,14 @@ export default function InterviewsCalendar({
           )}
           {/* Said next to the period, so an empty grid isn't mistaken for a failed one (and nothing moves). */}
           {valid && !loading && !failed && events.length === 0 && (
-            <span role="status" className="ml-2 text-sm text-muted">
-              {callers ? `No caller rounds this ${view}${filters.caller ? ' for this caller' : ''}` : `No rounds this ${view}`}
-            </span>
+            <>
+              <span role="status" className="ml-2 text-sm text-muted">
+                {narrowed
+                  ? `No ${callers ? 'caller rounds' : 'rounds'} match these filters`
+                  : callers ? `No caller rounds this ${view}` : `No rounds this ${view}`}
+              </span>
+              {narrowed && <Button variant="outline" size="sm" className="ml-2" onClick={clearFilters}>Clear filters</Button>}
+            </>
           )}
         </div>
         <Segmented
@@ -117,8 +130,9 @@ export default function InterviewsCalendar({
         <div className="relative" aria-busy={loading} hidden={!valid}>
           {view === 'week' ? (
             <>
-              <div className="hidden sm:block"><CalendarWeek days={days} events={events} tz={tz} onOpen={open} onNew={newAt} /></div>
-              <div className="sm:hidden"><CalendarAgenda days={days} events={events} onOpen={open} onNew={newAt} /></div>
+              {/* Seven time columns need room: below md the week is a list of days. */}
+              <div className="hidden md:block"><CalendarWeek days={days} events={events} tz={tz} onOpen={open} onNew={newAt} /></div>
+              <div className="md:hidden"><CalendarAgenda days={days} events={events} onOpen={open} onNew={newAt} /></div>
             </>
           ) : (
             <>

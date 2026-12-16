@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { Check, Loader2, RotateCcw, Undo2, X } from 'lucide-react';
+import { Check, RotateCcw, Undo2, X } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import type { JobApplyInfoPatch, JobApplyWorkAuth } from '../../api/endpoints';
 import Select from '../Select';
+import Button from '../Button';
+import { useModalDiscardGuard } from '../useModalDiscardGuard';
 import { ErrorState, LoadingState } from '../states';
 import { COUNTRIES } from '../../lib/countries';
 import { notify } from '../../lib/notify';
@@ -74,6 +76,7 @@ export default function JobInfoPanel({
   canEdit,
   canApprove = false,
   onChanged,
+  onDirty,
 }: {
   rowId: string;
   runId: string;
@@ -83,6 +86,8 @@ export default function JobInfoPanel({
   canApprove?: boolean;
   /** The job moved between buckets: the counts changed. */
   onChanged?: () => void;
+  /** The form has unsaved edits (or not): the page guards opening another job and leaving with it. */
+  onDirty?: (dirty: boolean) => void;
 }) {
   const refresh = useRunRefresh(runId);
   const { setApproved, busyId } = useApproveJob(runId, onChanged);
@@ -95,12 +100,18 @@ export default function JobInfoPanel({
   const syncedRow = useRef<string | null>(null);
   const panelRef = useRef<HTMLElement>(null);
 
-  // A different job: start from its data, not the previous one's.
+  // A different job: start from its data, not the previous one's. Below `lg` the panel sits above the list, so it is
+  // scrolled into view (opening a job far down the list would otherwise show nothing).
   useEffect(() => {
     setForm(null);
     setBase(null);
     setConfirmReset(false);
-    panelRef.current?.focus({ preventScroll: true });
+    const panel = panelRef.current;
+    panel?.focus({ preventScroll: true });
+    if (panel && !window.matchMedia?.('(min-width: 1024px)').matches) {
+      const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      panel.scrollIntoView?.({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+    }
   }, [rowId]);
 
   useEffect(() => {
@@ -133,7 +144,18 @@ export default function JobInfoPanel({
       .catch(() => undefined);
   }, [data, rowId, runId, refresh]);
 
-  const dirty = form && base && (Object.keys(form) as (keyof Form)[]).some((k) => form[k] !== base[k]);
+  const dirty = !!form && !!base && (Object.keys(form) as (keyof Form)[]).some((k) => form[k] !== base[k]);
+  const onDirtyRef = useRef(onDirty);
+  onDirtyRef.current = onDirty;
+  useEffect(() => onDirtyRef.current?.(dirty), [dirty]);
+  useEffect(() => () => onDirtyRef.current?.(false), []);
+  /** Close without asking (the edits were saved, discarded or replaced). */
+  const close = () => {
+    onDirtyRef.current?.(false);
+    onClose();
+  };
+  // Escape and the X ask before discarding unsaved edits; another job is guarded by the page (`onDirty`).
+  const [requestClose, discardDialog] = useModalDiscardGuard(dirty, close, { open: true, busy: saving || resetting });
   const set = (k: keyof Form) => (v: string) => setForm((f) => (f ? { ...f, [k]: v } : f));
 
   const save = async (e: React.FormEvent) => {
@@ -159,7 +181,7 @@ export default function JobInfoPanel({
       notify.success('Saved for everyone who uses this link');
       await refresh(); // the panel stays open on the job, now showing the saved info
     } catch (err) {
-      notify.error(err, 'Could not save the correction');
+      notify.error(err, "Couldn't save the correction");
     } finally {
       setSaving(false);
     }
@@ -171,9 +193,9 @@ export default function JobInfoPanel({
       await api.resetJobApplyRowInfo(rowId);
       notify.info('Reading the job again with the AI');
       await refresh();
-      onClose();
+      close();
     } catch (err) {
-      notify.error(err, 'Could not reset the job');
+      notify.error(err, "Couldn't reset the job");
     } finally {
       setResetting(false);
     }
@@ -198,16 +220,16 @@ export default function JobInfoPanel({
       tabIndex={-1}
       aria-label="Job info"
       onKeyDown={(e) => {
-        if (e.key === 'Escape') {
+        if (e.key === 'Escape' && !document.documentElement.classList.contains('dialog-open')) {
           e.stopPropagation();
-          onClose();
+          requestClose();
         }
       }}
       className="panel w-full shrink-0 overflow-y-auto overscroll-contain p-4 outline-none lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:w-[26rem] lg:self-start"
     >
       <div className="mb-3 flex items-start justify-between gap-2">
         <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">Job info</h3>
-        <button type="button" className="btn-icon -mr-1 -mt-1" onClick={onClose} aria-label="Close job info">
+        <button type="button" className="btn-icon -mr-1 -mt-1" onClick={requestClose} aria-label="Close job info" title="Close job info">
           <X className="h-4 w-4" aria-hidden />
         </button>
       </div>
@@ -236,21 +258,17 @@ export default function JobInfoPanel({
                   )}
                 </p>
                 {(approved || approvable) && (
-                  <button
-                    type="button"
-                    className={approved ? 'btn-outline btn-sm' : 'btn btn-sm'}
+                  <Button
+                    variant={approved ? 'outline' : 'success'}
+                    size="sm"
+                    icon={approved ? <Undo2 className="h-3.5 w-3.5" aria-hidden /> : <Check className="h-3.5 w-3.5" aria-hidden />}
+                    busy={approving}
+                    busyLabel={approved ? 'Undoing…' : 'Approving…'}
                     onClick={() => void setApproved(rowId, !approved)}
-                    disabled={approving || (!approved && !!dirty)}
+                    disabled={!approved && dirty}
                   >
-                    {approving ? (
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                    ) : approved ? (
-                      <Undo2 className="h-3.5 w-3.5" aria-hidden />
-                    ) : (
-                      <Check className="h-3.5 w-3.5" aria-hidden />
-                    )}
                     {approved ? 'Undo approval' : 'Approve'}
-                  </button>
+                  </Button>
                 )}
               </div>
               {!approved && approvable && (
@@ -371,10 +389,9 @@ export default function JobInfoPanel({
                 <button type="button" className="btn-outline btn-sm" onClick={() => setConfirmReset(false)} disabled={resetting}>
                   Keep it
                 </button>
-                <button type="button" className="btn btn-sm" onClick={reset} disabled={resetting}>
-                  {resetting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                <Button variant="danger" size="sm" onClick={() => void reset()} busy={resetting} busyLabel="Removing…">
                   Remove for everyone
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -389,13 +406,14 @@ export default function JobInfoPanel({
               )}
             </div>
             {canEdit && (
-              <button type="submit" className="btn" disabled={saving || !dirty}>
-                {saving ? 'Saving…' : 'Save for everyone'}
-              </button>
+              <Button type="submit" disabled={!dirty} busy={saving} busyLabel="Saving…">
+                Save for everyone
+              </Button>
             )}
           </div>
         </form>
       )}
+      {discardDialog}
     </aside>
   );
 }
@@ -415,7 +433,7 @@ function LinkField({ url, onSave }: { url: string; onSave: (url: string) => Prom
       notify.success('Link changed');
       setValue(null);
     } catch (err) {
-      notify.error(err, 'Could not change the link');
+      notify.error(err, "Couldn't change the link");
     } finally {
       saving.current = false;
       setBusy(false);
@@ -450,10 +468,9 @@ function LinkField({ url, onSave }: { url: string; onSave: (url: string) => Prom
             }
           }}
         />
-        <button type="button" className="btn btn-sm" disabled={busy || !value.trim()} aria-busy={busy || undefined} onClick={() => void save()}>
-          {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-          {busy ? 'Saving…' : 'Save link'}
-        </button>
+        <Button size="sm" disabled={!value.trim()} busy={busy} busyLabel="Saving…" onClick={() => void save()}>
+          Save link
+        </Button>
         <button type="button" className="btn-outline btn-sm" disabled={busy} onClick={() => setValue(null)}>Cancel</button>
       </div>
       <p className="hint">The job keeps its description and reading. A job with no description yet is read again from the new link.</p>

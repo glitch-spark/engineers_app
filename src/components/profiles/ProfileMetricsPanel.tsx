@@ -30,15 +30,16 @@ import {
 } from './ProfileMetricsParts';
 
 /** Hues from the Interview rate charts' slots: bids in blue (bidder bids its lighter part); interviews total in
- * orange, self in green, caller in purple; then one hue per round type. */
+ * orange, self in green, caller in purple. Round types get hues of their own (teal, magenta, ochre, grey, violet), so
+ * "Intro" never reads as "bids" or "Tech" as "interviews". */
 const SERIES = {
   light: {
     bids: '#2a78d6', interviews: '#eb6834', self: '#1baf7a', caller: '#6250d6',
-    intro: '#2a78d6', tech: '#eb6834', hiring: '#1baf7a', panel: '#6250d6', final: '#c2417a',
+    intro: '#159a9c', tech: '#c2417a', hiring: '#a8740f', panel: '#6b7280', final: '#8b5cf6',
   },
   dark: {
     bids: '#3987e5', interviews: '#d95926', self: '#199e70', caller: '#9085e9',
-    intro: '#3987e5', tech: '#d95926', hiring: '#199e70', panel: '#9085e9', final: '#d6609a',
+    intro: '#2cb5b7', tech: '#d6609a', hiring: '#d19a2a', panel: '#a1a1aa', final: '#a78bfa',
   },
 };
 const FADED_OPACITY = 0.4;
@@ -299,6 +300,7 @@ export default function ProfileMetricsPanel({ accountId }: { accountId: string }
                         <th className="px-4 py-2.5 text-right">Self interviews</th>
                         <th className="px-4 py-2.5 text-right">Caller interviews</th>
                         <th className="px-4 py-2.5 text-right">Interviews / bid</th>
+                        {byType && ROUND_KEYS.map((k) => <th key={k} className="px-4 py-2.5 text-right">{ROUND_LABELS[k]}</th>)}
                       </tr>
                     </thead>
                     <tbody className="tabular-nums">
@@ -311,6 +313,7 @@ export default function ProfileMetricsPanel({ accountId }: { accountId: string }
                           <td className="px-4 py-2 text-right">{p.selfInterviews}</td>
                           <td className="px-4 py-2 text-right">{p.callerInterviews}</td>
                           <td className="px-4 py-2 text-right">{p.rate == null ? '' : fmtRate(p.rate)}</td>
+                          {byType && ROUND_KEYS.map((k) => <td key={k} className="px-4 py-2 text-right">{p[k]}</td>)}
                         </tr>
                       ))}
                       <tr className="border-t border-zinc-200 font-medium text-strong dark:border-zinc-700">
@@ -321,6 +324,9 @@ export default function ProfileMetricsPanel({ accountId }: { accountId: string }
                         <td className="px-4 py-2 text-right">{fmtCount(m.selfInterviews)}</td>
                         <td className="px-4 py-2 text-right">{fmtCount(m.callerInterviews)}</td>
                         <td className="px-4 py-2 text-right">{m.bids ? fmtRate(m.interviews / m.bids) : ''}</td>
+                        {byType && ROUND_KEYS.map((k) => (
+                          <td key={k} className="px-4 py-2 text-right">{fmtCount(points.reduce((n, p) => n + (p[k] ?? 0), 0))}</td>
+                        ))}
                       </tr>
                     </tbody>
                   </table>

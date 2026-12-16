@@ -29,6 +29,12 @@ function monthLabel(period: string): string {
   return m === 1 ? `${month} ${String(y).slice(-2)}` : month;
 }
 
+/** "December 2026", for the screen-reader table. */
+const fullMonth = (period: string) => {
+  const [y, m] = period.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+};
+
 type MonthRow = api.DashboardNetMonthly['months'][number] & { label: string };
 
 export default function NetIncomeCard({ userId, who }: { userId?: string; /** Whose chart, shown in the title ("everyone", a name). */ who?: string }) {
@@ -78,7 +84,25 @@ export default function NetIncomeCard({ userId, who }: { userId?: string; /** Wh
       {rows.every((r) => !r.income && !r.outcome && !r.net) ? (
         <EmptyState compact className="h-[260px]" title="No transactions in the last 12 months" description="Approved income and costs show here month by month." />
       ) : (
-      <div role="img" aria-label="Bar chart of monthly net income over the last 12 months">
+      <>
+      {/* The values in a table for screen readers; the chart (values only on hover) is hidden from them. */}
+      <table className="sr-only">
+        <caption>Net income by month, last 12 months</caption>
+        <thead>
+          <tr><th scope="col">Month</th><th scope="col">Income</th><th scope="col">Outcome</th><th scope="col">Net</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.period}>
+              <th scope="row">{fullMonth(r.period)}</th>
+              <td>{currency.format(r.income)}</td>
+              <td>{currency.format(r.outcome)}</td>
+              <td>{currency.format(r.net)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div aria-hidden="true">
         <ResponsiveContainer width="100%" height={260}>
           <BarChart data={rows} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} vertical={false} />
@@ -102,6 +126,7 @@ export default function NetIncomeCard({ userId, who }: { userId?: string; /** Wh
           </BarChart>
         </ResponsiveContainer>
       </div>
+      </>
       )}
     </section>
   );

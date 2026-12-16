@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   listJobApplyRows: vi.fn(),
   tailorAllJobApplies: vi.fn(),
   syncJobApplyRunInfo: vi.fn(),
+  cancelJobApplyRun: vi.fn(),
 }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 
@@ -121,5 +122,35 @@ describe('JobApplyRun company size', () => {
     fireEvent.click((await screen.findAllByRole('checkbox'))[1]);
     fireEvent.click(await screen.findByRole('button', { name: 'Tailor' }));
     await waitFor(() => expect(api.tailorAllJobApplies).toHaveBeenCalledWith('r1', expect.objectContaining({ dryRun: true, rowIds: expect.any(Array), maxEmployees: 200 })));
+  });
+
+  it('Cancel run asks first, says Cancelling… while it runs, and keeps the dialog open on a failure', async () => {
+    api.getJobApplyRun.mockResolvedValue({ ...RUN, status: 'running' });
+    let fail!: (e: unknown) => void;
+    api.cancelJobApplyRun.mockReturnValue(new Promise((_, rej) => { fail = rej; }));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel run' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(api.cancelJobApplyRun).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel run' }));
+    expect(await within(dialog).findByRole('button', { name: 'Cancelling…' })).toBeTruthy();
+    fail(new Error('The run already finished'));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('The run already finished');
+    expect(api.cancelJobApplyRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('an empty filtered view says so and offers Clear filters', async () => {
+    api.listJobApplyRows.mockImplementation(async (_id: string, p: { maxEmployees?: number }) => ({
+      rows: p.maxEmployees ? [] : [row('x1', 'Acme', '51-200 employees')],
+      pagination: PAGINATION,
+    }));
+    renderPage();
+    await screen.findByText('51-200 employees');
+    fireEvent.change(screen.getByLabelText('Company size'), { target: { value: '50' } });
+    expect(await screen.findByText('No jobs match these filters')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText('51-200 employees')).toBeTruthy();
+    expect(screen.queryByText('No jobs match these filters')).toBeNull();
+    expect((screen.getByLabelText('Company size') as HTMLSelectElement).value).toBe('');
   });
 });

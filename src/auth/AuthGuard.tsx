@@ -18,8 +18,9 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   }
 
   // The session check failed for a reason other than "signed out" (server down, offline): keep the session and let
-  // the person try again instead of sending them to the sign-in page.
-  if (authError) {
+  // the person try again instead of sending them to the sign-in page. With a stored user the app is already on
+  // screen and each page shows its own load error, so this full-page error is only for a first visit.
+  if (authError && !user) {
     return (
       <div className="shell-content flex min-h-dvh items-center justify-center p-4">
         <ErrorState

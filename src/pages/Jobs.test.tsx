@@ -93,7 +93,9 @@ describe('Jobs pipeline', () => {
       .toEqual(['Day', 'Scraped', 'To review', 'To tailor', 'To prepare', 'To apply', 'Applied', 'Skipped', '']);
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.getAllByRole('link')).toHaveLength(3); // one tab stop per row: the day link (Open is only a visual hint)
-    fireEvent.click(screen.getByText('Dec 6, 2026').closest('tr') as HTMLElement); // 2 to review
+    const dayLink = screen.getByText('Dec 6, 2026').closest('a') as HTMLElement; // 2 to review
+    expect(dayLink.className).toContain('after:inset-0'); // stretched over the row: a click anywhere on it lands here
+    fireEvent.click(dayLink);
     expect(await screen.findByText('review body 2026-12-06')).toBeTruthy();
     expect(params()).toEqual({ day: '2026-12-06' });
     expect(screen.getByRole('heading', { level: 1, name: /^Dec 6, 2026/ })).toBeTruthy();
@@ -103,7 +105,7 @@ describe('Jobs pipeline', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Back to all days' }));
     expect(await screen.findByRole('columnheader', { name: 'Scraped' })).toBeTruthy();
     expect(params()).toEqual({});
-    fireEvent.click(screen.getByText('Dec 8, 2026').closest('tr') as HTMLElement); // nothing to review, 1 to tailor
+    fireEvent.click(screen.getByText('Dec 8, 2026').closest('a') as HTMLElement); // nothing to review, 1 to tailor
     expect(await screen.findByText('table ready')).toBeTruthy();
     expect(props().day).toBe('2026-12-08');
     expect(selected()).toMatch(/^To tailor/);

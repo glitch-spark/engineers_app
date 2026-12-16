@@ -6,6 +6,7 @@ import CallerFields from './CallerFields';
 import RoundDetailsFields from './RoundDetailsFields';
 import ReasonSelect, { RescheduleQuestion } from './ReasonSelect';
 import { fromZoned, zoneAbbrev } from '../../lib/interviewTimezone';
+import { FieldError } from './FieldError';
 
 function durationLabel(min: number): string {
   if (min < 60) return `${min} min`;
@@ -26,6 +27,7 @@ export default function RoundFields({
   ownerId,
   reschedule = false,
   details = false,
+  errors,
 }: {
   round: RoundFormState;
   onChange: (patch: Partial<RoundFormState>) => void;
@@ -42,8 +44,13 @@ export default function RoundFields({
   reschedule?: boolean;
   /** Existing round, owner or admin: edit interviewers, type and meeting link (they replace the single name). */
   details?: boolean;
+  /** Validation messages after a submit attempt, keyed `round-<field>` (the field's id without the prefix). */
+  errors?: Record<string, string>;
 }) {
   const id = (k: string) => `${idPrefix}-round-${k}`;
+  const err = (k: string) => errors?.[`round-${k}`];
+  const errId = (k: string) => (err(k) ? `${id(k)}-error` : undefined);
+  const invalid = (k: string) => !!err(k) || undefined;
   const req = <span className="text-red-700 dark:text-red-400" aria-hidden> *</span>;
   const durations = DURATION_OPTIONS.includes(round.durationMin)
     ? DURATION_OPTIONS
@@ -59,7 +66,9 @@ export default function RoundFields({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label htmlFor={id('stage')} className="form-label mb-1 block">Stage{req}</label>
-          <StagePicker id={id('stage')} value={round.stage} onChange={(v) => onChange({ stage: v })} disabled={disabled} required />
+          <StagePicker id={id('stage')} value={round.stage} onChange={(v) => onChange({ stage: v })} disabled={disabled} required
+            invalid={!!err('stage')} describedBy={errId('stage')} />
+          <FieldError id={`${id('stage')}-error`} message={err('stage')} />
         </div>
         <div>
           <label htmlFor={id('status')} className="form-label mb-1 block">Status</label>
@@ -75,7 +84,7 @@ export default function RoundFields({
       </div>
       {why && (
         <ReasonSelect id={id('status-reason')} label={why.question} options={why.options} value={round.statusReason}
-          onChange={(v) => onChange({ statusReason: v })} disabled={disabled} />
+          onChange={(v) => onChange({ statusReason: v })} disabled={disabled} error={err('status-reason')} />
       )}
       {noteCopy && (
         <div>
@@ -90,14 +99,18 @@ export default function RoundFields({
         <div>
           <label htmlFor={id('date')} className="form-label mb-1 block">Date{req}</label>
           <input id={id('date')} className="input" type="date" value={round.date} disabled={disabled} aria-required
+            aria-invalid={invalid('date')} aria-describedby={errId('date')}
             onChange={(e) => onChange({ date: e.target.value })} />
+          <FieldError id={`${id('date')}-error`} message={err('date')} />
         </div>
         <div>
           <label htmlFor={id('time')} className="form-label mb-1 block">
             Start{req} {tzLabel && <span className="font-normal text-muted">({tzLabel})</span>}
           </label>
           <input id={id('time')} className="input tabular-nums" type="time" step={300} value={round.time} disabled={disabled} aria-required
+            aria-invalid={invalid('time')} aria-describedby={errId('time')}
             onChange={(e) => onChange({ time: e.target.value })} />
+          <FieldError id={`${id('time')}-error`} message={err('time')} />
         </div>
         <div className="col-span-2 sm:col-span-1">
           <label htmlFor={id('duration')} className="form-label mb-1 block">Duration</label>
@@ -111,7 +124,7 @@ export default function RoundFields({
       </div>
       {reschedule && (
         <RescheduleQuestion id={id('reschedule')} reason={round.rescheduleReason} note={round.rescheduleNote}
-          onChange={onChange} disabled={disabled} />
+          onChange={onChange} disabled={disabled} error={err('reschedule')} />
       )}
       {details ? (
         <RoundDetailsFields round={round} onChange={onChange} disabled={disabled} idPrefix={idPrefix} />

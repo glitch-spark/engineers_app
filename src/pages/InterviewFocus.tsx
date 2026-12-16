@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import useSWR from 'swr';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Check,
@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import * as api from '../api/endpoints';
+import { apiFetch } from '../api/client';
 import type { InterviewStageEntry } from '../api/endpoints';
 import { useAuth } from '../auth/useAuth';
 import { useInterviewTimezone } from '../lib/useInterviewTimezone';
@@ -69,10 +70,20 @@ const STEP_ANIM_MS = 900;
 
 type PanelState = { mode: PanelMode; roundId?: string };
 
+/** Where Back goes: the page this one was opened from (`location.state.from` in the app, `?from=` from a new tab),
+ *  when it is a path in this app; else the interview's summary on the Interviews page. */
+export function backTarget(stateFrom: unknown, paramFrom: string | null, interviewId: string): string {
+  const from = typeof stateFrom === 'string' ? stateFrom : paramFrom;
+  // A path in this app only ("//evil.com" is another site).
+  if (from && from.startsWith('/') && !from.startsWith('//') && !from.startsWith('/interview/')) return from;
+  return `/interviews?panel=${interviewId}`;
+}
+
 export default function InterviewFocusPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const { user } = useAuth();
 
   const { data, isLoading, isValidating, error, mutate } = useSWR(
@@ -198,7 +209,7 @@ export default function InterviewFocusPage() {
         {/* The side panel covers this header (it starts at the top of the page); on a phone the controls wrap to a second row. */}
         <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
           <Link
-            to={`/interviews?panel=${iv._id}`}
+            to={backTarget((location.state as { from?: unknown } | null)?.from, searchParams.get('from'), iv._id)}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 py-1 text-sm text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-100"
           >
             <ArrowLeft size={16} aria-hidden /> Interviews
@@ -287,7 +298,7 @@ export default function InterviewFocusPage() {
           />
         ) : (
           <EmptyState
-            title="No stages yet"
+            title="No rounds yet"
             description={canEdit ? 'Add the first round with the + button to start keeping scripts and notes.' : 'Nothing has been recorded for this interview.'}
           />
         )}
@@ -367,7 +378,7 @@ function StageStepper({
 
   return (
     // overscroll-x-contain: swiping past the end of the steps doesn't trigger the browser's Back.
-    <nav className="panel-elevated overflow-x-auto overscroll-x-contain px-2 pb-4 pt-2 sm:px-4" aria-label="Interview stages">
+    <nav className="panel-elevated overflow-x-auto overscroll-x-contain px-2 pb-4 pt-2 sm:px-4" aria-label="Interview rounds">
       <ol className="flex min-w-full" role="tablist" aria-orientation="horizontal">
         {history.map((entry, i) => {
           const tone = stepTone(entry);
@@ -452,7 +463,7 @@ function StageStepper({
               >
                 <Plus size={14} strokeWidth={2.5} aria-hidden />
               </span>
-              <span className="whitespace-nowrap text-xs font-medium text-muted group-hover:text-strong">Add stage</span>
+              <span className="whitespace-nowrap text-xs font-medium text-muted group-hover:text-strong">Add round</span>
             </button>
           </li>
         )}
@@ -524,18 +535,39 @@ function StageWorkspace({
       if (pending.current === null) onSavedRef.current(res);
       if (mounted.current) setSaveState(pending.current === null ? 'saved' : 'saving');
     } catch {
+      saving.current = false;
+      if (!mounted.current) {
+        // The last save after leaving this round failed: nothing on screen shows it, so a toast keeps the text to retry.
+        retryLater(interviewId, entry.id, pending.current ?? text, (res) => onSavedRef.current(res));
+        pending.current = null;
+        return;
+      }
       // Kept for Retry (unless newer text was typed, which Retry then sends).
       if (pending.current === null) pending.current = text;
-      saving.current = false;
-      if (mounted.current) setSaveState('error');
+      setSaveState('error');
       return;
     }
     saving.current = false;
     if (pending.current !== null) void flush();
   }, [interviewId, entry.id]);
 
-  // Switching stages unmounts this workspace; don't drop unsaved typing.
+  // Switching rounds unmounts this workspace; don't drop unsaved typing.
   useEffect(() => () => { void flush(); }, [flush]);
+
+  // Closing or reloading the tab: the debounced save would never run, so send what is typed now. `keepalive` lets the
+  // request outlive the page; there is no page left to report a failure on.
+  useEffect(() => {
+    const onHide = () => {
+      if (pending.current === null) return;
+      apiFetch(`/interviews/${interviewId}/stages/${entry.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ note: pending.current }),
+        keepalive: true,
+      }).catch(() => undefined);
+    };
+    window.addEventListener('pagehide', onHide);
+    return () => window.removeEventListener('pagehide', onHide);
+  }, [interviewId, entry.id]);
 
   // Notes saved elsewhere (the round form in the side panel): show them, unless typing here is pending or saving.
   useEffect(() => {
@@ -557,9 +589,9 @@ function StageWorkspace({
       className="panel-elevated overflow-hidden"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200/80 px-5 py-4 dark:border-zinc-800">
-        <h2 className="sr-only">{stageLabel(entry.stage)} stage</h2>
+        <h2 className="sr-only">Round {index + 1}: {stageLabel(entry.stage)}</h2>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-xs font-medium tabular-nums text-faint">Stage {index + 1}</span>
+          <span className="text-xs font-medium tabular-nums text-faint">Round {index + 1}</span>
           <span className={`badge ${stageBadgeClass(normalizeInterviewStage(entry.stage))}`}>
             {stageLabel(entry.stage)}
           </span>
@@ -628,4 +660,17 @@ function StageWorkspace({
       </div>
     </section>
   );
+}
+
+/** A notes save that failed after its round was left: an error toast with Retry, which holds the text until it saves. */
+function retryLater(interviewId: string, roundId: string, text: string, onSaved: (res: Record<string, unknown>) => unknown) {
+  const toastId = `notes-retry-${roundId}`;
+  notify.action("Couldn't save your notes for this round.", 'Retry', () => {
+    api.updateInterviewStage(interviewId, roundId, { note: text })
+      .then((res) => {
+        onSaved(res);
+        notify.success('Notes saved');
+      })
+      .catch(() => retryLater(interviewId, roundId, text, onSaved));
+  }, { id: toastId });
 }

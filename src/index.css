@@ -54,6 +54,18 @@
   --step-pop-ease: cubic-bezier(0.34, 1.36, 0.64, 1);
 }
 
+/* Toast icons (App.tsx <Toaster iconTheme>): a dark circle on a light toast, a light one on a dark toast. */
+:root {
+  --toast-icon-ok: theme('colors.zinc.900');
+  --toast-icon-error: theme('colors.red.600');
+  --toast-icon-ink: theme('colors.zinc.50');
+}
+.dark {
+  --toast-icon-ok: theme('colors.zinc.100');
+  --toast-icon-error: theme('colors.red.400');
+  --toast-icon-ink: theme('colors.zinc.900');
+}
+
 /* `animate-fade-in-up` (tailwind.config.cjs) rises by this much only when motion is allowed; otherwise it fades. */
 @media (prefers-reduced-motion: no-preference) {
   :root {
@@ -663,7 +675,34 @@
   /* Sidebar: one row height, one icon size, one active style (soft tint). */
   .nav-item {
     @apply flex h-9 items-center gap-3 rounded-lg px-3 text-sm transition-colors duration-150;
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60;
+    /* Solid sky-600/400: a translucent ring fell under the 3:1 contrast a focus indicator needs (WCAG 1.4.11). */
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 dark:focus-visible:ring-sky-400;
+  }
+
+  /* Toasts (react-hot-toast's className): the same card look as panels, in both themes. */
+  .app-toast {
+    @apply rounded-xl border border-zinc-200 bg-white text-sm text-zinc-800 shadow-modal;
+    @apply dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100;
+  }
+
+  /* Mobile menu (AppShell below md): a modal <dialog> sheet from the inline start. Modern Web Guidance
+     `navigation-drawer`: the dialog gives inert page, Escape and focus return; the slide is transform only and
+     becomes a fade under reduced motion. */
+  .nav-drawer {
+    @apply m-0 h-dvh max-h-none w-[min(20rem,85vw)] max-w-none border-0 border-r border-zinc-200 bg-zinc-50 p-0 text-zinc-800;
+    @apply dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200;
+    inset-block: 0;
+    inset-inline-start: 0;
+    overscroll-behavior: contain;
+    transition: transform var(--drawer-open-dur) var(--drawer-ease), opacity var(--drawer-open-dur) var(--drawer-ease),
+      overlay var(--drawer-open-dur) allow-discrete, display var(--drawer-open-dur) allow-discrete;
+  }
+  .nav-drawer:not([open]) { transform: translateX(-100%); }
+  @starting-style { .nav-drawer[open] { transform: translateX(-100%); } }
+  .nav-drawer::backdrop { background: rgb(9 9 11 / 0.45); }
+  @media (prefers-reduced-motion: reduce) {
+    .nav-drawer, .nav-drawer:not([open]) { transform: none; }
+    @starting-style { .nav-drawer[open] { transform: none; opacity: 0; } }
   }
 
   .nav-item-active {
@@ -757,7 +796,7 @@
     bottom: -14%;
     width: 32rem;
     height: 32rem;
-    background: rgba(99, 102, 241, 0.08);
+    background: rgba(113, 113, 122, 0.08); /* zinc-500: the palette has no indigo (docs/ui-ux-guidelines.md §2) */
   }
 
   /* Ambient drift and the entry rise only when motion is allowed. */

@@ -149,7 +149,7 @@ export default function RowDetail({
       </p>
     );
   }
-  if (error || !data) return <p className="text-sm text-red-700 dark:text-red-400">Could not load this job's breakdown.</p>;
+  if (error || !data) return <p className="text-sm text-red-700 dark:text-red-400">Couldn't load this job's breakdown.</p>;
 
   const bestIds = new Set(data.suggestions.map((s) => s.resumeId));
   return (

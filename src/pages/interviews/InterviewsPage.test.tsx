@@ -703,21 +703,28 @@ describe('Interviews page: Region filter and the totals strip', () => {
     expect(screen.queryByRole('group', { name: 'Round totals' })).toBeNull();
   });
 
-  it('a failed totals request shows nothing, is logged once, and the list still works', async () => {
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const failure = new Error('boom');
-    mocks.getInterviewSummary.mockRejectedValue(failure);
+  it('an empty calendar with filters on says so and Clear filters keeps the period shown', async () => {
+    renderPage('/interviews/calendar?range=next_week&stage=intro');
+    expect(await screen.findByText('No rounds match these filters')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(search()).not.toContain('stage='));
+    expect(search()).toContain('range=next_week');
+    expect(await screen.findByText('No rounds this week')).toBeTruthy();
+  });
+
+  it('a failed totals request says so with Retry, and the list still works', async () => {
+    mocks.getInterviewSummary.mockRejectedValueOnce(new Error('boom'));
     mocks.listInterviews.mockResolvedValue({
       interviews: [{ _id: 'iv1', companyName: 'Acme Corp', createdBy: 'me', stageHistory: [] }],
       pagination: { page: 1, limit: 20, total: 1, totalPages: 1, hasNext: false, hasPrev: false },
     });
     renderPage('/interviews');
-    await waitFor(() => expect(logged).toHaveBeenCalledWith('Interview totals failed to load', failure));
+    expect(await screen.findByText(/Couldn't load the totals/)).toBeTruthy();
     expect((await screen.findAllByText('Acme Corp')).length).toBeGreaterThan(0);
     expect(screen.queryByRole('group', { name: 'Round totals' })).toBeNull();
-    expect(screen.queryByTestId('interview-totals-loading')).toBeNull();
-    expect(logged.mock.calls.filter(([m]) => m === 'Interview totals failed to load')).toHaveLength(1);
-    logged.mockRestore();
+    mocks.getInterviewSummary.mockResolvedValue({ total: 3, byStatus: { scheduled: 3 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('group', { name: 'Round totals' })).toBeTruthy();
   });
 
   it('refetches the totals when an edit refreshes the list', async () => {
@@ -876,5 +883,48 @@ describe('Interviews page: loading, failures, saves and unsaved work', () => {
     fireEvent.click(within(panel).getByRole('button', { name: 'Close panel' }));
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New interview' })).toBeNull());
+  });
+
+  it("the footer Cancel asks too: a typed New interview isn't lost to it", async () => {
+    page('/interviews');
+    fireEvent.click((await screen.findAllByRole('button', { name: 'New interview' }))[0]);
+    const panel = await screen.findByRole('dialog', { name: 'New interview' });
+    fireEvent.change(within(panel).getByLabelText('Notes'), { target: { value: 'Prep the system design' } });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    const question = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull());
+    expect((within(panel).getByLabelText('Notes') as HTMLTextAreaElement).value).toBe('Prep the system design');
+  });
+
+  it('Cancel in an edit form asks before going back to the summary when something was typed', async () => {
+    mocks.listInterviews.mockResolvedValue(one());
+    page('/interviews');
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Actions for Acme Corp' }))[0]);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    const panel = await screen.findByRole('dialog', { name: 'Acme Corp' });
+    fireEvent.change(within(panel).getByLabelText('Notes'), { target: { value: 'Moved to Friday' } });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    const question = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull());
+    expect((within(panel).getByLabelText('Notes') as HTMLTextAreaElement).value).toBe('Moved to Friday');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Discard' }));
+    // Back on the summary, panel still open.
+    expect(await within(panel).findByRole('button', { name: 'Add next round' })).toBeTruthy();
+  });
+
+  it('Create stays enabled: a submit with gaps shows the errors under the fields and focuses the first', async () => {
+    page('/interviews');
+    fireEvent.click((await screen.findAllByRole('button', { name: 'New interview' }))[0]);
+    const panel = await screen.findByRole('dialog', { name: 'New interview' });
+    const create = within(panel).getByRole('button', { name: 'Create interview' }) as HTMLButtonElement;
+    expect(create.disabled).toBe(false);
+    expect(within(panel).queryByText('Pick a profile.')).toBeNull();
+    fireEvent.click(create);
+    expect(await within(panel).findByText('Pick a profile.')).toBeTruthy();
+    expect(within(panel).getByText('Pick the stage.')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(within(panel).getByLabelText(/^Profile/)));
   });
 });

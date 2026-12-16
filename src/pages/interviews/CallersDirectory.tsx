@@ -7,7 +7,7 @@ import type { Caller, CallerLogin } from '../../api/endpoints';
 import ActionMenu, { type ActionItem } from '../../components/ActionMenu';
 import Button from '../../components/Button';
 import Spinner from '../../components/Spinner';
-import { EmptyState, TableStateRow } from '../../components/states';
+import { EmptyState, InlineError, TableStateRow } from '../../components/states';
 import { useConfirmDialog } from '../../components/useConfirmDialog';
 import CallerEditPanel from '../../components/interview/CallerEditPanel';
 import CallerLoginDialog from '../../components/interview/CallerLoginDialog';
@@ -60,7 +60,9 @@ export default function CallersDirectory() {
   const navigate = useNavigate();
   const { mutate: mutateAll } = useSWRConfig();
   const { byId, canManage, isLoading, isValidating, error, mutate: mutateCallers } = useCallers();
-  const { data: overview, mutate: mutateOverview } = useSWR(OVERVIEW_KEY, api.getCallerOverview);
+  const {
+    data: overview, error: overviewError, isValidating: overviewLoading, mutate: mutateOverview,
+  } = useSWR(OVERVIEW_KEY, api.getCallerOverview);
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<Caller | 'new' | null>(null);
   const [focus, setFocus] = useState<'team' | 'slack'>();
@@ -278,6 +280,16 @@ export default function CallersDirectory() {
             <Button size="sm" icon={<Plus size={14} aria-hidden />} onClick={newCaller}>New external caller</Button>
           )}
         </div>
+
+        {/* Without the counts the columns show "—" and Delete is hidden (it needs to know a caller has no rounds). */}
+        {overviewError && !overview && (
+          <InlineError
+            title="Couldn't load the round counts"
+            error={overviewError}
+            onRetry={() => void mutateOverview()}
+            retrying={overviewLoading}
+          />
+        )}
 
         <div className="panel overflow-hidden">
           <div className="table-wrap rounded-none border-0">

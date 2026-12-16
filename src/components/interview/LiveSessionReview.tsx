@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import { ApiError } from '../../api/client';
 import type { LiveSessionReview as Session } from '../../api/endpoints';
+import { InlineError } from '../states';
 
 const ORIGIN_LABEL: Record<string, string> = {
   transcript: 'Detected', manual: 'Typed', clipboard: 'Clipboard', screen: 'Screen', followup: 'Follow-up',
@@ -17,7 +18,7 @@ function SessionView({ s, index }: { s: Session; index: number }) {
       <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
         <span className="font-medium text-strong">Session {index + 1}</span>
-        <span className="text-xs text-muted">{s.status === 'live' ? 'In progress' : 'Ended'} · {s.questions.length} questions</span>
+        <span className="text-xs text-muted">{s.status === 'live' ? 'In progress' : 'Ended'} · {s.questions.length} {s.questions.length === 1 ? 'question' : 'questions'}</span>
       </button>
       {open && (
         <div className="space-y-4 border-t border-zinc-200 px-3 py-3 dark:border-zinc-800">
@@ -76,18 +77,18 @@ export default function LiveSessionReview({ interviewId, roundId }: { interviewI
   const { data, error, isValidating, mutate } = useSWR(
     ['round-live-sessions', interviewId, roundId] as const,
     () => api.getRoundLiveSessions(interviewId, roundId),
-    { revalidateOnFocus: false, shouldRetryOnError: false },
+    {
+      revalidateOnFocus: false,
+      shouldRetryOnError: false,
+      // A session still in progress keeps adding questions and transcript: refresh while one is live.
+      refreshInterval: (latest) => (latest?.sessions?.some((s) => s.status === 'live') ? 10_000 : 0),
+    },
   );
   if (error instanceof ApiError && error.status === 404) return null;
   if (error && !data) {
     // Not hidden as if there were none: a round may have a saved session that failed to load.
     return (
-      <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">
-        Couldn&apos;t load the live sessions.{' '}
-        <button type="button" className="link font-medium" onClick={() => void mutate()} disabled={isValidating}>
-          {isValidating ? 'Retrying…' : 'Retry'}
-        </button>
-      </p>
+      <InlineError className="mt-2" title="Couldn't load the live sessions" error={error} onRetry={() => void mutate()} retrying={isValidating} />
     );
   }
   const sessions = data?.sessions ?? [];

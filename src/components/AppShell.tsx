@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
+import { Menu } from 'lucide-react';
 import Topbar from './Topbar';
 import Sidebar from './Sidebar';
+import MobileNav, { MOBILE_NAV_ID } from './MobileNav';
 import { prefersReducedMotion } from '../lib/motion';
 
 const SIDEBAR_KEY = 'sidebar-collapsed';
@@ -33,10 +35,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
       return false;
     }
   });
-  // Below md the full-width sidebar would squeeze the page, so pin the icon rail.
+  // Below md there is no sidebar: a menu button in the top bar opens the labelled drawer (MobileNav), and the page
+  // gets the full width.
   const isNarrow = useIsNarrow();
-  const collapsed = isNarrow || isSidebarCollapsed;
-  const isAuth = pathname.startsWith('/login') || pathname.startsWith('/register');
+  const [menuOpen, setMenuOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const firstRender = useRef(true);
@@ -62,6 +64,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
     return () => animation.cancel();
   }, [pathname]);
 
+  // A navigation (a picked link, Back) or growing past md closes the drawer.
+  useEffect(() => setMenuOpen(false), [pathname, isNarrow]);
+
   useEffect(() => {
     try {
       localStorage.setItem(SIDEBAR_KEY, isSidebarCollapsed ? '1' : '0');
@@ -70,16 +75,31 @@ export default function AppShell({ children }: { children: ReactNode }) {
     }
   }, [isSidebarCollapsed]);
 
-  if (isAuth) return <>{children}</>;
   return (
     <div className="shell-content flex min-h-dvh flex-col">
       <a href="#main" className="skip-link">Skip to main content</a>
-      <Topbar />
-      <Sidebar
-        isCollapsed={collapsed}
-        onToggle={isNarrow ? undefined : () => setIsSidebarCollapsed((v) => !v)}
+      <Topbar
+        menuButton={isNarrow ? (
+          <button
+            type="button"
+            className="shell-icon-btn h-10 w-10"
+            aria-label="Open menu"
+            title="Open menu"
+            aria-haspopup="dialog"
+            aria-expanded={menuOpen}
+            aria-controls={MOBILE_NAV_ID}
+            onClick={() => setMenuOpen(true)}
+          >
+            <Menu aria-hidden size={20} />
+          </button>
+        ) : undefined}
       />
-      <div className={`flex-1 pt-16 ${collapsed ? 'pl-[4.75rem]' : 'pl-64'}`}>
+      {isNarrow ? (
+        <MobileNav open={menuOpen} onClose={() => setMenuOpen(false)} />
+      ) : (
+        <Sidebar isCollapsed={isSidebarCollapsed} onToggle={() => setIsSidebarCollapsed((v) => !v)} />
+      )}
+      <div className={`flex-1 pt-16 ${isNarrow ? '' : isSidebarCollapsed ? 'pl-[4.75rem]' : 'pl-64'}`}>
         <main
           id="main"
           ref={mainRef}

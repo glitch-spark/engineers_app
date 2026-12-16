@@ -98,7 +98,7 @@ export default function ResumesSection({ accountId, initial, onSaved }: {
             if (replacing) replaced++;
             else added++;
           } catch (err) {
-            errors.push(`${file.name}: ${err instanceof Error ? err.message : 'could not read this file'}`);
+            errors.push(`${file.name}: ${err instanceof Error ? err.message : "couldn't read this file"}`);
           }
         }
       } finally {

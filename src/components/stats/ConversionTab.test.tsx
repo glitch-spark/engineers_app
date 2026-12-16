@@ -95,25 +95,31 @@ describe('ConversionTab', () => {
   it('shows untied interviews and the interview-only note with its counts', async () => {
     getConversion.mockResolvedValue({ ...report, totals: { ...report.totals, untied: 5, interviewOnly: 20 } });
     show();
-    expect(await screen.findByText(/0\.7% · 3,720 in play · 5 more interviews not tied to a bid$/)).toBeTruthy();
+    expect(await screen.findByText('5 more interviews are not tied to a bid.')).toBeTruthy();
     expect(screen.getByText('20 of these 44 interviews are from applications known only from their interview (no tracked bid), so rates can read high.')).toBeTruthy();
   });
 
   it('has no interview-only note when none', async () => {
     show();
-    await screen.findByText(/0\.7% · 3,720 in play/);
+    await screen.findByText('Interview rate');
     expect(screen.queryByText(/known only from their interview/)).toBeNull();
   });
 
   it('omits the untied part when untied is 0', async () => {
     show();
-    expect(await screen.findByText(/3,720 in play$/)).toBeTruthy();
+    expect(await screen.findByText('3,720')).toBeTruthy();
     expect(screen.queryByText(/not tied to a bid/)).toBeNull();
   });
 
   it('renders totals and six tables', async () => {
     show('/statistics?scope=me');
-    expect(await screen.findByText('Oct 6 – Nov 19, 2026 · 9,840 bids · 6,120 matured · 41 interviews from matured bids (44 in all) · 0.7% · 3,720 in play')).toBeTruthy();
+    // The totals are tiles with the rate first, not one long sentence.
+    expect(await screen.findByRole('heading', { name: 'Oct 6 – Nov 19, 2026' })).toBeTruthy();
+    const tiles = [...document.querySelectorAll('.stat-card')].map((c) => c.textContent);
+    expect(tiles.slice(0, 5)).toEqual([
+      'Interview rate0.7%per 100 matured bids', 'Bids9,840', 'Matured bids6,120' + '14+ days old',
+      'Interviews41from matured bids · 44 in all', 'In play3,720too young to judge',
+    ]);
     for (const t of ['Self vs bidder', 'By bidder', 'By job site', 'By resume score', 'By job area', 'By profile age (when the bid went out)']) {
       expect(screen.getByRole('table', { name: t })).toBeTruthy();
     }

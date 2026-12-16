@@ -16,6 +16,7 @@ import {
 } from '../lib/generatedFilters';
 import ResumeTabs from '../components/ResumeTabs';
 import { TailoredScore } from '../components/jobApplies/Suggestions';
+import ErrorDetails from '../components/jobApplies/ErrorDetails';
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import Spinner from '../components/Spinner';
@@ -573,10 +574,12 @@ function JobRow({
   });
 
   return (
-    // The row opens the screening drawer as a mouse convenience; the Q&A button is the keyboard and screen reader way.
-    <tr data-job-id={job._id} className="table-row group reveal-scope cursor-pointer" onClick={onOpen}>
-      <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+    // The profile name is a real button stretched over the row by its ::after, so a click anywhere on the row opens the
+    // screening drawer; the checkbox, links and actions sit above it (relative z-10).
+    <tr data-job-id={job._id} className="table-row group reveal-scope relative">
+      <td className="px-3 py-2">
         <input
+          className="relative z-10"
           type="checkbox"
           checked={selected}
           disabled={!selectable}
@@ -585,13 +588,20 @@ function JobRow({
           title={selectable ? 'Select for bulk download' : 'Not selectable until completed'}
         />
       </td>
-      <td className="max-w-[140px] truncate px-3 py-2 text-strong reveal-on-focus" title={job.profileName}>
-        {job.profileName}
+      <td className="max-w-[140px] px-3 py-2 text-strong" title={job.profileName}>
+        <button
+          type="button"
+          onClick={onOpen}
+          className="block max-w-full cursor-pointer truncate text-left outline-none reveal-on-focus after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-sky-600 dark:focus-visible:after:ring-sky-400"
+        >
+          {job.profileName}
+          <span className="sr-only">, open screening Q&amp;A for {job.companyName}</span>
+        </button>
       </td>
       <td className="max-w-[200px] px-3 py-2 text-strong" title={job.jobUrl || job.companyName}>
         <div className="truncate reveal-on-focus">
           {safeHref(job.jobUrl) ? (
-            <a href={safeHref(job.jobUrl)} target="_blank" rel="noreferrer" className="link" onClick={(e) => e.stopPropagation()}>
+            <a href={safeHref(job.jobUrl)} target="_blank" rel="noreferrer" className="link relative z-10">
               {job.companyName}
             </a>
           ) : (
@@ -610,13 +620,8 @@ function JobRow({
           {STATUS_LABEL[job.status]}
         </span>
         {inFlight && <div className="mt-0.5 text-xs text-muted">{STEP_LABEL[job.step]}…</div>}
-        {isFailed && job.errorMessage && (
-          <div
-            className="mt-0.5 line-clamp-2 max-w-[220px] text-xs text-red-700 [overflow-wrap:anywhere] reveal-on-focus dark:text-red-400"
-            title={job.errorMessage}
-          >
-            {job.errorMessage}
-          </div>
+        {isFailed && (
+          <ErrorDetails className="relative z-10 mt-0.5 max-w-[220px]" message="Couldn't generate this resume. Retry it." details={job.errorMessage} />
         )}
       </td>
       <td className="whitespace-nowrap px-3 py-2">
@@ -662,8 +667,7 @@ function JobRow({
         {generated ? <time dateTime={generated.toISOString()}>{formatDateTime(generated)}</time> : '—'}
       </td>
       <td
-        className="border-l border-zinc-200/80 bg-white px-3 py-2 text-right group-hover:bg-zinc-50 dark:border-zinc-700/30 dark:bg-zinc-950 dark:group-hover:bg-zinc-900 sm:sticky sm:right-0 sm:z-10"
-        onClick={(e) => e.stopPropagation()}
+        className="relative z-10 border-l border-zinc-200/80 bg-white px-3 py-2 text-right group-hover:bg-zinc-50 dark:border-zinc-700/30 dark:bg-zinc-950 dark:group-hover:bg-zinc-900 sm:sticky sm:right-0"
       >
         {/* Fixed slots, so the buttons line up from row to row whichever ones a row needs. */}
         <div className="inline-flex justify-end gap-1">
@@ -673,7 +677,7 @@ function JobRow({
               icon={<RefreshCw className="h-4 w-4" aria-hidden />}
               busy={retrying}
               onClick={() => void retry()}
-              title={job.errorMessage ? `Retry: ${job.errorMessage}` : 'Retry generation'}
+              title="Retry generation"
               aria-label={`Retry the ${job.companyName} resume`}
             />
           ) : (
@@ -791,17 +795,25 @@ function ScreeningDetails({ job, onChanged }: { job: ResumeJob; onChanged: () =>
     <div className="space-y-5">
       {(job.resumeLlmFallbackReason || job.screeningLlmFallbackReason) && (
         <div className="banner-warning space-y-1.5 p-3 text-xs">
-          <p className="font-semibold">Fallback details</p>
-          {job.resumeLlmFallbackReason && (
-            <p className="leading-snug [overflow-wrap:anywhere]">
-              <span className="font-medium">Resume:</span> {job.resumeLlmFallbackReason}
-            </p>
-          )}
-          {job.screeningLlmFallbackReason && (
-            <p className="leading-snug [overflow-wrap:anywhere]">
-              <span className="font-medium">Screening:</span> {job.screeningLlmFallbackReason}
-            </p>
-          )}
+          <p className="font-semibold">A backup model was used</p>
+          <p>
+            The first model couldn't finish the {job.resumeLlmFallbackReason ? 'resume' : ''}
+            {job.resumeLlmFallbackReason && job.screeningLlmFallbackReason ? ' and the ' : ''}
+            {job.screeningLlmFallbackReason ? 'screening answers' : ''}, so another model wrote {job.resumeLlmFallbackReason && job.screeningLlmFallbackReason ? 'them' : 'it'}.
+          </p>
+          <details>
+            <summary className="cursor-pointer font-medium">Details</summary>
+            {job.resumeLlmFallbackReason && (
+              <p className="mt-1 font-mono leading-snug [overflow-wrap:anywhere]">
+                <span className="font-sans font-medium">Resume:</span> {job.resumeLlmFallbackReason}
+              </p>
+            )}
+            {job.screeningLlmFallbackReason && (
+              <p className="mt-1 font-mono leading-snug [overflow-wrap:anywhere]">
+                <span className="font-sans font-medium">Screening:</span> {job.screeningLlmFallbackReason}
+              </p>
+            )}
+          </details>
         </div>
       )}
 

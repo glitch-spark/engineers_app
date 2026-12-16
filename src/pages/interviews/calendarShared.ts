@@ -15,16 +15,17 @@ export function toEvents(rows: InterviewRoundRow[], tz: string): RoundEvent[] {
   });
 }
 
-/** How a round's status marks its chip, whatever colours it (stage or caller): canceled is muted and struck through,
- *  rejected gets a red edge. */
+/** How a round's status marks its chip, whatever colours it (stage or caller): canceled is muted and struck through.
+ *  Rejected is marked by an icon (`isRejected`) and the " · Rejected" text, not a colour that a caller's hue could match. */
 export function statusDecoration(row: InterviewRoundRow): string {
-  const status = normalizeInterviewStatus(row.status);
-  if (status === 'canceled') return 'opacity-60 line-through';
-  if (status === 'rejected') return 'border-l-4 border-l-red-500';
-  return '';
+  return normalizeInterviewStatus(row.status) === 'canceled' ? 'opacity-60 line-through' : '';
 }
 
-/** Stage colour; canceled rounds are muted and struck through, rejected get a red edge. */
+export function isRejected(row: InterviewRoundRow): boolean {
+  return normalizeInterviewStatus(row.status) === 'rejected';
+}
+
+/** Stage colour; canceled rounds are muted and struck through. */
 export function roundClass(row: InterviewRoundRow): string {
   return `${stageBadgeClass(row.stage)} ${statusDecoration(row)}`;
 }
@@ -38,6 +39,12 @@ export function eventClass(e: RoundEvent): string {
 export function eventStatusSuffix(e: RoundEvent): string {
   const status = normalizeInterviewStatus(e.row.status);
   return status === 'canceled' || status === 'rejected' ? ` · ${interviewStatusLabel(status)}` : '';
+}
+
+/** A chip's accessible name, with its day: "Thursday, Dec 10, 12:30 PM, Lumen Health · Intro · Canceled". */
+export function eventLabel(e: RoundEvent): string {
+  const day = e.start.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+  return `${day}, ${e.allDay ? 'all day' : timeText(e.start)}, ${e.row.companyName || 'Interview'} · ${eventDetail(e)}${eventStatusSuffix(e)}`;
 }
 
 export function eventDetail(e: RoundEvent): string {

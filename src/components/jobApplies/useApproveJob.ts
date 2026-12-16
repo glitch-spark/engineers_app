@@ -21,7 +21,7 @@ export function useApproveJob(runId: string, onChanged?: () => void) {
         notify.success(approved ? 'Moved to Worth applying' : 'Approval undone');
         return true;
       } catch (err) {
-        notify.error(err, approved ? 'Could not approve the job' : 'Could not undo the approval');
+        notify.error(err, approved ? "Couldn't approve the job" : "Couldn't undo the approval");
         return false;
       } finally {
         setBusyId(null);

@@ -323,7 +323,9 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
           </li>
           {!!plan.bidsByRegion?.length && (
             <li className="border-t-0 pb-2 pl-7"><div className="border-l-2 border-zinc-200 pl-3 dark:border-zinc-700">
-              <table aria-label="Bids by location" className="w-full max-w-md text-xs tabular-nums text-body">
+              {/* Scrolls sideways on a phone instead of widening the page (as WeekTable); keyboard users can scroll it. */}
+              <div className="overflow-x-auto" role="region" aria-label="Bids by location, scrolls sideways" tabIndex={0}>
+              <table aria-label="Bids by location" className="w-full max-w-md whitespace-nowrap text-xs tabular-nums text-body">
                 <thead>
                   <tr>
                     {['Location', 'Self', 'Bidder', 'Total'].map((h) => (
@@ -344,6 +346,7 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
                   ))}
                 </tbody>
               </table>
+              </div>
             </div></li>
           )}
           <li className={LINE}>

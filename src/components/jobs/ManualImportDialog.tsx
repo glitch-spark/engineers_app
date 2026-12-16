@@ -56,8 +56,8 @@ export default function ManualImportDialog({ day, onClose, onAdded, onShowManual
       onAdded();
       onClose();
     } catch (e) {
-      if (!mounted.current) return void notify.error(e, 'Could not add the jobs');
-      setError(messageOf(e, 'Could not add the jobs'));
+      if (!mounted.current) return void notify.error(e, "Couldn't add the jobs");
+      setError(messageOf(e, "Couldn't add the jobs"));
       setBusy(false);
     }
   }

@@ -3,19 +3,10 @@ import { ArrowDown, ArrowUp, Save, Trash2 } from 'lucide-react';
 import { splitTags } from '../../lib/profileRecords';
 import Button from '../Button';
 
-/** Warns on reload / closing the tab while there are unsaved edits (the router can't block in-app navigation;
- * the editors stay mounted across tabs, so a tab switch keeps the draft). */
-export function useUnsavedGuard(dirty: boolean) {
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
-}
+/** Warns on reload / closing the tab and on in-app navigation to another page while there are unsaved edits (the
+ * editors stay mounted across tabs, so a tab switch keeps the draft). Lives in `../LeaveGuard`; re-exported here for
+ * the existing importers. */
+export { useUnsavedGuard } from '../LeaveGuard';
 
 /** When the saved list changes under an untouched draft (a fresh load replacing a cached copy), follow it. */
 export function useFollowSaved<T>(saved: T, dirty: boolean, reset: (s: T) => void) {
