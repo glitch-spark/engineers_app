@@ -16,6 +16,7 @@ import Select from '../components/Select';
 import Button from '../components/Button';
 import Spinner from '../components/Spinner';
 import { ErrorState } from '../components/states';
+import { useUnsavedGuard } from '../components/LeaveGuard';
 import { SkeletonCard, SkeletonText } from '../components/LoadingSpinner';
 import PageHeader from '../components/PageHeader';
 import ProfileMetricsPanel from '../components/profiles/ProfileMetricsPanel';
@@ -369,8 +370,8 @@ function Details({ id, account, onSaved }: { id: string; account: ProfileDoc; on
 }
 
 /** Everything prompt-related for one profile, edited together and saved by one Save: the tailoring units (Tailoring)
- * and the screening / cover-letter prompts. Unsaved edits are marked and guarded against reloading or closing the
- * tab (the app's router can't block in-app navigation). */
+ * and the screening / cover-letter prompts. Unsaved edits are marked, and leaving the page (a link, reload or closing
+ * the tab) asks first (`useUnsavedGuard`). */
 function PromptsArea({ id, account, onSaved }: { id: string; account: ProfileDoc; onSaved: (doc: ProfileDoc) => void }) {
   const saved = useMemo(() => promptsOf(account), [account]);
   const [draft, setDraft] = useState<PromptsState>(saved);
@@ -388,15 +389,7 @@ function PromptsArea({ id, account, onSaved }: { id: string; account: ProfileDoc
     if (before !== saved && !promptsDirty(before, draft).changed) setDraft(saved);
   }, [saved, draft]);
 
-  useEffect(() => {
-    if (!dirty.changed) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty.changed]);
+  useUnsavedGuard(dirty.changed);
 
   async function save() {
     if (saving) return;

@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { useAuth } from '../auth/useAuth';
 import { ApiError, takeLoginReturn } from '../api/client';
@@ -34,7 +34,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
-  const { login } = useAuth();
+  const { login, user, ready } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   // Read once: the notice is dropped from the history entry, so a reload doesn't show it again.
@@ -48,6 +48,10 @@ export default function LoginPage() {
     navigate(`${location.pathname}${location.search}`, { replace: true, state: Object.keys(rest).length ? rest : null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Already signed in (an old tab, a bookmark): go to the dashboard. Not while signing in, so the post-sign-in
+  // navigate to the return path wins.
+  if (ready && user && !isLoading) return <Navigate to="/dashboard" replace />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -85,12 +89,12 @@ export default function LoginPage() {
     <AuthShell mode="login" title="Welcome back" subtitle="Sign in with your username or email.">
       <form onSubmit={submit} className="space-y-5" noValidate aria-busy={isLoading || undefined}>
         {notice && (
-          <p role="status" className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-sm text-sky-800">
+          <p role="status" className="banner-info rounded-xl px-3.5 py-2.5 text-sm text-sky-800 dark:text-sky-200">
             {NOTICES[notice]}
           </p>
         )}
         {error && (
-          <p id="login-error" role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+          <p id="login-error" role="alert" className="alert-error rounded-xl px-3.5 py-2.5">
             {error}
           </p>
         )}
@@ -135,6 +139,7 @@ export default function LoginPage() {
             aria-describedby={error ? 'login-error' : undefined}
             readOnly={isLoading}
           />
+          <p className="auth-muted text-xs">Forgot your password? Ask an admin to reset it.</p>
         </div>
 
         <button type="submit" className="auth-btn-primary w-full" disabled={isLoading} aria-busy={isLoading || undefined}>

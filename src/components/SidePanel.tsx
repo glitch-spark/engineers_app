@@ -19,6 +19,7 @@ export default function SidePanel({
   wide = false,
   busy = false,
   cancelLabel,
+  cancelSize = 'md',
   flushTop = false,
 }: {
   open: boolean;
@@ -36,6 +37,8 @@ export default function SidePanel({
   /** Adds a footer Cancel with this label that closes through the same guard as the X: a dirty form asks first, a
    *  running save keeps the panel open. Without a function `footer` it comes first, before the footer's own buttons. */
   cancelLabel?: string;
+  /** Match the footer's own buttons: `sm` when they are `btn-sm`. */
+  cancelSize?: 'md' | 'sm';
   /** The panel covers the whole viewport height (a page without the top bar, such as the interview page), instead of
    *  starting under the top bar. */
   flushTop?: boolean;
@@ -74,7 +77,7 @@ export default function SidePanel({
   useDialog(open, panelRef, () => void requestClose());
 
   const cancelButton = shown.cancelLabel ? (
-    <Button variant="outline" onClick={() => void requestClose()} disabled={busy}>
+    <Button variant="outline" size={cancelSize} onClick={() => void requestClose()} disabled={busy}>
       {shown.cancelLabel}
     </Button>
   ) : null;

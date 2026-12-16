@@ -1,7 +1,9 @@
-import { Plus } from 'lucide-react';
+import { Plus, XCircle } from 'lucide-react';
 import type { InterviewRoundRow } from '../../api/endpoints';
 import { sameDay } from '../../lib/calendarLayout';
-import { eventClass, eventDetail, eventStatusSuffix, localDateKey, timeText, type RoundEvent } from './calendarShared';
+import {
+  eventClass, eventDetail, eventLabel, eventStatusSuffix, isRejected, localDateKey, timeText, type RoundEvent,
+} from './calendarShared';
 import { toWall } from '../../lib/interviewTimezone';
 
 const MAX_PER_DAY = 3;
@@ -58,13 +60,15 @@ export default function CalendarMonth({
               </div>
               <div className="mt-0.5 space-y-0.5">
                 {dayEvents.slice(0, MAX_PER_DAY).map((e) => (
-                  <button key={e.id} type="button" onClick={() => onOpen(e.row)}
+                  <button key={e.id} type="button" onClick={() => onOpen(e.row)} aria-label={eventLabel(e)}
                     className={`block w-full truncate rounded border px-1 py-0.5 text-left text-micro ${eventClass(e)}`}>
+                    {isRejected(e.row) && <XCircle size={10} className="mr-0.5 inline align-[-1px]" aria-hidden />}
                     {e.allDay ? '' : `${timeText(e.start)} `}{e.row.companyName || 'Interview'} · {eventDetail(e)}{eventStatusSuffix(e)}
                   </button>
                 ))}
                 {extra > 0 && (
-                  <button type="button" className="link text-micro font-medium" onClick={() => onShowWeek(key)}>
+                  <button type="button" className="link text-micro font-medium" onClick={() => onShowWeek(key)}
+                    aria-label={`${extra} more on ${d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}: show the week`}>
                     +{extra} more
                   </button>
                 )}

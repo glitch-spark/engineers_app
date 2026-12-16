@@ -78,7 +78,7 @@ export const BUCKET_COLOR: Record<JobApplyScreenBucket, string> = {
   invalid_role: 'bg-rose-800 dark:bg-rose-400',
   onsite: 'bg-red-300 dark:bg-red-700',
   too_old: 'bg-zinc-300 dark:bg-zinc-600',
-  other_location: 'bg-violet-300 dark:bg-violet-700',
+  other_location: 'bg-sky-300 dark:bg-sky-700',
 };
 
 const MARKET_LABEL: Record<string, string> = {

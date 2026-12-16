@@ -128,7 +128,11 @@ describe('ConversionTable rate bars', () => {
     expect(fill('Lever')).toBe('bad');    // <= 0.5x team
     expect(fill('Workday')).toBe('same');
     expect(fill('Tiny')).toBe('same');    // too few to call
-    expect(screen.getByText('Green = clearly above the team rate (1%), red = clearly below, grey = about the same or too few to tell.')).toBeTruthy();
+    expect(screen.getByText('▲ green = clearly above the team rate (1%), ▼ red = clearly below, grey = about the same or too few to tell.')).toBeTruthy();
+    // The verdict is also text (a glyph and screen-reader words), not the bar colour alone.
+    expect(screen.getByText('Ashby').closest('tr')!.textContent).toContain('▲Clearly above the team rate: 2%');
+    expect(screen.getByText('Lever').closest('tr')!.textContent).toContain('▼Clearly below the team rate: 0.4%');
+    expect(screen.getByText('Workday').closest('tr')!.textContent).not.toMatch(/[▲▼]/);
   });
 
   it('a few-matured group (1 bid at 100%) does not set the bar scale', () => {

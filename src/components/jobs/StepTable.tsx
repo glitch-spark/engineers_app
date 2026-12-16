@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import useSWR from 'swr';
-import { ArrowLeft, Download } from 'lucide-react';
+import { ArrowLeft, Check, Download } from 'lucide-react';
 import {
   cancelJobApplyTailoring, getResumeJob, listJobRows, retryJobApplyRun, type JobApplyExportScope, moveJobRowsToReview, setJobRowHidden,
   setJobRowsReady, tailorAllJobApplies, type JobRowItem, type JobRowsResult, type JobsStep, type ModelOption,
@@ -174,18 +174,18 @@ export default function StepTable({ day, runId, step, minMatch, resumeModel, onC
     if (queued) notify.success(`Tailoring ${queued} resume${s(queued)}${cap ? ` · ${cap} skipped (daily limit)` : ''}`);
     else notify.info(cap ? capped(cap) : 'Nothing to tailor');
   };
-  const tailor = (rowIds: string[], key: string) => run(key, async () => reportTailor(await tailorRuns(rowIds)), 'Could not start tailoring');
+  const tailor = (rowIds: string[], key: string) => run(key, async () => reportTailor(await tailorRuns(rowIds)), "Couldn't start tailoring");
   const hide = (rowIds: string[], hidden: boolean, key: string) => run(key, async () => {
     const r = await settle(rowIds.map((id) => setJobRowHidden(id, hidden)));
     if (open && rowIds.includes(open.rowId)) setOpen(null); // the job left this list
     partial(r, hidden ? 'Hid' : 'Unhid', 'job');
-  }, 'Could not update the jobs');
+  }, "Couldn't update the jobs");
   const moveToReview = (rowIds: string[], key: string) => run(key, async () => {
     const r = await moveJobRowsToReview(rowIds);
     if (open && rowIds.includes(open.rowId)) setOpen(null);
     if (r.moved) notify.success(`Moved ${r.moved} to To review${r.skipped ? ` · ${r.skipped} kept (already tailored, applied or ready)` : ''}`);
     else notify.info('Nothing moved: these jobs are already tailored, applied or ready');
-  }, 'Could not move the jobs');
+  }, "Couldn't move the jobs");
 
   /** Count first; the confirm stays open with a busy button until tailoring has started, and shows a failure. */
   async function askTailorAll() {
@@ -200,7 +200,7 @@ export default function StepTable({ day, runId, step, minMatch, resumeModel, onC
       if (queued) counted = { queued, cap };
       else notify.info(cap ? capped(cap) : 'Nothing to tailor');
     } catch (e) {
-      notify.error(e, 'Could not estimate tailoring');
+      notify.error(e, "Couldn't estimate tailoring");
     } finally {
       busyRef.current = null;
       setBusy(null);
@@ -258,14 +258,14 @@ export default function StepTable({ day, runId, step, minMatch, resumeModel, onC
     if (partial(r, 'Marked')) return;
     const done = sum(r.ok, 'updated'), skipped = sum(r.ok, 'skipped');
     notify.success(`Marked ${done} resume${s(done)} ready to apply${skipped ? ` · ${skipped} skipped` : ''}`);
-  }, 'Could not mark ready');
+  }, "Couldn't mark ready");
   /** Undo ready for these items (one call per run). */
   const unready = (its: JobRowItem[], key: string) => run(key, async () => {
     const r = await settle(byRun([...new Set(its.map((i) => i.rowId))]).map(([, rows]) =>
       setJobRowsReady(its.filter((i) => rows.includes(i.rowId) && i.accountId).map((i) => ({ rowId: i.rowId, accountId: i.accountId! })), false)));
     if (partial(r, 'Undid')) return;
     notify.success(`Moved ${its.length} back to To prepare`);
-  }, 'Could not undo');
+  }, "Couldn't undo");
   /**
    * Copy what applying needs (the item's resume record): its cover letter or its answers. Safari only allows a
    * clipboard write in the click itself, so the text goes in as a promise (ClipboardItem); writeText where missing.
@@ -289,7 +289,7 @@ export default function StepTable({ day, runId, step, minMatch, resumeModel, onC
     } catch (e) {
       const empty = await text.then(() => false, (err: unknown) => err instanceof Error && err.message === none);
       if (empty) notify.info(none);
-      else notify.error(e, 'Could not copy');
+      else notify.error(e, "Couldn't copy");
     }
   }
   /** Copying fetches the resume first: busy under its own key, so a second click fetches nothing. */
@@ -313,6 +313,34 @@ export default function StepTable({ day, runId, step, minMatch, resumeModel, onC
   // To apply: one column per action, so every row's buttons line up.
   const cols = perProfile ? 10 : 6;
 
+  /** Cancel the queued tailoring of every run listed here: asked first, with the count; the dialog shows a failure. */
+  const askCancelTailoring = () => {
+    if (busyRef.current) return;
+    const n = items.reduce((k, r) => k + r.profiles.filter((p) => p.state === 'tailoring').length, 0);
+    return ask({
+      title: 'Cancel tailoring?',
+      body: `${n ? `${n} resume${s(n)} ${n === 1 ? 'is' : 'are'} tailoring on this list` : 'Nothing on this list is tailoring right now'}, across ${runs.length} run${s(runs.length)}. The queued ones are cancelled and won't count toward today's limit; ones already generating finish.`,
+      confirmLabel: 'Cancel tailoring',
+      busyLabel: 'Cancelling…',
+      action: async () => {
+        busyRef.current = 'cancel-tailoring';
+        setBusy('cancel-tailoring');
+        try {
+          const r = await settle(runs.map((id) => cancelJobApplyTailoring(id))); // every run failing throws: the dialog says why
+          if (!partial(r, 'Cancelled')) {
+            const cancelled = sum(r.ok, 'cancelled');
+            notify.success(cancelled ? `Cancelled ${cancelled} queued resume${s(cancelled)}` : 'Nothing was waiting in the queue');
+          }
+          await mutate();
+          onChanged();
+        } finally {
+          busyRef.current = null;
+          setBusy(null);
+        }
+      },
+    });
+  };
+
   const menuItem = (key: string, label: string, fn: () => Promise<unknown>, fail: string) => ({
     label, busy: busy === key, disabled: working && busy !== key, onSelect: () => void run(key, fn, fail),
   });
@@ -330,18 +358,13 @@ export default function StepTable({ day, runId, step, minMatch, resumeModel, onC
         {live && loaded && (
           <>
             {step === 'ready' && <ActionMenu label="More actions" className="btn-outline btn-sm" items={[
-              menuItem('cancel-tailoring', 'Cancel tailoring', async () => {
-                const r = await settle(runs.map((id) => cancelJobApplyTailoring(id)));
-                if (partial(r, 'Cancelled')) return;
-                const cancelled = sum(r.ok, 'cancelled');
-                notify.success(cancelled ? `Cancelled ${cancelled} queued resume${s(cancelled)}` : 'Nothing was waiting in the queue');
-              }, 'Could not cancel tailoring'),
+              { label: 'Cancel tailoring', busy: busy === 'cancel-tailoring', disabled: working && busy !== 'cancel-tailoring', onSelect: () => void askCancelTailoring() },
               menuItem('retry-failed', 'Retry failed', async () => {
                 const r = await settle(runs.map((id) => retryJobApplyRun(id)));
                 if (partial(r, 'Retried')) return;
                 const reset = sum(r.ok, 'reset');
                 notify.success(reset ? `Reading ${reset} job${s(reset)} again` : 'No job failed to load');
-              }, 'Could not retry'),
+              }, "Couldn't retry"),
             ]} />}
             {step === 'ready'
               ? ids.length > 0 && (
@@ -440,7 +463,11 @@ export default function StepTable({ day, runId, step, minMatch, resumeModel, onC
                       {warning && <div className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">{warning}</div>}
                     </td>
                     <td className="px-2 py-3 text-sm">
-                      <span className={score != null && score >= minMatch ? 'font-semibold text-emerald-700 dark:text-emerald-400' : 'text-body'}>{score ?? '—'}</span>
+                      {score != null && score >= minMatch ? (
+                        <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 dark:text-emerald-400" title={`At or above the minimum match (${minMatch})`}>
+                          {score}<Check className="h-3.5 w-3.5" aria-hidden /><span className="sr-only">, meets the minimum match</span>
+                        </span>
+                      ) : <span className="text-body">{score ?? '—'}</span>}
                     </td>
                     <td className="px-2 py-3 text-sm text-muted">{postedAge(r.postedDate) || '—'}</td>
                     {p ? (

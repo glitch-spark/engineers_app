@@ -83,6 +83,16 @@ describe('Transactions list', () => {
   });
 });
 
+describe('Transaction notes', () => {
+  it('shows the notes under the description, also on a locked row', async () => {
+    auth.user = { id: 'u3', role: 'user', name: 'Other' };
+    api.listTransactions.mockResolvedValue(listOf([tx({ status: 'approved', notes: 'Renews on the 5th' })]));
+    renderPage();
+    const note = await screen.findByText('Renews on the 5th');
+    expect(note.closest('td')!.textContent).toContain('Proxy pool');
+  });
+});
+
 describe('Transactions row actions', () => {
   it('Approve sends one request on a double click and blocks Reject meanwhile', async () => {
     let release: () => void = () => {};

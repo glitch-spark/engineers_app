@@ -1,23 +1,28 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useEffect } from 'react';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { useEffect, type ReactNode } from 'react';
+import { Link, MemoryRouter, useNavigate } from 'react-router-dom';
 import AppShell from './AppShell';
 
-vi.mock('./Topbar', () => ({ default: () => <header>Top bar</header> }));
-vi.mock('./Sidebar', () => ({ default: () => <nav aria-label="Main">Sidebar</nav> }));
+vi.mock('./Topbar', () => ({ default: ({ menuButton }: { menuButton?: ReactNode }) => <header>Top bar{menuButton}</header> }));
+vi.mock('./Sidebar', () => ({
+  default: () => <nav aria-label="Main">Sidebar</nav>,
+  NavSections: ({ onNavigate }: { onNavigate?: () => void }) => <Link to="/b" onClick={onNavigate}>Job pipeline</Link>,
+}));
 
 let reducedMotion = false;
+let narrow = false;
 let mounts = 0;
 const animate = vi.fn(() => ({ cancel: vi.fn() }));
 
 beforeEach(() => {
   reducedMotion = false;
+  narrow = false;
   mounts = 0;
   animate.mockClear();
   window.matchMedia = ((query: string) => ({
-    matches: query.includes('prefers-reduced-motion: reduce') ? reducedMotion : false,
+    matches: query.includes('prefers-reduced-motion: reduce') ? reducedMotion : query.includes('max-width') ? narrow : false,
     media: query,
     addEventListener() {},
     removeEventListener() {},
@@ -95,5 +100,27 @@ describe('AppShell', () => {
     const shell = container.firstElementChild as HTMLElement;
     expect(shell.className).not.toMatch(/transition/);
     expect(screen.getByRole('main').parentElement?.className).not.toMatch(/transition|duration/);
+  });
+
+  it('below md: no sidebar; a menu button opens a labelled drawer that a picked link closes', () => {
+    narrow = true;
+    renderShell();
+    expect(screen.queryByText('Sidebar')).toBeNull();
+    expect(screen.getByRole('main').parentElement?.className).not.toMatch(/pl-/);
+    const open = screen.getByRole('button', { name: 'Open menu' });
+    expect(open.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(open);
+    expect(open.getAttribute('aria-expanded')).toBe('true');
+    const drawer = document.getElementById('mobile-nav') as HTMLDialogElement;
+    expect(drawer.hasAttribute('open')).toBe(true);
+    fireEvent.click(screen.getByRole('link', { name: 'Job pipeline' }));
+    expect(open.getAttribute('aria-expanded')).toBe('false');
+    expect(drawer.hasAttribute('open')).toBe(false);
+  });
+
+  it('at md and up: the sidebar, and no menu button', () => {
+    renderShell();
+    expect(screen.getByText('Sidebar')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open menu' })).toBeNull();
   });
 });

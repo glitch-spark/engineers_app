@@ -1,7 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { RouterProvider, createBrowserRouter } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
+import { LeaveGuardProvider } from './components/LeaveGuard';
 import { ThemeProvider } from './theme/ThemeProvider';
 import App from './App';
 import './index.css';
@@ -27,19 +28,36 @@ window.addEventListener('vite:preloadError', (event) => {
   window.location.reload();
 });
 
+// A data router (not <BrowserRouter>) so `useBlocker` works: LeaveGuardProvider asks before an in-app link throws
+// away unsaved work. The app keeps its <Routes> tree in App.tsx, mounted under one catch-all route.
+const router = createBrowserRouter(
+  [
+    {
+      path: '*',
+      element: (
+        <ThemeProvider>
+          <AuthProvider>
+            <LeaveGuardProvider>
+              <App />
+            </LeaveGuardProvider>
+          </AuthProvider>
+        </ThemeProvider>
+      ),
+    },
+  ],
+  {
+    future: {
+      v7_relativeSplatPath: true,
+      v7_fetcherPersist: true,
+      v7_normalizeFormMethod: true,
+      v7_partialHydration: true,
+      v7_skipActionErrorRevalidation: true,
+    },
+  },
+);
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter
-      future={{
-        v7_startTransition: true,
-        v7_relativeSplatPath: true,
-      }}
-    >
-      <ThemeProvider>
-        <AuthProvider>
-          <App />
-        </AuthProvider>
-      </ThemeProvider>
-    </BrowserRouter>
+    <RouterProvider router={router} future={{ v7_startTransition: true }} />
   </StrictMode>,
 );

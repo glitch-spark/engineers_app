@@ -6,7 +6,7 @@ import type { Caller, CallerColor } from '../../api/endpoints';
 import SidePanel from '../SidePanel';
 import Button from '../Button';
 import { notify } from '../../lib/notify';
-import { CALLER_COLORS, CALLER_DOT } from '../../lib/callerColors';
+import { CALLER_COLORS, CALLER_COLOR_NAME, CALLER_DOT } from '../../lib/callerColors';
 
 const MIN_PASSWORD = 6;
 
@@ -20,12 +20,12 @@ function ColorPicker({ value, onChange }: { value: CallerColor; onChange: (c: Ca
         {CALLER_COLORS.map((c) => (
           <label
             key={c}
-            title={c}
+            title={CALLER_COLOR_NAME[c]}
             className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full ${CALLER_DOT[c]} has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-sky-600 dark:has-[:focus-visible]:outline-sky-400 ${
               value === c ? 'ring-2 ring-zinc-700 ring-offset-1 dark:ring-zinc-200 dark:ring-offset-zinc-900' : 'opacity-70 hover:opacity-100'
             }`}
           >
-            <input type="radio" name={name} value={c} checked={value === c} onChange={() => onChange(c)} className="sr-only" aria-label={c} />
+            <input type="radio" name={name} value={c} checked={value === c} onChange={() => onChange(c)} className="sr-only" aria-label={CALLER_COLOR_NAME[c]} />
             {value === c && <Check size={12} className="text-white" aria-hidden />}
           </label>
         ))}

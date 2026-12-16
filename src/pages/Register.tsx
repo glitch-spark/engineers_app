@@ -12,7 +12,7 @@ const FIELD_ORDER: Field[] = ['username', 'email', 'password', 'confirmPassword'
 
 function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
-  return <p id={id} className="text-xs font-medium text-red-700">{message}</p>;
+  return <p id={id} className="text-xs font-medium text-red-700 dark:text-red-400">{message}</p>;
 }
 
 export default function RegisterPage() {
@@ -25,6 +25,7 @@ export default function RegisterPage() {
   const [formError, setFormError] = useState('');
   const formErrorRef = useRef<HTMLParagraphElement>(null);
   const navigate = useNavigate();
+  const clearError = (field: Field) => setErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -72,7 +73,7 @@ export default function RegisterPage() {
             ref={formErrorRef}
             role="alert"
             tabIndex={-1}
-            className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700 outline-none"
+            className="alert-error rounded-xl px-3.5 py-2.5 outline-none"
           >
             {formError}
           </p>
@@ -91,7 +92,7 @@ export default function RegisterPage() {
             spellCheck={false}
             enterKeyHint="next"
             value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            onChange={(e) => { setUsername(e.target.value); clearError('username'); }}
             required
             aria-invalid={errors.username ? true : undefined}
             aria-describedby={errors.username ? 'username-error' : undefined}
@@ -112,7 +113,7 @@ export default function RegisterPage() {
             spellCheck={false}
             enterKeyHint="next"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => { setEmail(e.target.value); clearError('email'); }}
             required
             aria-invalid={errors.email ? true : undefined}
             aria-describedby={errors.email ? 'email-error' : undefined}
@@ -133,7 +134,7 @@ export default function RegisterPage() {
               autoComplete="new-password"
               enterKeyHint="next"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => { setPassword(e.target.value); clearError('password'); }}
               required
               aria-invalid={errors.password ? true : undefined}
               aria-describedby={errors.password ? 'password-hint password-error' : 'password-hint'}
@@ -153,7 +154,7 @@ export default function RegisterPage() {
               autoComplete="new-password"
               enterKeyHint="go"
               value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
+              onChange={(e) => { setConfirmPassword(e.target.value); clearError('confirmPassword'); }}
               required
               aria-invalid={errors.confirmPassword ? true : undefined}
               aria-describedby={errors.confirmPassword ? 'confirmPassword-error' : undefined}

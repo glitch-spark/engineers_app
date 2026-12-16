@@ -6,14 +6,14 @@ import { viewSwitchQuery } from '../lib/interviewFilters';
 const TABS = [
   { to: '/interviews', label: 'Self interviews', icon: ListChecks, carry: true, match: (p: string) => p === '/interviews' || p === '/interviews/calendar' },
   { to: '/interviews/callers', label: 'Caller interviews', icon: CalendarClock, carry: true, match: (p: string) => p === '/interviews/callers' || p === '/interviews/callers/calendar' },
-  { to: '/interviews/callers/list', label: 'Manage callers', icon: Users, carry: false, match: (p: string) => p === '/interviews/callers/list' },
+  { to: '/interviews/callers/manage', label: 'Manage callers', icon: Users, carry: false, match: (p: string) => p === '/interviews/callers/manage' },
 ];
 
 export default function InterviewTabs() {
   const { pathname, search } = useLocation();
   // Between Self interviews and Caller interviews the query string (never the page or one-off links) goes along.
   // The Manage callers directory page has no filters of its own to carry back.
-  const fromCallers = pathname === '/interviews/callers/list';
+  const fromCallers = pathname === '/interviews/callers/manage';
   const carried = fromCallers ? '' : viewSwitchQuery(new URLSearchParams(search));
   return (
     <nav className="tab-nav" aria-label="Interview sections">

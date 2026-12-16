@@ -7,6 +7,7 @@ import * as api from '../api/endpoints';
 import { friendlyMessage, notify } from '../lib/notify';
 import { formatDate } from '../lib/dates';
 import { useAsyncAction } from '../lib/useAsyncAction';
+import { useAuth } from '../auth/useAuth';
 import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import Spinner from '../components/Spinner';
@@ -74,6 +75,39 @@ function RoleBadge({ role }: { role: string }) {
 
 const displayName = (u: User) => u.name || u.email;
 
+type FormField = 'name' | 'email' | 'password';
+const FORM_FIELDS: FormField[] = ['name', 'email', 'password'];
+const FIELD_IDS: Record<FormField, string> = { name: 'user-name', email: 'user-email', password: 'user-password' };
+
+/** Same rules as the sign-up page; email only matters for a new user (an existing email is read-only), the password
+ *  for a new user or a reset. */
+function validate(form: UserForm, isNew: boolean): Partial<Record<FormField, string>> {
+  const errs: Partial<Record<FormField, string>> = {};
+  if (!form.name.trim()) errs.name = 'Enter a full name.';
+  if (isNew) {
+    if (!form.email.trim()) errs.email = 'Enter an email address.';
+    else if (!/^[^\s@]+@[^\s@]+$/.test(form.email.trim())) errs.email = 'Enter a valid email address, like name@company.com.';
+    if (!form.password) errs.password = 'Enter a temporary password.';
+  }
+  // New users need one; an edit only checks a reset the admin typed.
+  if (form.password) {
+    if (form.password.length < 8) errs.password = 'Use at least 8 characters.';
+    else if (new TextEncoder().encode(form.password).length > 72) errs.password = 'Use at most 72 bytes (fewer characters with accents or emoji).';
+  }
+  return errs;
+}
+
+function FieldError({ field, message }: { field: FormField; message?: string }) {
+  if (!message) return null;
+  return <p id={`${FIELD_IDS[field]}-error`} className="mt-1 text-xs font-medium text-red-700 dark:text-red-400">{message}</p>;
+}
+
+/** aria-invalid + aria-describedby for a field, keeping its hint (if any) linked. */
+const fieldAria = (field: FormField, message: string | undefined, hintId?: string) => ({
+  'aria-invalid': message ? true : undefined,
+  'aria-describedby': [hintId, message ? `${FIELD_IDS[field]}-error` : undefined].filter(Boolean).join(' ') || undefined,
+});
+
 export default function UsersPage() {
   const filterId = useId();
   const formId = useId();
@@ -81,10 +115,12 @@ export default function UsersPage() {
   const filters = useMemo(() => parseUserValues(urlValues), [urlValues]);
   const canClear = userCanClear(filters);
   const [confirm, confirmDialog] = useConfirmDialog();
+  const { user: me } = useAuth();
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FormField, string>>>({});
   const [form, setForm] = useState<UserForm>(EMPTY_FORM);
   const opened = useRef(JSON.stringify(EMPTY_FORM)); // what the dialog opened with: anything else is typed work
   const nameRef = useRef<HTMLInputElement>(null);
@@ -109,6 +145,7 @@ export default function UsersPage() {
     setForm(EMPTY_FORM);
     opened.current = JSON.stringify(EMPTY_FORM);
     setError('');
+    setFieldErrors({});
     setOpen(true);
   };
   const openEdit = (user: User) => {
@@ -126,14 +163,20 @@ export default function UsersPage() {
     setForm(values);
     opened.current = JSON.stringify(values);
     setError('');
+    setFieldErrors({});
     setOpen(true);
   };
 
   const save = useAsyncAction(
     async () => {
       if (editing) {
-        const { password: _password, ...fields } = form; // a password is set when the user is created
-        await api.updateUser(editing._id, { ...fields, slackUserId: fields.slackUserId.trim() || null });
+        // A blank password field leaves it unchanged; a typed one resets it.
+        const { password, ...fields } = form;
+        await api.updateUser(editing._id, {
+          ...fields,
+          slackUserId: fields.slackUserId.trim() || null,
+          ...(password ? { password } : {}),
+        });
       } else {
         const { slackUserId: _slackUserId, canRunScraper: _canRunScraper, ...fields } = form; // set on edit, once the user exists
         await api.createUser(fields);
@@ -162,7 +205,20 @@ export default function UsersPage() {
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    const errs = validate(form, !editing);
+    setFieldErrors(errs);
+    const first = FORM_FIELDS.find((f) => errs[f]);
+    if (first) {
+      document.getElementById(FIELD_IDS[first])?.focus();
+      return;
+    }
     void save.run();
+  };
+
+  /** Update a field and drop its error once the user changes it. */
+  const setField = <K extends keyof UserForm>(key: K, value: UserForm[K]) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    if (key in FIELD_IDS) setFieldErrors((prev) => (prev[key as FormField] ? { ...prev, [key]: undefined } : prev));
   };
 
   const remove = async (user: User) => {
@@ -196,6 +252,7 @@ export default function UsersPage() {
   };
 
   const users = (data?.users as unknown as User[]) || [];
+  const editingSelf = !!editing && !!me && editing._id === me.id;
   const pagination = data?.pagination;
 
   /** An action slot that keeps its place when the action doesn't apply to the row (docs/ui-ux-guidelines.md §9). */
@@ -293,13 +350,18 @@ export default function UsersPage() {
             ) : (
               users.map((user) => {
                 const name = displayName(user);
+                // An admin can't delete their own account (or demote themselves): they would lock themselves out.
+                const isMe = !!me && user._id === me.id;
                 return (
                   <tr key={user._id} className="table-row">
                     <td className="px-4 py-2.5">
                       <div className="min-w-0">
                         <NameWithAvatar name={user.name || 'Unnamed user'} imageUrl={user.image} className="max-w-[16rem] font-medium text-strong" />
                         {/* Lines up with the name, past the 24 px avatar and its gap. */}
-                        <div className="truncate pl-8 text-xs text-muted">{user.email}</div>
+                        <div className="truncate pl-8 text-xs text-muted">
+                          {user.email}
+                          {isMe && <span className="ml-1">(you)</span>}
+                        </div>
                       </div>
                     </td>
 
@@ -364,9 +426,12 @@ export default function UsersPage() {
                           className={`${iconBtn} hover:text-red-700 dark:hover:text-red-400`}
                           icon={<Trash2 className="h-4 w-4" aria-hidden />}
                           onClick={() => void remove(user)}
-                          title="Delete user"
+                          disabled={isMe}
+                          title={isMe ? "You can't delete your own account" : 'Delete user'}
                           aria-label={`Delete ${name}`}
+                          aria-describedby={isMe ? `${formId}-self-delete` : undefined}
                         />
+                        {isMe && <span id={`${formId}-self-delete`} className="sr-only">You can't delete your own account.</span>}
                       </div>
                     </td>
                   </tr>
@@ -408,7 +473,7 @@ export default function UsersPage() {
         }
       >
         {/* An admin types someone else's details here: autocomplete="off" keeps the admin's own data out. */}
-        <form id={`${formId}-form`} className="space-y-4" onSubmit={onSubmit} autoComplete="off">
+        <form id={`${formId}-form`} className="space-y-4" onSubmit={onSubmit} autoComplete="off" noValidate>
           {!editing && (
             <p className="banner-info text-sm text-body">
               People added here sign in with the temporary password below, and their email can no longer be used to
@@ -431,47 +496,57 @@ export default function UsersPage() {
               autoComplete="off"
               placeholder="Enter full name"
               value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              onChange={(e) => setField('name', e.target.value)}
+              aria-required
+              {...fieldAria('name', fieldErrors.name)}
             />
+            <FieldError field="name" message={fieldErrors.name} />
           </div>
 
           <div>
             <label className="form-label mb-1 block" htmlFor="user-email">Email</label>
             <input
               id="user-email"
-              aria-describedby={editing ? 'user-email-note' : undefined}
+              {...fieldAria('email', fieldErrors.email, editing ? 'user-email-note' : undefined)}
+              aria-required={!editing || undefined}
               className="input w-full"
               type="email"
               autoComplete="off"
               spellCheck={false}
               placeholder="name@company.com"
               value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              onChange={(e) => setField('email', e.target.value)}
               readOnly={!!editing}
             />
+            <FieldError field="email" message={fieldErrors.email} />
             {editing && (
               <p id="user-email-note" className="hint mt-1">The email of an existing user can't be changed.</p>
             )}
           </div>
 
-          {!editing && (
+          {(!editing || !editingSelf) && (
             <div>
-              <label className="form-label mb-1 block" htmlFor="user-password">Temporary password</label>
+              <label className="form-label mb-1 block" htmlFor="user-password">
+                {editing ? 'Reset password (optional)' : 'Temporary password'}
+              </label>
               <input
                 id="user-password"
                 className="input w-full"
                 type="password"
                 autoComplete="new-password"
-                required
+                required={!editing}
                 minLength={8}
                 maxLength={72}
                 value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-                aria-describedby="user-password-note"
+                onChange={(e) => setField('password', e.target.value)}
+                {...fieldAria('password', fieldErrors.password, 'user-password-note')}
               />
               <p id="user-password-note" className="hint mt-1">
-                Share it with them. They can change it in Account settings.
+                {editing
+                  ? 'Leave blank to keep their password. A new one replaces it; share it with them.'
+                  : 'Share it with them. They can change it in Account settings.'}
               </p>
+              <FieldError field="password" message={fieldErrors.password} />
             </div>
           )}
 
@@ -481,9 +556,12 @@ export default function UsersPage() {
               value={form.role}
               onChange={(value) => setForm({ ...form, role: value })}
               options={ROLE_OPTIONS}
-              ariaDescribedBy={form.role === 'interview_manager' ? 'user-role-note' : undefined}
+              disabled={editingSelf}
+              ariaDescribedBy={editingSelf ? 'user-role-self' : form.role === 'interview_manager' ? 'user-role-note' : undefined}
             />
-            {form.role === 'interview_manager' && (
+            {editingSelf ? (
+              <p id="user-role-self" className="hint mt-1">You can't change your own role.</p>
+            ) : form.role === 'interview_manager' && (
               <p id="user-role-note" className="hint mt-1">
                 Tagged on every caller interview in Slack and can view all interviews.
               </p>

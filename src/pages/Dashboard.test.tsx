@@ -21,8 +21,6 @@ vi.mock('../components/home/MyHome', async () => {
     ),
   };
 });
-vi.mock('../components/home/MetricsCard', () => ({ default: () => <div>metrics-stub</div> }));
-vi.mock('../components/dashboard/TeamOverview', () => ({ default: () => <div>team-stub</div> })); // not rendered now; kept so a return is caught
 
 
 const users = [
@@ -70,8 +68,6 @@ describe('Home', () => {
     expect(user.value).toBe('u1');
     expect(screen.queryByRole('group', { name: 'Week' })).toBeNull(); // their own Home is today's, as before
     expect(screen.queryByRole('radio')).toBeNull();
-    expect(screen.queryByText('metrics-stub')).toBeNull();
-    expect(screen.queryByText('team-stub')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
     expect(api.getTeamToday).not.toHaveBeenCalled();
   });
@@ -130,7 +126,6 @@ describe('Home', () => {
     expect(screen.queryByTestId('person')).toBeNull();
     expect(screen.queryByRole('radio', { name: 'Me' })).toBeNull();
     expect(screen.queryByText('my-home-stub')).toBeNull();
-    expect(screen.queryByText('team-stub')).toBeNull(); // the Team totals table is off for now
     expect(api.getTeamToday).not.toHaveBeenCalled(); // nothing slow is read before a person is picked
     expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
   });
@@ -150,6 +145,24 @@ describe('Home', () => {
     expect((await person()).textContent).toBe('u2|Puma|2026-11-20|2026-11-20');
     expect(screen.getByTestId('where').textContent).toBe('?user=u2');
     expect(user.value).toBe('u2');
+  });
+
+  it("an admin's last pick comes back when Home opens without ?user=; Clear forgets it", async () => {
+    renderIt();
+    const user = await picker();
+    await waitFor(() => expect(names(user)).toHaveLength(3));
+    fireEvent.change(user, { target: { value: 'u2' } });
+    await person();
+    cleanup();
+
+    renderIt();
+    expect((await person()).textContent).toBe('u2|Puma|2026-11-20|2026-11-20');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    cleanup();
+
+    renderIt();
+    await picker();
+    expect(screen.getByText('Nobody picked yet')).toBeTruthy();
   });
 
   it('a link with ?user= opens that person', async () => {

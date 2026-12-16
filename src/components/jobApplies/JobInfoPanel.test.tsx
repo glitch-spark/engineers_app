@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 
 const api = vi.hoisted(() => ({
@@ -60,4 +60,41 @@ it('has no link editor for people who cannot correct jobs', async () => {
   await screen.findByText('Job info');
   await waitFor(() => expect(api.getJobApplyRow).toHaveBeenCalled());
   expect(screen.queryByRole('button', { name: 'Change link' })).toBeNull();
+});
+
+it('asks before Escape or the X discards unsaved edits, and tells the page it is dirty', async () => {
+  const onClose = vi.fn();
+  const onDirty = vi.fn();
+  render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <JobInfoPanel rowId="row1" runId="run1" onClose={onClose} onDirty={onDirty} canEdit />
+    </SWRConfig>,
+  );
+  fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Staff Engineer' } });
+  await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(true));
+
+  fireEvent.keyDown(screen.getByRole('complementary', { name: 'Job info' }), { key: 'Escape' });
+  const ask = await screen.findByRole('dialog');
+  expect(ask.textContent).toContain('Discard unsaved changes?');
+  fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(onClose).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Close job info' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(onDirty).toHaveBeenLastCalledWith(false);
+});
+
+it('closes at once when nothing was edited', async () => {
+  const onClose = vi.fn();
+  render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <JobInfoPanel rowId="row1" runId="run1" onClose={onClose} canEdit />
+    </SWRConfig>,
+  );
+  await screen.findByLabelText('Title');
+  fireEvent.click(screen.getByRole('button', { name: 'Close job info' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

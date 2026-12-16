@@ -168,7 +168,8 @@ describe('CallerTeamsPanel', () => {
     renderIt();
     fireEvent.click(await screen.findByRole('button', { name: 'Send test post' }));
     expect(await screen.findByText('works')).toBeTruthy();
-    expect(screen.getByText('channel_not_found')).toBeTruthy();
+    expect(screen.getByText('Channel not found: check the channel ID')).toBeTruthy();
+    expect(screen.queryByText('channel_not_found')).toBeNull();
     expect(screen.getByText(/^Tested /)).toBeTruthy();
   });
 

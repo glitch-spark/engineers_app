@@ -8,6 +8,7 @@ import PageHeader from '../components/PageHeader';
 import Button from '../components/Button';
 import { ErrorState } from '../components/states';
 import { SkeletonText } from '../components/LoadingSpinner';
+import { useUnsavedGuard } from '../components/LeaveGuard';
 
 /** Profiles › Shared prompts (`/accounts/shared-prompts`): your global prompts, the defaults every profile inherits. */
 export default function SharedPromptsPage() {
@@ -45,15 +46,27 @@ function GlobalPromptsCard() {
   const [coverLetterPrompt, setCoverLetterPrompt] = useState('');
   // The editors appear only once the saved prompts are in, so nothing typed can be replaced when they arrive.
   const [loaded, setLoaded] = useState(false);
+  // What is stored, to tell typed changes apart (set on load and after each save).
+  const [saved, setSaved] = useState({ resume: '', screening: '', coverLetter: '' });
 
   useEffect(() => {
     if (data && !loaded) {
-      setResumePrompt(data.user.resumePromptBody || '');
-      setScreeningPrompt(data.user.screeningPromptBody || '');
-      setCoverLetterPrompt(data.user.coverLetterPromptBody || '');
+      const stored = {
+        resume: data.user.resumePromptBody || '',
+        screening: data.user.screeningPromptBody || '',
+        coverLetter: data.user.coverLetterPromptBody || '',
+      };
+      setResumePrompt(stored.resume);
+      setScreeningPrompt(stored.screening);
+      setCoverLetterPrompt(stored.coverLetter);
+      setSaved(stored);
       setLoaded(true);
     }
   }, [data, loaded]);
+
+  const dirty = loaded && (resumePrompt !== saved.resume || screeningPrompt !== saved.screening
+    || coverLetterPrompt !== saved.coverLetter);
+  useUnsavedGuard(dirty);
 
   const save = useAsyncAction(
     async () => {
@@ -66,6 +79,7 @@ function GlobalPromptsCard() {
         coverLetterPromptBody: coverLetterPrompt,
       };
       await api.updateProfile({ username: user.username, email: user.email, image: user.image, ...prompts });
+      setSaved({ resume: prompts.resumePromptBody, screening: prompts.screeningPromptBody, coverLetter: prompts.coverLetterPromptBody });
       await mutate({ user: { ...user, ...prompts } }, { revalidate: false });
     },
     { success: 'Shared prompts saved', error: "Couldn't save the prompts" },
@@ -129,10 +143,15 @@ function GlobalPromptsCard() {
       ))}
 
       {/* Stays in reach at the bottom of the window while the long editors scroll. */}
-      <div className="sticky bottom-0 z-10 -mx-1 flex justify-end bg-gradient-to-t from-zinc-50 via-zinc-50/90 px-1 pb-4 pt-6 dark:from-zinc-900 dark:via-zinc-900/90">
+      <div className="sticky bottom-0 z-10 -mx-1 flex items-center justify-end gap-3 bg-gradient-to-t from-zinc-50 via-zinc-50/90 px-1 pb-4 pt-6 dark:from-zinc-900 dark:via-zinc-900/90">
+        {loaded && (
+          <span className="text-xs text-muted" role="status">
+            {save.pending ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}
+          </span>
+        )}
         <Button
           onClick={() => void save.run()}
-          disabled={!loaded}
+          disabled={!dirty}
           busy={save.pending}
           busyLabel="Saving…"
           icon={<Save className="h-4 w-4" aria-hidden />}

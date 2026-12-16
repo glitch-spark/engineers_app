@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SWRConfig } from 'swr';
-import InterviewFocusPage from './InterviewFocus';
+import InterviewFocusPage, { backTarget } from './InterviewFocus';
+import { notify } from '../lib/notify';
 
 const m = vi.hoisted(() => ({
   getInterview: vi.fn(),
@@ -32,13 +33,14 @@ function Where() {
   return <p data-testid="where">{pathname}</p>;
 }
 
-function renderPage() {
+function renderPage(url = '/interview/iv1') {
   return render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
-      <MemoryRouter initialEntries={['/interview/iv1']}>
+      <MemoryRouter initialEntries={[url]}>
         <Routes>
           <Route path="/interview/:id" element={<InterviewFocusPage />} />
           <Route path="/interviews" element={<Where />} />
+          <Route path="/away" element={<Where />} />
         </Routes>
       </MemoryRouter>
     </SWRConfig>,
@@ -139,5 +141,63 @@ describe('InterviewFocus', () => {
     fireEvent.click(within(panel).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(m.updateInterviewStage).toHaveBeenCalledTimes(1));
     await waitFor(() => expect((screen.getByLabelText('Notes for this round') as HTMLTextAreaElement).value).toBe('notes from the form'));
+  });
+
+  it('says "round" for entries: Round 1, Add round', async () => {
+    renderPage();
+    expect(await screen.findByText('Round 1')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add round' })).toBeTruthy();
+    expect(screen.queryByText(/Stage 1|Add stage/)).toBeNull();
+  });
+
+  it('Back goes to the page it was opened from (?from=), else the interview on Interviews', async () => {
+    renderPage('/interview/iv1?from=%2Finterviews%2Fcallers%3Fcaller%3Dc1');
+    const back = await screen.findByRole('link', { name: 'Interviews' });
+    expect(back.getAttribute('href')).toBe('/interviews/callers?caller=c1');
+    expect(backTarget(undefined, null, 'iv1')).toBe('/interviews?panel=iv1');
+    expect(backTarget('/interviews/calendar?range=next_week', null, 'iv1')).toBe('/interviews/calendar?range=next_week');
+    // Another site is never a way back.
+    expect(backTarget(undefined, '//evil.test/x', 'iv1')).toBe('/interviews?panel=iv1');
+    expect(backTarget(undefined, 'https://evil.test', 'iv1')).toBe('/interviews?panel=iv1');
+  });
+
+  it('a notes save that fails after leaving the round shows an error toast with Retry, which sends the text', async () => {
+    const action = vi.spyOn(notify, 'action').mockImplementation(() => '');
+    m.getInterview.mockResolvedValue({
+      ...interview(),
+      stageHistory: [
+        { id: 'r1', stage: 'intro', status: 'scheduled', scheduledAt: '2030-01-01T10:00:00Z', note: '' },
+        { id: 'r2', stage: 'tech1', status: 'scheduled', scheduledAt: '2030-01-02T10:00:00Z', note: '' },
+      ],
+    });
+    m.updateInterviewStage.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(interview('Last words'));
+    renderPage('/interview/iv1?stage=r1');
+    const notes = await screen.findByLabelText('Notes for this round');
+    fireEvent.change(notes, { target: { value: 'Last words' } });
+    // Switching rounds unmounts the workspace, whose last save fails.
+    fireEvent.click(screen.getByRole('tab', { name: /Tech/ }));
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
+    const [msg, label, retry] = action.mock.calls[0];
+    expect(msg).toBe("Couldn't save your notes for this round.");
+    expect(label).toBe('Retry');
+    (retry as () => void)();
+    await waitFor(() => expect(m.updateInterviewStage).toHaveBeenCalledTimes(2));
+    expect(m.updateInterviewStage.mock.calls[1].slice(1)).toEqual(['r1', { note: 'Last words' }]);
+    action.mockRestore();
+  });
+
+  it('closing the tab with typed notes not sent yet sends them with keepalive', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+    // The unmount save at the end of the test never settles (the page is gone by then).
+    m.updateInterviewStage.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    const notes = await screen.findByLabelText('Notes for this round');
+    fireEvent.change(notes, { target: { value: 'Typed just now' } });
+    window.dispatchEvent(new Event('pagehide'));
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain('/interviews/iv1/stages/r1');
+    expect(init).toMatchObject({ method: 'PATCH', keepalive: true, body: JSON.stringify({ note: 'Typed just now' }) });
+    fetchSpy.mockRestore();
   });
 });

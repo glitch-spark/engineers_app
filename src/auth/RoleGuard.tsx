@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from './useAuth';
+import NotFound from '../components/NotFound';
 
 // Staff and interview managers share these routes; admins have no path restriction.
 const STAFF_ALLOWED = [
@@ -31,7 +32,8 @@ export function RoleGuard({ children }: { children: ReactNode }) {
 
   if (user.role !== 'admin') {
     const allowed = STAFF_ALLOWED.some((p) => pathname === p || pathname.startsWith(p + '/'));
-    if (!allowed) return <Navigate to="/dashboard" replace />;
+    // An old link to an admin page: say why it doesn't open instead of silently landing on Home.
+    if (!allowed) return <NotFound kind="denied" />;
   }
 
   return <>{children}</>;

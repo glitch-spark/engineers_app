@@ -57,7 +57,7 @@ export default function SettingsDrawer({ open, onClose }: { open: boolean; onClo
       void mutate((k) => Array.isArray(k) && ['jobs-settings', 'jobs-rows', 'jobs-table'].includes(k[0]));
       onClose();
     } catch (e) {
-      setError(messageOf(e, 'Could not save settings'));
+      setError(messageOf(e, "Couldn't save settings"));
     } finally {
       setSaving(false);
     }

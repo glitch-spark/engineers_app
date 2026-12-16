@@ -1,13 +1,16 @@
 import useSWR from 'swr';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Loader2, Trophy } from 'lucide-react';
+import { Trophy } from 'lucide-react';
 import * as api from '../api/endpoints';
 import type { ConsolidatedLeaderboard, ConsolidatedLeaderboardUser, InterviewStageBreakdownItem } from '../api/endpoints';
 import { useAuth } from '../auth/useAuth';
 import NameWithAvatar from '../components/NameWithAvatar';
 import PageHeader from '../components/PageHeader';
-import { Delta, RankChip, TargetCell, MiniTrend, fmtConversion } from '../lib/leaderboardUI';
+import { SkeletonCard, SkeletonTable } from '../components/LoadingSpinner';
+import { ErrorState, RefreshSpinner } from '../components/states';
+import { useDataFor } from '../lib/useDataFor';
+import { Delta, RankChip, TargetCell, MiniTrend, TrendLegend, fmtConversion } from '../lib/leaderboardUI';
 
 type SortKey = 'bids' | 'interviews' | 'conversion';
 
@@ -30,15 +33,21 @@ export default function LeaderboardPage() {
 
   const [sortKey, setSortKey] = useState<SortKey>('conversion');
 
-  const { data, isLoading, error } = useSWR(
-    ['leaderboard-consolidated', range],
+  // A range switch keeps the last table on screen (dimmed, busy) until the new one is in.
+  const key = ['leaderboard-consolidated', range] as const;
+  const { data: kept, isLoading, isValidating, error, mutate } = useSWR(
+    key,
     () => api.getLeaderboardConsolidated(range),
-    { revalidateOnFocus: false },
+    { revalidateOnFocus: false, keepPreviousData: true },
   );
+  // The kept table is the previous range's: after a failed switch show the error, not those numbers under this range.
+  const current = useDataFor(key, kept);
+  const data = error && !current ? undefined : kept;
+  const refreshing = !!data && isLoading;
 
   const sortedUsers = useMemo(() => {
     const users = data?.users ?? [];
-    return [...users].sort((a, b) => {
+    return users.toSorted((a, b) => {
       // conversion sort: qualifiers first
       if (sortKey === 'conversion') {
         if (a.qualifiesConversion !== b.qualifiesConversion) return a.qualifiesConversion ? -1 : 1;
@@ -54,39 +63,43 @@ export default function LeaderboardPage() {
       <PageHeader
         title="Leaderboard"
         action={
-          <div className="segmented" role="group" aria-label="Date range">
-            {RANGES.map((r) => (
-              <button
-                key={r.value}
-                type="button"
-                aria-pressed={range === r.value}
-                onClick={() => setRange(r.value)}
-                className={
-                  'segmented-btn ' +
-                  (range === r.value ? 'segmented-btn-active' : '')
-                }
-              >
-                {r.label}
-              </button>
-            ))}
+          <div className="flex items-center gap-2">
+            {refreshing && <RefreshSpinner label="Loading the leaderboard…" />}
+            <div className="segmented" role="group" aria-label="Date range">
+              {RANGES.map((r) => (
+                <button
+                  key={r.value}
+                  type="button"
+                  aria-pressed={range === r.value}
+                  onClick={() => setRange(r.value)}
+                  className={
+                    'segmented-btn ' +
+                    (range === r.value ? 'segmented-btn-active' : '')
+                  }
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
           </div>
         }
       />
 
-      {error && (
-        <div role="alert" className="alert-error text-sm text-red-700">
-          Failed to load leaderboard.
-        </div>
+      {error && !data && (
+        <ErrorState title="Couldn't load the leaderboard" error={error} onRetry={() => void mutate()} retrying={isValidating} />
       )}
 
-      {(isLoading || !data) && !error && (
-        <div role="status" className="panel p-4 flex items-center gap-2 text-sm text-muted">
-          <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Loading…
+      {!data && !error && (
+        <div className="space-y-6" role="status" aria-label="Loading the leaderboard">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <SkeletonCard /><SkeletonCard /><SkeletonCard />
+          </div>
+          <div className="panel p-4"><SkeletonTable rows={6} /></div>
         </div>
       )}
 
       {data && (
-        <>
+        <div className="refresh-region space-y-6" aria-busy={refreshing || undefined}>
           {/* Champion cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <TailorBidderChampionCard users={data.users} showPlanTailor={range === 'week'} />
@@ -121,7 +134,10 @@ export default function LeaderboardPage() {
                     <ColHeader label="Bids" active={sortKey === 'bids'} onClick={() => setSortKey('bids')} />
                     <ColHeader label="Interviews" active={sortKey === 'interviews'} onClick={() => setSortKey('interviews')} />
                     <ColHeader label="Conversion" active={sortKey === 'conversion'} onClick={() => setSortKey('conversion')} />
-                    <th scope="col" className="px-4 py-2 text-center text-xs uppercase tracking-wide">Trend (8w)</th>
+                    <th scope="col" className="px-4 py-2 text-center text-xs uppercase tracking-wide">
+                      Trend (8 weeks)
+                      <div className="mt-0.5 text-micro text-muted"><TrendLegend /></div>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="row-divider">
@@ -130,12 +146,16 @@ export default function LeaderboardPage() {
                   )}
                   {sortedUsers.map((u, idx) => {
                     const isMe = u.userId === user?.id;
+                    // Sorted by conversion, people under the minimum bids are listed after the ranked ones, unnumbered.
+                    const unranked = sortKey === 'conversion' && !u.qualifiesConversion;
                     return (
                       <tr key={u.userId} className={'table-row ' + (isMe ? 'table-row-me' : '')}>
-                        <td className="px-4 py-2 text-center text-body">{idx + 1}</td>
+                        <td className="px-4 py-2 text-center text-body tabular-nums">
+                          {unranked ? <><span aria-hidden className="text-faint">—</span><span className="sr-only">not ranked</span></> : idx + 1}
+                        </td>
                         <td className="px-4 py-2 text-strong">
                           <NameWithAvatar name={u.name} imageUrl={u.image} />
-                          {isMe && <span className="ml-2 text-[10px] uppercase tracking-wider text-sky-700 dark:text-sky-400 font-semibold">you</span>}
+                          {isMe && <span className="ml-2 text-micro uppercase tracking-wider text-sky-700 dark:text-sky-400 font-semibold">you</span>}
                         </td>
                         <MetricCell
                           value={u.bids}
@@ -160,9 +180,9 @@ export default function LeaderboardPage() {
                           {u.qualifiesConversion ? (
                             <>
                               <span className="font-semibold text-strong">{fmtConversion(u.conversion)}</span>
-                              <div className="text-[10px] text-faint flex items-center justify-end gap-1">
+                              <div className="text-micro text-faint flex items-center justify-end gap-1">
                                 <RankChip rank={u.rank_conversion} />
-                                <Delta cur={u.conversion} prev={u.prevConversion} />
+                                <Delta cur={u.conversion} prev={u.prevConversion} rate />
                               </div>
                             </>
                           ) : (
@@ -181,7 +201,7 @@ export default function LeaderboardPage() {
               </table>
             </div>
           </div>
-        </>
+        </div>
       )}
     </div>
   );
@@ -191,7 +211,7 @@ function ColHeader({ label, active, onClick }: { label: string; active: boolean;
   return (
     <th
       scope="col"
-      aria-sort={active ? 'descending' : 'none'}
+      aria-sort={active ? 'descending' : undefined}
       className={`px-4 py-2 text-right uppercase tracking-wide ${active ? 'text-sky-700 dark:text-sky-400' : 'text-muted'}`}
     >
       <button
@@ -208,7 +228,7 @@ function ColHeader({ label, active, onClick }: { label: string; active: boolean;
 function formatInterviewBreakdown(items?: InterviewStageBreakdownItem[]): string {
   return (items ?? [])
     .filter((x) => x.count > 0)
-    .map((x) => `${x.label}-${x.count}`)
+    .map((x) => `${x.label} ${x.count}`)
     .join(', ');
 }
 
@@ -243,11 +263,11 @@ function MetricCell({
         </>
       )}
       {(canceled ?? 0) > 0 && (
-        <span className="ml-1 text-xs font-semibold text-red-600 dark:text-red-400">
-          / Canceled-{canceled}
+        <span className="ml-1 text-xs font-semibold text-red-700 dark:text-red-400">
+          · {canceled} canceled
         </span>
       )}
-      <div className="text-[10px] flex items-center justify-end gap-1 mt-0.5">
+      <div className="text-micro flex items-center justify-end gap-1 mt-0.5">
         <RankChip rank={rank} />
         {showTarget && !showPlanTailor && <TargetCell value={value} target={target} />}
         {showPlanTailor && (bidsPlan ?? 0) > 0 && (
@@ -263,80 +283,49 @@ function tailorScore(u: ConsolidatedLeaderboardUser): number {
   return u.bidsTailor ?? u.bids ?? 0;
 }
 
-function TailorBidderChampionCard({
-  users,
-  showPlanTailor,
-}: {
-  users: ConsolidatedLeaderboardUser[];
-  showPlanTailor: boolean;
-}) {
-  const tied = useMemo(() => {
-    if (!users.length) return [] as ConsolidatedLeaderboardUser[];
-    const max = Math.max(...users.map(tailorScore));
-    if (max <= 0) return [];
-    return users
-      .filter((u) => tailorScore(u) === max)
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [users]);
+/** The people sharing the top value, A–Z (none when the top is 0). */
+function topTied(users: ConsolidatedLeaderboardUser[], value: (u: ConsolidatedLeaderboardUser) => number) {
+  if (!users.length) return [];
+  const max = Math.max(...users.map(value));
+  if (max <= 0) return [];
+  return users.filter((u) => value(u) === max).toSorted((a, b) => a.name.localeCompare(b.name));
+}
 
+/** One champion card: the top number and who holds it. A tie lists everyone tied; picking a name shows their
+ *  details (the number is the same for all of them). */
+function ChampionCard({ title, tied, empty, children }: {
+  title: string;
+  tied: ConsolidatedLeaderboardUser[];
+  empty: string;
+  children: (winner: ConsolidatedLeaderboardUser) => ReactNode;
+}) {
   const [idx, setIdx] = useState(0);
   const tieKey = tied.map((u) => u.userId).join('|');
   useEffect(() => {
     setIdx(0);
   }, [tieKey]);
-
+  const heading = (
+    <div role="heading" aria-level={2} className="flex items-center gap-2 text-xs text-muted">
+      <Trophy size={12} className="text-amber-600 dark:text-amber-400" aria-hidden /> {title}
+    </div>
+  );
   if (tied.length === 0) {
     return (
       <div className="panel p-4">
-        <div role="heading" aria-level={2} className="flex items-center gap-2 text-xs text-muted">
-          <Trophy size={12} className="text-amber-500" aria-hidden /> Top Tailor Bidder
-        </div>
-        <div className="mt-2 text-sm text-faint italic">No qualifying user yet</div>
+        {heading}
+        <div className="mt-2 text-sm text-muted italic">{empty}</div>
       </div>
     );
   }
-
-  const activeIdx = ((idx % tied.length) + tied.length) % tied.length;
-  const winner = tied[activeIdx];
-  const plan = winner.bidsPlan ?? 0;
-  const tailor = tailorScore(winner);
-
-  const cycle = () => {
-    if (tied.length < 2) return;
-    setIdx((i) => (i + 1) % tied.length);
-  };
-
+  const winner = tied[Math.min(idx, tied.length - 1)];
   return (
     <div className="panel p-4">
-      <div role="heading" aria-level={2} className="flex items-center gap-2 text-xs text-muted">
-        <Trophy size={12} className="text-amber-500" aria-hidden /> Top Tailor Bidder
-        {tied.length > 1 && (
-          <span className="text-[10px] text-faint">· click total to switch</span>
-        )}
-      </div>
-      <button
-        type="button"
-        onClick={cycle}
-        disabled={tied.length < 2}
-        className={`mt-2 text-left text-2xl font-bold text-strong tabular-nums leading-tight rounded-md -ml-1 px-1 ${
-          tied.length > 1
-            ? 'cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors'
-            : 'cursor-default'
-        }`}
-        title={tied.length > 1 ? 'Click to show next tied tailor bidder' : undefined}
-      >
-        {showPlanTailor ? (
-          <>
-            Tailor {tailor}
-            <span className="text-base font-medium text-muted"> / Plan {plan}</span>
-          </>
-        ) : (
-          tailor
-        )}
-      </button>
+      {heading}
+      <div className="mt-2 text-2xl font-bold text-strong tabular-nums leading-tight">{children(winner)}</div>
+      {tied.length > 1 && <p className="mt-1 text-xs text-muted">{`Tied: ${tied.length} people`}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {tied.map((u, i) => {
-          const focused = i === activeIdx;
+        {tied.length === 1 ? <NameWithAvatar name={winner.name} imageUrl={winner.image} size="sm" /> : tied.map((u, i) => {
+          const focused = u === winner;
           return (
             <button
               key={u.userId}
@@ -345,10 +334,10 @@ function TailorBidderChampionCard({
               className={`rounded-md px-1 py-0.5 transition-colors ${
                 focused
                   ? 'ring-1 ring-sky-500 bg-sky-50 dark:bg-sky-950/40'
-                  : 'opacity-60 hover:opacity-100 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
               }`}
               aria-pressed={focused}
-              title={focused ? u.name : `Show ${u.name}`}
+              title={focused ? u.name : `Show ${u.name}'s details`}
             >
               <NameWithAvatar name={u.name} imageUrl={u.image} size="sm" />
             </button>
@@ -356,192 +345,53 @@ function TailorBidderChampionCard({
         })}
       </div>
     </div>
+  );
+}
+
+function TailorBidderChampionCard({ users, showPlanTailor }: { users: ConsolidatedLeaderboardUser[]; showPlanTailor: boolean }) {
+  const tied = useMemo(() => topTied(users, tailorScore), [users]);
+  return (
+    <ChampionCard title="Top tailor bidder" tied={tied} empty="No qualifying user yet">
+      {(w) => (showPlanTailor ? (
+        <>
+          Tailor {tailorScore(w)}
+          <span className="text-base font-medium text-muted"> / Plan {w.bidsPlan ?? 0}</span>
+        </>
+      ) : tailorScore(w))}
+    </ChampionCard>
   );
 }
 
 function InterviewChampionCard({ users }: { users: ConsolidatedLeaderboardUser[] }) {
-  const tied = useMemo(() => {
-    if (!users.length) return [] as ConsolidatedLeaderboardUser[];
-    const max = Math.max(...users.map((u) => u.interviews));
-    if (max <= 0) return [];
-    return users
-      .filter((u) => u.interviews === max)
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [users]);
-
-  const [idx, setIdx] = useState(0);
-  const tieKey = tied.map((u) => u.userId).join('|');
-  useEffect(() => {
-    setIdx(0);
-  }, [tieKey]);
-
-  if (tied.length === 0) {
-    return (
-      <div className="panel p-4">
-        <div role="heading" aria-level={2} className="flex items-center gap-2 text-xs text-muted">
-          <Trophy size={12} className="text-amber-500" aria-hidden /> Top interviewer
-        </div>
-        <div className="mt-2 text-sm text-faint italic">No qualifying user yet</div>
-      </div>
-    );
-  }
-
-  const activeIdx = ((idx % tied.length) + tied.length) % tied.length;
-  const winner = tied[activeIdx];
-  const breakdownText = formatInterviewBreakdown(winner.interviewBreakdown);
-  const canceled = winner.interviewsCanceled ?? 0;
-
-  const cycle = () => {
-    if (tied.length < 2) return;
-    setIdx((i) => (i + 1) % tied.length);
-  };
-
+  const tied = useMemo(() => topTied(users, (u) => u.interviews), [users]);
   return (
-    <div className="panel p-4">
-      <div role="heading" aria-level={2} className="flex items-center gap-2 text-xs text-muted">
-        <Trophy size={12} className="text-amber-500" aria-hidden /> Top interviewer
-        {tied.length > 1 && (
-          <span className="text-[10px] text-faint">· click total to switch</span>
-        )}
-      </div>
-      <button
-        type="button"
-        onClick={cycle}
-        disabled={tied.length < 2}
-        className={`mt-2 text-left text-2xl font-bold text-strong tabular-nums leading-tight rounded-md -ml-1 px-1 ${
-          tied.length > 1
-            ? 'cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors'
-            : 'cursor-default'
-        }`}
-        title={tied.length > 1 ? 'Click to show next tied interviewer' : undefined}
-      >
-        {winner.interviews}
-        {breakdownText && (
-          <span className="text-sm font-medium text-muted">
-            ({breakdownText})
-          </span>
-        )}
-        {canceled > 0 && (
-          <span className="ml-1 text-sm font-semibold text-red-600 dark:text-red-400">
-            / Canceled-{canceled}
-          </span>
-        )}
-      </button>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        {tied.map((u, i) => {
-          const focused = i === activeIdx;
-          return (
-            <button
-              key={u.userId}
-              type="button"
-              onClick={() => setIdx(i)}
-              className={`rounded-md px-1 py-0.5 transition-colors ${
-                focused
-                  ? 'ring-1 ring-sky-500 bg-sky-50 dark:bg-sky-950/40'
-                  : 'opacity-60 hover:opacity-100 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-              }`}
-              aria-pressed={focused}
-              title={focused ? u.name : `Show ${u.name}`}
-            >
-              <NameWithAvatar name={u.name} imageUrl={u.image} size="sm" />
-            </button>
-          );
-        })}
-      </div>
-    </div>
+    <ChampionCard title="Top interviewer" tied={tied} empty="No qualifying user yet">
+      {(w) => {
+        const breakdownText = formatInterviewBreakdown(w.interviewBreakdown);
+        const canceled = w.interviewsCanceled ?? 0;
+        return (
+          <>
+            {w.interviews}
+            {breakdownText && <span className="ml-1 text-sm font-medium text-muted">({breakdownText})</span>}
+            {canceled > 0 && <span className="ml-1 text-sm font-semibold text-red-700 dark:text-red-400">· {canceled} canceled</span>}
+          </>
+        );
+      }}
+    </ChampionCard>
   );
 }
 
-function ConversionChampionCard({
-  users,
-  minBids,
-}: {
-  users: ConsolidatedLeaderboardUser[];
-  minBids: number;
-}) {
-  const tied = useMemo(() => {
-    const qualified = users.filter((u) => u.qualifiesConversion);
-    if (!qualified.length) return [] as ConsolidatedLeaderboardUser[];
-    const max = Math.max(...qualified.map((u) => u.conversion));
-    if (max <= 0) return [];
-    return qualified
-      .filter((u) => u.conversion === max)
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [users]);
-
-  const [idx, setIdx] = useState(0);
-  const tieKey = tied.map((u) => u.userId).join('|');
-  useEffect(() => {
-    setIdx(0);
-  }, [tieKey]);
-
-  if (tied.length === 0) {
-    return (
-      <div className="panel p-4">
-        <div role="heading" aria-level={2} className="flex items-center gap-2 text-xs text-muted">
-          <Trophy size={12} className="text-amber-500" aria-hidden /> Top conversion
-        </div>
-        <div className="mt-2 text-sm text-faint italic">
-          No qualifying user yet ({minBids}+ bids needed)
-        </div>
-      </div>
-    );
-  }
-
-  const activeIdx = ((idx % tied.length) + tied.length) % tied.length;
-  const winner = tied[activeIdx];
-
-  const cycle = () => {
-    if (tied.length < 2) return;
-    setIdx((i) => (i + 1) % tied.length);
-  };
-
+function ConversionChampionCard({ users, minBids }: { users: ConsolidatedLeaderboardUser[]; minBids: number }) {
+  const tied = useMemo(() => topTied(users.filter((u) => u.qualifiesConversion), (u) => u.conversion), [users]);
   return (
-    <div className="panel p-4">
-      <div role="heading" aria-level={2} className="flex items-center gap-2 text-xs text-muted">
-        <Trophy size={12} className="text-amber-500" aria-hidden /> Top conversion
-        {tied.length > 1 && (
-          <span className="text-[10px] text-faint">· click total to switch</span>
-        )}
-      </div>
-      <button
-        type="button"
-        onClick={cycle}
-        disabled={tied.length < 2}
-        className={`mt-2 text-left text-2xl font-bold text-strong tabular-nums leading-tight rounded-md -ml-1 px-1 ${
-          tied.length > 1
-            ? 'cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors'
-            : 'cursor-default'
-        }`}
-        title={tied.length > 1 ? 'Click to show next tied conversion leader' : undefined}
-      >
-        {fmtConversion(winner.conversion)}
-        <span className="ml-1.5 text-sm font-medium text-muted">
-          ({winner.interviews}/{winner.bids})
-        </span>
-      </button>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        {tied.map((u, i) => {
-          const focused = i === activeIdx;
-          return (
-            <button
-              key={u.userId}
-              type="button"
-              onClick={() => setIdx(i)}
-              className={`rounded-md px-1 py-0.5 transition-colors ${
-                focused
-                  ? 'ring-1 ring-sky-500 bg-sky-50 dark:bg-sky-950/40'
-                  : 'opacity-60 hover:opacity-100 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-              }`}
-              aria-pressed={focused}
-              title={focused ? u.name : `Show ${u.name}`}
-            >
-              <NameWithAvatar name={u.name} imageUrl={u.image} size="sm" />
-            </button>
-          );
-        })}
-      </div>
-    </div>
+    <ChampionCard title="Top conversion" tied={tied} empty={`No qualifying user yet (${minBids}+ bids needed)`}>
+      {(w) => (
+        <>
+          {fmtConversion(w.conversion)}
+          <span className="ml-1.5 text-sm font-medium text-muted">({w.interviews}/{w.bids})</span>
+        </>
+      )}
+    </ChampionCard>
   );
 }
 
@@ -604,7 +454,7 @@ function StatBlock({
   const breakdownText = formatInterviewBreakdown(breakdown);
   return (
     <div>
-      <div className="text-[11px] uppercase tracking-wide text-sky-700 dark:text-sky-400/80">{label}</div>
+      <div className="text-micro uppercase tracking-wide text-sky-700 dark:text-sky-400">{label}</div>
       <div className="text-xl font-bold tabular-nums">
         {showPlanTailor ? (
           <span className="text-strong">
@@ -618,20 +468,20 @@ function StatBlock({
               <span className="text-sm font-medium text-muted">({breakdownText})</span>
             )}
             {!isConversion && (canceled ?? 0) > 0 && (
-              <span className="ml-1 text-sm font-semibold text-red-600 dark:text-red-400">
-                / Canceled-{canceled}
+              <span className="ml-1 text-sm font-semibold text-red-700 dark:text-red-400">
+                · {canceled} canceled
               </span>
             )}
           </>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted mt-0.5">
+      <div className="flex flex-wrap items-center gap-2 text-micro text-muted mt-0.5">
         {rank && <span className="font-semibold text-body">#{rank}</span>}
         {!isConversion && !showPlanTailor && target && target > 0 && <TargetCell value={value} target={target} />}
         {showPlanTailor && (bidsPlan ?? 0) > 0 && (
           <TargetCell value={bidsTailor ?? 0} target={bidsPlan ?? 0} />
         )}
-        <Delta cur={value} prev={prev} />
+        <Delta cur={value} prev={prev} rate={isConversion} />
       </div>
     </div>
   );

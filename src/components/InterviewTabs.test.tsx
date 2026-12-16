@@ -19,11 +19,11 @@ describe('InterviewTabs', () => {
 
   it('goes to Manage callers plain: no date or stage keys', () => {
     renderAt('/interviews?range=next_week&q=acme&stage=intro');
-    expect(href('Manage callers')).toBe('/interviews/callers/list');
+    expect(href('Manage callers')).toBe('/interviews/callers/manage');
   });
 
   it('goes back from Manage callers plain too', () => {
-    renderAt('/interviews/callers/list');
+    renderAt('/interviews/callers/manage');
     expect(href('Self interviews')).toBe('/interviews');
     expect(href('Caller interviews')).toBe('/interviews/callers');
   });

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { InterviewRoundRow } from '../../api/endpoints';
-import { eventClass, eventStatusSuffix, toEvents, type RoundEvent } from './calendarShared';
+import { eventClass, eventLabel, eventStatusSuffix, isRejected, toEvents, type RoundEvent } from './calendarShared';
 import CalendarAgenda from './CalendarAgenda';
 
 afterEach(cleanup);
@@ -23,14 +23,21 @@ describe('calendar chips', () => {
     expect(eventStatusSuffix(e)).toBe(' · Canceled');
   });
 
-  it('a rejected round keeps its red edge on both calendars; a scheduled one has no mark', () => {
+  it('a rejected round is marked by an icon and text, not a red edge that a caller hue could match', () => {
     const [rejected] = toEvents([row({ status: 'rejected' })], 'UTC');
-    expect(eventClass(rejected)).toContain('border-l-red-500');
-    expect(eventClass(asCaller(rejected))).toContain('border-l-red-500');
+    expect(isRejected(rejected.row)).toBe(true);
+    expect(eventClass(asCaller(rejected))).not.toContain('red');
     expect(eventStatusSuffix(rejected)).toBe(' · Rejected');
     const [scheduled] = toEvents([row()], 'UTC');
     expect(eventStatusSuffix(scheduled)).toBe('');
     expect(eventClass(scheduled)).not.toContain('line-through');
+  });
+});
+
+describe('eventLabel', () => {
+  it('names the day, the time and the round, so a screen reader knows when it is', () => {
+    const [e] = toEvents([row({ status: 'canceled' })], 'UTC');
+    expect(eventLabel(e)).toBe('Thursday, Dec 10, 5:30 PM, Lumen Health · Intro · Canceled');
   });
 });
 

@@ -43,6 +43,15 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('CallersDirectory', () => {
+  it('a failed round-count load says so with Retry instead of showing dashes', async () => {
+    m.getCallerOverview.mockRejectedValueOnce(new Error('boom'));
+    renderIt();
+    expect(await screen.findByText(/Couldn't load the round counts/)).toBeTruthy();
+    m.getCallerOverview.mockResolvedValue({});
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText(/Couldn't load the round counts/)).toBeNull());
+  });
+
   it('does not list platform users (People in the app)', async () => {
     renderIt();
     await screen.findByRole('link', { name: 'Omar' });

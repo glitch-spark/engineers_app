@@ -27,10 +27,14 @@ is wrong.
 | A late block's place | `SlotSkeleton label` keeps one line of height while it loads | `src/components/states.tsx` |
 | Week navigator | `WeekStepper label onPrev onNext canNext onThisWeek loading` (arrows stay focusable while `loading`) | `src/components/WeekStepper.tsx` |
 | Avatar | `Avatar` / `NameWithAvatar` | `src/components/NameWithAvatar.tsx` |
-| Dialog props | `Modal`: `busy`, `footer`, `initialFocus`, `fallbackFocus`. `SidePanel`: `dirty`, `busy`, `cancelLabel` (a footer Cancel that goes through the same dirty guard as the X), `footer` (a node, or a function receiving that Cancel button), `flushTop` (starts at the screen top, no top bar) | `src/components/` |
+| Dialog props | `Modal`: `busy`, `footer`, `initialFocus`, `fallbackFocus`. `SidePanel`: `dirty`, `busy`, `cancelLabel` (a footer Cancel that goes through the same dirty guard as the X; `cancelSize="sm"` next to `btn-sm` buttons), `footer` (a node, or a function receiving that Cancel button), `flushTop` (starts at the screen top, no top bar) | `src/components/` |
 | Form dialog that guards typed work | `const [requestClose, discardDialog] = useModalDiscardGuard(dirty, close, { open, busy })`: pass `requestClose` to `Modal onClose` and Cancel | `src/components/useModalDiscardGuard.tsx` (the Jobs panel's page-level guard is `jobScraper/useDiscardGuard`) |
 | Confirm options | `useConfirmDialog` returns `[confirm, dialog, dismiss]`; options `action` (what keeps it open and busy and shows a failure), `tone`, `fallbackFocus`, `disabledReason` | `src/components/useConfirmDialog.tsx` |
 | Control props | `Segmented`: `size`, `disabled`, `hideLabel`; `Switch`: `disabled`, `hideLabel`; `Select`: `invalid`; `CountrySelect`: `disabled`; `MultiSelect`: `unknownLabel`; `Pagination`: `loading` (keep it mounted while the next page loads, also after a failure) | `src/components/` |
+| Unsaved work on a page | `useUnsavedGuard(dirty)`: warns on tab close/reload **and** asks "Leave without saving?" before any in-app link to another page (one app-wide `useBlocker` in `LeaveGuardProvider`, mounted in `main.tsx`; needs the data router). Query-string changes aren't blocked: guard in-page discards with `useModalDiscardGuard` / `SidePanel dirty` | `src/components/LeaveGuard.tsx` |
+| Raw server or AI error text | `ErrorDetails`: a plain message, the raw text only inside a native "Details" disclosure (never as the main message) | `src/components/jobApplies/ErrorDetails.tsx` |
+| Missing or off-limits page | `NotFound` (`kind="missing"` for unknown URLs, `"denied"` from `RoleGuard`) — never a silent redirect to Home | `src/components/NotFound.tsx` |
+| Menu below md | `MobileNav` (modal `<dialog>` drawer, labels visible) opened from the Topbar menu button; at md+ the `Sidebar`. Both render `NavSections` | `src/components/MobileNav.tsx`, `Sidebar.tsx` |
 | Kept data after `keepPreviousData` | New pages use `useDataFor(key, data)` to tie data to the asked key (older pages tag the response; don't copy that). It says whether `data` answers the asked key. Show the error state when a request failed and it doesn't: never last week's data under this week's label | `src/lib/useDataFor.ts` |
 
 The component classes in `src/index.css` live in `@layer components`, so a Tailwind utility on the same element
@@ -39,6 +43,8 @@ The component classes in `src/index.css` live in `@layer components`, so a Tailw
 ## 2. Colour and theme
 
 - Violet is allowed for the job-role tag only (`badge-role`).
+- Caller colours (`src/lib/callerColors.ts`) are the one other exception: a per-person hue on calendar chips, always
+  shown with the caller's initials/name, never as a status. Status on those chips is an icon or text, not a red edge.
 - Neutrals are **zinc**; the accent is **sky**. Status only: emerald (good/done), amber (warning/pending),
   red (error/destructive). Do not use `gray-*`, `slate-*`, `blue-*`, `indigo-*` or raw hex colours in components.
 - Every light colour class has a `dark:` partner. The primary button inverts in dark mode (light fill, dark text).
@@ -49,7 +55,8 @@ The component classes in `src/index.css` live in `@layer components`, so a Tailw
 ## 3. Type and copy
 
 - Page title: `PageHeader` only (`page-title`). Section: `section-title`. Card: `card-title`. Labels: `form-label`.
-  Help text: `hint`. Use the Tailwind scale (`text-xs`…`text-2xl`, `text-micro` for 11 px); no `text-[13px]`.
+  Help text: `hint`. Use the Tailwind scale (`text-xs`…`text-2xl`, `text-micro` for 11 px); no `text-[13px]`. The
+  scale is in rem (tailwind.config.cjs), so the reader's browser font size scales the whole app.
 - **Sentence case** everywhere: titles, buttons, labels, menu items, column headers ("Change password", not
   "Change Password"). Table headers are written in sentence case in code; CSS uppercases `thead`.
 - One verb per action: **Delete** destroys a record, **Remove** takes something out of a list, **Cancel** abandons
@@ -110,6 +117,8 @@ The component classes in `src/index.css` live in `@layer components`, so a Tailw
 
 - `Modal` for short, focused tasks; `SidePanel` for viewing or editing a record next to the list; full pages for long
   multi-step work. Never stack more than two layers.
+- Leaving a page with unsaved work is covered app-wide by `useUnsavedGuard(dirty)`: call it with the page's dirty
+  flag, don't add another route blocker.
 - Ask before discarding typed work: `SidePanel dirty` and, for `Modal` forms, `useModalDiscardGuard` (Escape, backdrop, X
   and Cancel all ask); never `window.confirm`. Use `cancelLabel` in a SidePanel instead of a hand-made Cancel.
 - Focus moves into the dialog on open, stays trapped inside, Escape closes the top layer only, and focus returns to
@@ -155,7 +164,8 @@ The component classes in `src/index.css` live in `@layer components`, so a Tailw
 ## 10. Accessibility checklist (every change)
 
 - Icon-only buttons: `aria-label` (and `title` for mouse users). Decorative icons: `aria-hidden`.
-- Visible focus on every interactive element; never remove the outline without a replacement.
+- Visible focus on every interactive element; never remove the outline without a replacement. A ring replacement is
+  solid `ring-sky-600 dark:ring-sky-400` (translucent rings fall under the 3:1 contrast WCAG 1.4.11 asks for).
 - Async status changes are announced (`role="status"` / `aria-live="polite"`), errors with `role="alert"`.
 - Keyboard: everything clickable is reachable and works with Enter/Space; Escape closes the top layer.
 

@@ -8,6 +8,7 @@ import ModelSelect from '../components/ModelSelect';
 import Button from '../components/Button';
 import { EmptyState, ErrorState } from '../components/states';
 import { useConfirmDialog } from '../components/useConfirmDialog';
+import { useUnsavedGuard } from '../components/profiles/recordFields';
 import { useModelChoice } from '../lib/useModelChoice';
 import { useAsyncAction } from '../lib/useAsyncAction';
 import { useAuth } from '../auth/useAuth';
@@ -150,6 +151,8 @@ export default function ResumeGeneratorPage() {
   const fid = useId();
   const [generateCoverLetter, setGenerateCoverLetter] = useState(false);
   const [coverLetterHook, setCoverLetterHook] = useState('');
+  // A pasted job description not queued yet: leaving the page or closing the tab asks first.
+  useUnsavedGuard(!!jobDescription.trim());
   const resumeModel = useModelChoice('resume');
   const coverLetterModel = useModelChoice('cover_letter');
   // Collapsed by default after picking — long list eats vertical space.
@@ -291,7 +294,7 @@ export default function ResumeGeneratorPage() {
       setQueueFailures(
         eligible.flatMap((id, i) => {
           const r = results[i];
-          return r.status === 'rejected' ? [`${nameOf(id)}: ${friendlyMessage(r.reason, 'it could not be queued.')}`] : [];
+          return r.status === 'rejected' ? [`${nameOf(id)}: ${friendlyMessage(r.reason, "it couldn't be queued.")}`] : [];
         }),
       );
       if (ok === 0) notify.error(`Couldn't queue ${plural(failedIds.length, 'resume')}. Your job description is kept; try again.`);

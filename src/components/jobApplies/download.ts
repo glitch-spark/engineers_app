@@ -14,6 +14,6 @@ export async function saveResumesAcross(parts: { runId: string; body: api.JobApp
     if (downloaded) notify.success(`Downloaded ${downloaded} resume${downloaded === 1 ? '' : 's'}${left}`);
     else notify.info(`No resume to download${left}`);
   } catch (err) {
-    notify.error(err, 'Could not download the resumes');
+    notify.error(err, "Couldn't download the resumes");
   }
 }

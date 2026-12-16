@@ -6,6 +6,7 @@ import type { CallerTeam, TeamTestResult } from '../../api/endpoints';
 import Button from '../../components/Button';
 import { ErrorState } from '../../components/states';
 import { useAsyncAction } from '../../lib/useAsyncAction';
+import { friendlyMessage } from '../../lib/notify';
 import { useCallers } from '../../lib/useCallers';
 import CallerTeamPanel, { TEAM_TIMEZONES } from './CallerTeamPanel';
 
@@ -18,12 +19,33 @@ const fmtTime = (t: string) => {
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 };
 
+/** Slack's error codes for a failed post, in words a manager can act on. */
+const SLACK_ERRORS: Record<string, string> = {
+  channel_not_found: 'Channel not found: check the channel ID',
+  not_in_channel: 'The Slack app isn\'t in this channel: invite it',
+  is_archived: 'The channel is archived',
+  invalid_auth: 'Slack isn\'t connected any more: reconnect it',
+  not_authed: 'Slack isn\'t connected any more: reconnect it',
+  token_revoked: 'Slack isn\'t connected any more: reconnect it',
+  account_inactive: 'Slack isn\'t connected any more: reconnect it',
+  missing_scope: 'The Slack app lacks permission to post',
+  restricted_action: 'This workspace doesn\'t allow the app to post here',
+  ratelimited: 'Slack is busy: try again in a minute',
+};
+
+export function slackErrorText(code: string | null | undefined): string {
+  const fallback = "Slack didn't accept the post";
+  if (!code) return fallback;
+  // Any other snake_case code is still a code, not a sentence.
+  return SLACK_ERRORS[code] ?? (/^[a-z_]+$/.test(code) ? fallback : friendlyMessage(code, fallback));
+}
+
 function TestPill({ r }: { r?: TeamTestResult }) {
   if (!r) return <span className="badge badge-neutral">not tested</span>;
   return r.ok ? (
     <span className="badge badge-success gap-1"><Check size={12} aria-hidden />works</span>
   ) : (
-    <span className="badge badge-danger gap-1 break-all"><X size={12} className="shrink-0" aria-hidden />{r.error ?? 'unknown error'}</span>
+    <span className="badge badge-danger gap-1 break-words"><X size={12} className="shrink-0" aria-hidden />{slackErrorText(r.error)}</span>
   );
 }
 

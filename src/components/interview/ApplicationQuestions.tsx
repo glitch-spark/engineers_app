@@ -118,7 +118,11 @@ function CopyBlock({ text, label, done, className = '', children }: {
       }`}>
         {copied ? 'Copied ✓' : 'Click to copy'}
       </span>
-      <button type="button" className="sr-only" aria-label={`Copy ${label}`}>Copy</button>
+      {/* For keyboard users: hidden until focused, then shown in the corner (not-sr-only drops the padding: put it back). */}
+      <button type="button" aria-label={`Copy ${label}`}
+        className="btn-outline btn-sm sr-only focus:not-sr-only focus:absolute focus:bottom-2 focus:right-2 focus:px-2 focus:py-1">
+        Copy
+      </button>
     </div>
   );
 }

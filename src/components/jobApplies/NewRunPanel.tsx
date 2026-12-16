@@ -150,7 +150,7 @@ export default function NewRunPanel() {
           if (cancelled) return;
           setPreview(res.total ? { state: 'ok', data: res } : { state: 'error', message: 'No job rows with a URL were found.' });
         } catch (err) {
-          if (!cancelled) setPreview({ state: 'error', message: err instanceof Error ? err.message : 'Could not read the sheet.' });
+          if (!cancelled) setPreview({ state: 'error', message: err instanceof Error ? err.message : "Couldn't read the sheet." });
         }
       },
       sourceKind === 'gsheet' ? 600 : 0,
@@ -199,8 +199,8 @@ export default function NewRunPanel() {
       notify.success(`Checking ${res.total} jobs`);
       navigate(`/job-applies/${res.runId}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not start the run.');
-      notify.error(err, 'Could not start checking the jobs');
+      setError(err instanceof Error ? err.message : "Couldn't start the run.");
+      notify.error(err, "Couldn't start checking the jobs");
     } finally {
       setSubmitting(false);
     }

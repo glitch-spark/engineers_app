@@ -1,6 +1,7 @@
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import { INTERVIEW_STATUSES, STATUS_DOT } from '../../lib/stageBadge';
+import { InlineError } from '../../components/states';
 
 /** SWR key prefix of the totals; whatever refreshes the list or calendar after an edit refreshes this too. */
 export const SUMMARY_KEY = 'interview-summary';
@@ -20,13 +21,20 @@ export default function InterviewTotals({
   status: string;
   onStatus: (status: string) => void;
 }) {
-  const { data, error } = useSWR(query ? [SUMMARY_KEY, JSON.stringify(query)] : null, () => api.getInterviewSummary(query!), {
+  const { data, error, isValidating, mutate } = useSWR(query ? [SUMMARY_KEY, JSON.stringify(query)] : null, () => api.getInterviewSummary(query!), {
     keepPreviousData: true,
-    // The list below works without the totals: log the failure once instead of retrying in a loop.
+    // The list below works without the totals: one compact error with Retry instead of retrying in a loop.
     shouldRetryOnError: false,
-    onError: (err) => console.error('Interview totals failed to load', err),
   });
-  if (!query || error) return null;
+  if (!query) return null;
+  // Kept data may belong to other filters: say the totals failed (same height as the row, so nothing jumps).
+  if (error) {
+    return (
+      <div className="panel flex min-h-[4.25rem] items-center px-3 py-2">
+        <InlineError title="Couldn't load the totals" error={error} onRetry={() => void mutate()} retrying={isValidating} />
+      </div>
+    );
+  }
   if (!data) return <div className="skeleton h-[4.25rem] w-full" aria-busy="true" data-testid="interview-totals-loading" />;
   const n = (v: number | undefined) => (v ?? 0).toLocaleString('en-US');
   const tile = 'focus-ring flex min-w-[5.5rem] shrink-0 flex-col items-start rounded-lg border px-3 py-1.5 text-left transition-colors';

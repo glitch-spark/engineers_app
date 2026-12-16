@@ -45,36 +45,58 @@ const renderApp = () =>
   );
 
 describe('AuthContext start-up check', () => {
-  it('a 500 from /auth/me keeps the token and shows Retry', async () => {
-    api.me.mockRejectedValueOnce(new ApiError(500, null, 'HTTP 500')).mockResolvedValueOnce(USER);
+  it('a stored session shows the app at once; /auth/me checks in the background', async () => {
+    let answer!: (u: typeof USER) => void;
+    api.me.mockReturnValueOnce(new Promise((r) => { answer = r; }));
     renderApp();
-
-    const retry = await screen.findByRole('button', { name: 'Retry' });
-    const alert = screen.getByRole('alert');
-    expect(alert.textContent).toContain("Can't reach the server");
-    expect(alert.textContent).not.toContain('HTTP 500');
-    expect(localStorage.getItem(TOKEN_KEY)).toBe('tok');
-    expect(screen.queryByText('login page')).toBeNull();
-
-    fireEvent.click(retry);
+    expect(screen.getByText('app')).toBeTruthy(); // no full-screen spinner while /auth/me is in flight
+    answer(USER);
     expect(await screen.findByText('app')).toBeTruthy();
-    expect(api.me).toHaveBeenCalledTimes(2);
+  });
+
+  it('a 500 from /auth/me with a stored user keeps the app and the token (pages show their own errors)', async () => {
+    api.me.mockRejectedValue(new ApiError(500, null, 'HTTP 500'));
+    renderApp();
+    await Promise.resolve();
+    expect(await screen.findByText('app')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(localStorage.getItem(TOKEN_KEY)).toBe('tok');
   });
 
-  it('a network failure keeps the token too', async () => {
-    api.me.mockRejectedValue(new TypeError('Failed to fetch'));
-    renderApp();
-    expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy();
-    expect(localStorage.getItem(TOKEN_KEY)).toBe('tok');
-  });
+  describe('first visit (a token but no stored user yet)', () => {
+    beforeEach(() => localStorage.removeItem('engineersapp_user'));
 
-  it('someone stuck on a server that keeps failing can still sign out', async () => {
-    api.me.mockRejectedValue(new ApiError(502, null, 'Bad Gateway'));
-    renderApp();
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
-    expect(await screen.findByText('login page')).toBeTruthy();
-    expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
+    it('a 500 keeps the token and shows Retry', async () => {
+      api.me.mockRejectedValueOnce(new ApiError(500, null, 'HTTP 500')).mockResolvedValueOnce(USER);
+      renderApp();
+
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      const alert = screen.getByRole('alert');
+      expect(alert.textContent).toContain("Can't reach the server");
+      expect(alert.textContent).not.toContain('HTTP 500');
+      expect(localStorage.getItem(TOKEN_KEY)).toBe('tok');
+      expect(screen.queryByText('login page')).toBeNull();
+
+      fireEvent.click(retry);
+      expect(await screen.findByText('app')).toBeTruthy();
+      expect(api.me).toHaveBeenCalledTimes(2);
+      expect(localStorage.getItem(TOKEN_KEY)).toBe('tok');
+    });
+
+    it('a network failure keeps the token too', async () => {
+      api.me.mockRejectedValue(new TypeError('Failed to fetch'));
+      renderApp();
+      expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy();
+      expect(localStorage.getItem(TOKEN_KEY)).toBe('tok');
+    });
+
+    it('someone stuck on a server that keeps failing can still sign out', async () => {
+      api.me.mockRejectedValue(new ApiError(502, null, 'Bad Gateway'));
+      renderApp();
+      fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+      expect(await screen.findByText('login page')).toBeTruthy();
+      expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
+    });
   });
 
   it('a 401 clears the token', async () => {

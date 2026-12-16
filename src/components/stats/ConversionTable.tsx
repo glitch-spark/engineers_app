@@ -60,7 +60,19 @@ function toneOf(g: { few: boolean; rate: number | null }, teamRate?: number | nu
 }
 
 /** What the bar colours mean, for under a table. */
-export const rateLegend = (teamRate: number) => `Green = clearly above the team rate (${teamRate}%), red = clearly below, grey = about the same or too few to tell.`;
+export const rateLegend = (teamRate: number) => `▲ green = clearly above the team rate (${teamRate}%), ▼ red = clearly below, grey = about the same or too few to tell.`;
+
+/** The verdict in words and a glyph, so it doesn't rest on the bar's colour alone. */
+function Verdict({ tone }: { tone: Tone }) {
+  if (tone === 'same') return null;
+  const good = tone === 'good';
+  return (
+    <span className={`mr-1 text-micro ${good ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>
+      <span aria-hidden>{good ? '▲' : '▼'}</span>
+      <span className="sr-only">{good ? 'Clearly above the team rate: ' : 'Clearly below the team rate: '}</span>
+    </span>
+  );
+}
 
 /** Rate bar: width relative to the table's highest rate, coloured by the gap to the team rate (user, 2026-11-19). */
 function RateBar({ rate, max, tone }: { rate: number; max: number; tone: Tone }) {
@@ -126,12 +138,13 @@ export default function ConversionTable<T extends RateRow<T> = ConversionGroup>(
             ) : g.label}
             {g.mark && MARK[g.mark]}
           </td>
-          {spec.columns.map((c) => <td key={c.head} className="py-1 pr-3 tabular-nums">{c.cell(g)}</td>)}
-          <td className="whitespace-nowrap py-1 tabular-nums">
+          {spec.columns.map((c) => <td key={c.head} className="py-1 pr-3 text-right tabular-nums">{c.cell(g)}</td>)}
+          <td className="whitespace-nowrap py-1 pr-2 text-right tabular-nums">
             {unrated ? <span className="text-xs text-muted">{unrated}</span> : (
-            <span className="flex items-center gap-2">
+            <span className="flex items-center justify-end gap-2">
               {g.rate != null && showBar(g) && <RateBar rate={g.rate} max={max} tone={toneOf(g, teamRate)} />}
               <span>
+                {g.rate != null && showBar(g) && <Verdict tone={toneOf(g, teamRate)} />}
                 {g.rate == null ? '—' : `${g.rate}%`}
                 {g.few && g.rate != null && (
                   <FewWarning tip={spec.fewTip(g, teamRate)} open={open === id} onToggle={() => setOpen(open === id ? null : id)} />
@@ -153,8 +166,10 @@ export default function ConversionTable<T extends RateRow<T> = ConversionGroup>(
       {above}
       <div className="mt-1 overflow-x-auto">
         <table aria-label={title} className="w-full text-left text-sm">
-          <thead>
-            <tr className="text-xs text-muted">{head.map((h) => <th key={h} className="pb-1 pr-3 font-normal">{h}</th>)}</tr>
+          <thead className="table-head">
+            <tr>{head.map((h, i) => (
+              <th key={h} scope="col" className={`py-1.5 pr-3 font-medium ${i === 0 ? 'pl-1' : 'text-right'}`}>{h}</th>
+            ))}</tr>
           </thead>
           <tbody>
             {rows.map((g) => (

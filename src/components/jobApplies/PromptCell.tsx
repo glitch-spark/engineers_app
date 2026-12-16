@@ -80,7 +80,7 @@ export function PromptCell({
       </div>
       {tag && (
         <span
-          className={`text-[11px] ${tag === 'Suggested' ? 'font-medium text-violet-700 dark:text-violet-300' : 'text-zinc-500'}`}
+          className={`text-micro ${tag === 'Suggested' ? 'font-medium text-sky-700 dark:text-sky-300' : 'text-zinc-600 dark:text-zinc-400'}`}
           title={tag === 'Suggested' ? 'Matches the job’s role' : 'No prompt matches the job’s role'}
         >
           {tag}
@@ -98,7 +98,7 @@ export function UnitDetails({ unit }: { unit: JobApplyPromptOption }) {
     <>
       {unit.hasTemplate === false ? (
         <span
-          className="text-[11px] font-medium text-amber-700 dark:text-amber-400"
+          className="text-micro font-medium text-amber-700 dark:text-amber-300"
           title="Add an HTML template to this resume unit on the profile page to tailor with it"
         >
           No HTML template
@@ -114,7 +114,7 @@ export function UnitDetails({ unit }: { unit: JobApplyPromptOption }) {
           {roles.map((r) => (
             <li
               key={r}
-              className="badge-role px-1.5 text-[11px] font-semibold"
+              className="badge-role px-1.5 text-micro font-semibold"
             >
               {PROMPT_ROLE_LABEL[r]}
             </li>

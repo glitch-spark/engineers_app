@@ -21,5 +21,10 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.{ts,tsx}'],
+    // Node 25 ships its own global `localStorage`, which shadows jsdom's (`localStorage.clear is not a function`).
+    // The flag only exists from Node 22, so older Node gets no flag.
+    poolOptions: {
+      forks: { execArgv: Number(process.versions.node.split('.')[0]) >= 22 ? ['--no-experimental-webstorage'] : [] },
+    },
   },
 });

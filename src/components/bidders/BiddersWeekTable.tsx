@@ -9,7 +9,7 @@ import { usd } from '../../lib/money';
 import { fmtCount } from '../../lib/profileMetrics';
 import { rowMoney, timeColumns, weekCell } from '../../lib/bidderPage';
 import { PayReadNote } from './PayReadNote';
-import { DayCount } from './TeamWeekTable';
+import { DayCount } from './DayCount';
 
 export type SortState<K extends string> = { key: K; dir: 'asc' | 'desc' } | null;
 

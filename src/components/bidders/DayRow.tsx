@@ -1,6 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import * as api from '../../api/endpoints';
-import { FOLDER_TIP } from './TeamWeekTable';
+import { FOLDER_TIP } from './DayCount';
 import { dayParts, timeInZone } from './weekDates';
 
 /** Complete class names (never built at runtime), so Tailwind keeps them without a safelist. */

@@ -227,7 +227,7 @@ describe('JobSidePanel', () => {
   it('profile card: name + status pill, one Bid Track line, file row with PDF ↓', async () => {
     renderPanel(row([tailoredAna]), 'tailored');
     const card = await screen.findByRole('region', { name: 'Ana profile' });
-    expect(within(card).getByRole('heading', { name: 'Ana' }).className).toContain('text-[15px]');
+    expect(within(card).getByRole('heading', { name: 'Ana' }).className).toContain('text-base');
     expect(within(card).getByText('Tailored').className).toContain('rounded-full');
     expect(within(card).getByText(/Not applied yet/).textContent).toBe('Match 70 · Not applied yet'); // Match in the status line
     expect(within(card).getByText('Ana_Acme.pdf')).toBeTruthy();

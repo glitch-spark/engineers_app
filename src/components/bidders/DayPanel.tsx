@@ -285,7 +285,6 @@ export default function DayPanel({
                             href={safeHref(b.jobUrl)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
                             className="inline-flex max-w-full items-start gap-1 text-xs text-muted hover:underline"
                           >
                             <span className="break-all">{b.jobUrl}</span>
@@ -309,7 +308,7 @@ export default function DayPanel({
                           )}
                         </div>
                       </td>}
-                      {!readOnly && <td className="whitespace-nowrap px-2 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
+                      {!readOnly && <td className="whitespace-nowrap px-2 py-1.5 text-right">
                         <button
                           type="button"
                           className="btn-icon text-emerald-700 dark:text-emerald-400"

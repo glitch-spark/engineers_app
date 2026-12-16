@@ -255,3 +255,59 @@ describe('the Generate checkbox (saves on change)', () => {
     expect(box.checked).toBe(true);
   });
 });
+
+const metricsRow = (n: number, bids: number) => ({
+  accountId: `a${n}`, spanWeeks: 4, bids, selfBids: bids, bidderBids: 0, bidsPerWeek: bids / 4,
+  interviews: 0, selfInterviews: 0, callerInterviews: 0, interviewsPerWeek: 0, interviewsPerBid: 0,
+  lastApply: null, firstApply: null, rounds: null, tailorScore: null, matchScore: null,
+});
+
+describe('sorting the Profiles list', () => {
+  it('with every profile on one page, sorts them all and says so', async () => {
+    api.listAccounts.mockResolvedValue({
+      accounts: [profile(1), profile(2)],
+      pagination: { page: 1, limit: 20, total: 2, totalPages: 1, hasPrev: false, hasNext: false },
+    });
+    api.getProfileMetrics.mockResolvedValue({ start: '2026-01-01', end: '2026-01-02', weeks: 'all', rows: [metricsRow(1, 5), metricsRow(2, 9)] });
+    renderPage('/accounts');
+    await screen.findByText('Profile 1');
+    await waitFor(() => expect(screen.getAllByText('5').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole('button', { name: 'Bids' }));
+    const names = () => screen.getAllByRole('link').map((l) => l.textContent).filter((t) => t?.startsWith('Profile '));
+    expect(names()).toEqual(['Profile 2', 'Profile 1']);
+    expect(screen.getByText('Sorted by bids, highest first, across all 2 profiles.').getAttribute('role')).toBe('status');
+    expect(screen.getByRole('columnheader', { name: /Bids/ }).getAttribute('aria-sort')).toBe('descending');
+    fireEvent.click(screen.getByRole('button', { name: /Bids/ }));
+    expect(names()).toEqual(['Profile 1', 'Profile 2']);
+    expect(screen.getByText('Sorted by bids, lowest first, across all 2 profiles.')).toBeTruthy();
+  });
+
+  it('with several pages, offers no sorting (it would order one page only) and says how to get it', async () => {
+    api.listAccounts.mockResolvedValue({ accounts: [profile(1), profile(2)], pagination: pageOf(1) });
+    renderPage('/accounts');
+    await screen.findByText('Profile 1');
+    expect(screen.queryByRole('button', { name: 'Bids' })).toBeNull();
+    expect(screen.getByRole('columnheader', { name: 'Bids' })).toBeTruthy();
+    expect(screen.getByText(/Sorting works when every profile fits on one page/)).toBeTruthy();
+  });
+
+  it('the name is the row\'s one link; the row itself has no click handler', async () => {
+    api.listAccounts.mockResolvedValue({ accounts: [profile(1)], pagination: pageOf(1) });
+    renderPage('/accounts');
+    const link = await screen.findByRole('link', { name: 'Profile 1' });
+    expect(link.getAttribute('href')).toBe('/accounts/a1');
+    fireEvent.click(link.closest('tr')!.querySelector('td:nth-child(2)')!);
+    expect(seen.search).toBe('');
+  });
+
+  it('keeps the pager after a failed page, and a click on that page retries it', async () => {
+    api.listAccounts.mockImplementation((p: { page: number }) => (p.page === 1
+      ? Promise.resolve({ accounts: [profile(1)], pagination: pageOf(1) })
+      : Promise.reject(new TypeError('Failed to fetch'))));
+    renderPage('/accounts');
+    await screen.findByText('Profile 1');
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Profiles pagination' })).getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText("Couldn't load profiles")).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: 'Profiles pagination' })).toBeTruthy();
+  });
+});

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Routes, Route, Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { getJobApplyRun, getScrapeDay, listJobRows, syncJobDay } from './api/endpoints';
 import { ApiError } from './api/client';
@@ -7,32 +7,42 @@ import { AuthGuard } from './auth/AuthGuard';
 import { RoleGuard } from './auth/RoleGuard';
 import AppShell from './components/AppShell';
 import RedirectKeepQuery from './components/RedirectKeepQuery';
+import NotFound from './components/NotFound';
 import { ErrorState, LoadingState } from './components/states';
 import Home from './pages/Home';
 import Login from './pages/Login';
 import Register from './pages/Register';
-import Dashboard from './pages/Dashboard';
-import Accounts from './pages/Accounts';
-import Transactions from './pages/Transactions';
-import Report from './pages/Report';
-import Statistics from './pages/Statistics';
-import Users from './pages/Users';
-import Profile from './pages/Profile';
-import InterviewsPage from './pages/interviews/InterviewsPage';
-import InterviewFocus from './pages/InterviewFocus';
-import Generated from './pages/Generated';
-import Resume from './pages/Resume';
-import ResumePromptEval from './pages/ResumePromptEval';
-import Bidders from './pages/Bidders';
-import AccountEdit from './pages/AccountEdit';
-import SharedPrompts from './pages/SharedPrompts';
-import Jobs from './pages/Jobs';
+// Every signed-in page is its own chunk (the charts, PDF and editor libraries only load where they're used); the
+// sign-in pages and Home stay in the entry chunk. A chunk that vanished after a deploy reloads once (main.tsx).
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Accounts = lazy(() => import('./pages/Accounts'));
+const Transactions = lazy(() => import('./pages/Transactions'));
+const Report = lazy(() => import('./pages/Report'));
+const Statistics = lazy(() => import('./pages/Statistics'));
+const Users = lazy(() => import('./pages/Users'));
+const Profile = lazy(() => import('./pages/Profile'));
+const InterviewsPage = lazy(() => import('./pages/interviews/InterviewsPage'));
+const InterviewFocus = lazy(() => import('./pages/InterviewFocus'));
+const Generated = lazy(() => import('./pages/Generated'));
+const Resume = lazy(() => import('./pages/Resume'));
+const ResumePromptEval = lazy(() => import('./pages/ResumePromptEval'));
+const Bidders = lazy(() => import('./pages/Bidders'));
+const AccountEdit = lazy(() => import('./pages/AccountEdit'));
+const SharedPrompts = lazy(() => import('./pages/SharedPrompts'));
+const Jobs = lazy(() => import('./pages/Jobs'));
+
+/** While a page's code chunk loads: the shell stays, the content area says what is happening. */
+function PageLoading() {
+  return <LoadingState label="Loading page…" />;
+}
 
 function Protected({ children }: { children: React.ReactNode }) {
   return (
     <AuthGuard>
       <RoleGuard>
-        <AppShell>{children}</AppShell>
+        <AppShell>
+          <Suspense fallback={<PageLoading />}>{children}</Suspense>
+        </AppShell>
       </RoleGuard>
     </AuthGuard>
   );
@@ -42,7 +52,9 @@ function Protected({ children }: { children: React.ReactNode }) {
 function Standalone({ children }: { children: React.ReactNode }) {
   return (
     <AuthGuard>
-      <RoleGuard>{children}</RoleGuard>
+      <RoleGuard>
+        <Suspense fallback={<PageLoading />}>{children}</Suspense>
+      </RoleGuard>
     </AuthGuard>
   );
 }
@@ -139,10 +151,11 @@ export default function App() {
       <Toaster
         position="top-center"
         gutter={8}
+        // Look lives in `.app-toast` (src/index.css); icon colours are theme variables so they flip in dark mode.
         toastOptions={{
-          className: '!rounded-xl !border !border-zinc-200 !bg-white !text-sm !text-zinc-800 !shadow-modal dark:!border-zinc-700 dark:!bg-zinc-900 dark:!text-zinc-100',
-          success: { iconTheme: { primary: '#18181b', secondary: '#fafafa' } },
-          error: { iconTheme: { primary: '#dc2626', secondary: '#fafafa' } },
+          className: 'app-toast',
+          success: { iconTheme: { primary: 'var(--toast-icon-ok)', secondary: 'var(--toast-icon-ink)' } },
+          error: { iconTheme: { primary: 'var(--toast-icon-error)', secondary: 'var(--toast-icon-ink)' } },
         }}
       />
       <Routes>
@@ -165,7 +178,9 @@ export default function App() {
       <Route path="/interviews" element={<Protected><InterviewsPage view="list" /></Protected>} />
       <Route path="/interviews/calendar" element={<Protected><InterviewsPage view="calendar" /></Protected>} />
       <Route path="/interviews/callers" element={<Protected><InterviewsPage view="list" callers /></Protected>} />
-      <Route path="/interviews/callers/list" element={<Protected><InterviewsPage view="list" directory /></Protected>} />
+      <Route path="/interviews/callers/manage" element={<Protected><InterviewsPage view="list" directory /></Protected>} />
+      {/* Old name of Manage callers (it was never a list view of the caller rounds). */}
+      <Route path="/interviews/callers/list" element={<RedirectKeepQuery to="/interviews/callers/manage" />} />
       <Route path="/interviews/callers/calendar" element={<Protected><InterviewsPage view="calendar" callers /></Protected>} />
       <Route path="/interviews/live" element={<Navigate to="/interviews/calendar" replace />} />
       <Route path="/interviews/:id" element={<LegacyInterviewRedirect />} />
@@ -190,7 +205,7 @@ export default function App() {
       <Route path="/account" element={<Protected><Profile /></Protected>} />
       <Route path="/profile" element={<RedirectKeepQuery to="/account" />} />
 
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFound />} />
       </Routes>
     </>
   );

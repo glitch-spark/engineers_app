@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { useState, useRef, useEffect, useId } from 'react';
+import { useState, useRef, useEffect, useId, type ReactNode } from 'react';
 import { ChevronDown, LogOut, UserRound } from 'lucide-react';
 import { useAuth } from '../auth/useAuth';
 import { useTheme } from '../theme/ThemeProvider';
@@ -12,7 +12,8 @@ import { Avatar } from './NameWithAvatar';
 /** The account dropdown fades out as fast as the alerts inbox next to it (`--dropdown-close-dur`). */
 const MENU_CLOSE_MS = 150;
 
-export default function Topbar() {
+/** `menuButton`: below md, the button that opens the mobile menu (AppShell), shown before the logo. */
+export default function Topbar({ menuButton }: { menuButton?: ReactNode } = {}) {
   const { user, logout } = useAuth();
   const { theme } = useTheme();
   const [open, setOpen] = useState(false);
@@ -46,12 +47,15 @@ export default function Topbar() {
   return (
     <header className="shell-surface fixed top-0 left-0 right-0 z-40 h-16 border-b">
       <div className="flex h-full items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2">
+        {menuButton}
         <Link
           to="/dashboard"
           className="group flex shrink-0 items-center motion-safe:transition-transform motion-safe:duration-150 motion-safe:hover:scale-[1.02]"
         >
           <LogoWordmark variant={theme === 'dark' ? 'dark' : 'light'} />
         </Link>
+        </div>
 
         <div className="flex items-center gap-2">
           <ThemeToggle />

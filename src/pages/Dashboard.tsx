@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import PageHeader from '../components/PageHeader';
 import Select from '../components/Select';
@@ -9,6 +9,7 @@ import { InlineError, EmptyState } from '../components/states';
 import { useAuth } from '../auth/useAuth';
 import { addDays, dayDate, dayLabel, mondayOf, monthDay, todayInputValue } from '../lib/week';
 import { teamMembersAZ, useTeamLookup } from '../lib/useFirstTeamMember';
+import { useRememberedFilters } from '../lib/useRememberedFilters';
 
 /** Sunday counts as the Saturday before it: the page shows working weeks (Mon–Sat). */
 const workday = (iso: string) => (dayDate(iso).getDay() === 0 ? addDays(iso, -1) : iso);
@@ -89,6 +90,8 @@ function WeekAndDay({ today, home, day, pickDay }: { today: string; home: string
   );
 }
 
+const NO_PICK = { user: '' };
+
 export default function DashboardPage() {
   return (
     <div className="space-y-6">
@@ -106,6 +109,7 @@ export default function DashboardPage() {
  * An admin has no Home of their own: nobody is picked on arrival, and a person's page is read only when they are
  * picked. Anyone else (user, 2026-11-24) lands on their own Home, themselves picked, and can pick anyone to read
  * their Home read-only on any day; picking themselves (or Clear) goes back to their own.
+ * An admin's last pick is remembered in this browser and comes back when Home opens without `?user=`; Clear forgets it.
  */
 function PeopleHome() {
   const { user } = useAuth();
@@ -115,6 +119,8 @@ function PeopleHome() {
   const lookup = useTeamLookup();
   const people = teamMembersAZ(lookup.data?.users).map((u) => ({ value: u._id, label: u.name?.trim() || u.email?.trim() || 'Unnamed' }));
   const asked = params.get('user') || '';
+  const remembered = useMemo(() => ({ user: asked }), [asked]);
+  useRememberedFilters(`home.pick.${user?.id ?? ''}`, admin ? ['user'] : [], remembered, NO_PICK, (p) => patch({ user: p.user ?? null }));
   const self = !admin && (!asked || asked === user?.id);
   const picked = self ? user?.id ?? '' : asked;
   const pickedName = people.find((p) => p.value === picked)?.label ?? '';

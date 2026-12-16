@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import * as api from '../../api/endpoints';
 import { notify, friendlyMessage } from '../../lib/notify';
 import {
@@ -33,11 +33,37 @@ import { useAuth } from '../../auth/useAuth';
 /** `caller`: start with "Request a caller" on (new interview from the Caller interviews calendar). */
 export type RoundPrefill = { date?: string; time?: string; stage?: string; caller?: boolean };
 
-/** What the panel around the form needs to know: unsaved changes (ask before closing), a save running (don't close),
- *  and what is still missing (named next to the Save button). */
-export type InterviewFormState = { dirty: boolean; saving: boolean; missing: string[] };
+/** What the panel around the form needs to know: unsaved changes (ask before closing) and a save running (don't close). */
+export type InterviewFormState = { dirty: boolean; saving: boolean };
 
-export const CLEAN_FORM: InterviewFormState = { dirty: false, saving: false, missing: [] };
+export const CLEAN_FORM: InterviewFormState = { dirty: false, saving: false };
+
+/** Where each `missingFields` label is shown (the field's id without the form prefix) and the message under it. */
+const FIELD_ERRORS: Record<string, [field: string, message: string]> = {
+  Profile: ['app-profile', 'Pick a profile.'],
+  'Applied by': ['app-applied-by', 'Pick who applied.'],
+  Company: ['app-company', 'Enter the company.'],
+  'a Company search result or "No company found"': ['app-company', 'Pick a search result, or tick "No company found".'],
+  Reason: ['app-reason', 'Pick why no company was found.'],
+  Note: ['app-reason-note', 'Say what happened.'],
+  Stage: ['round-stage', 'Pick the stage.'],
+  Date: ['round-date', 'Enter the date.'],
+  'Start time': ['round-time', 'Enter the start time.'],
+  'Reason it was rescheduled': ['round-reschedule', 'Pick why it was rescheduled.'],
+};
+
+/** Messages per field for the missing labels (the first one wins when two land on one field). */
+function fieldErrors(missing: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const label of missing) {
+    const [field, message] = FIELD_ERRORS[label]
+      ?? (label.startsWith('Reason it was ')
+        ? ['round-status-reason', `Pick why it was ${label.slice('Reason it was '.length)}.`]
+        : ['', '']);
+    if (field) out[field] ??= message;
+  }
+  return out;
+}
 
 function applicationFromInterview(iv: Interview): ApplicationFormState {
   return {
@@ -83,31 +109,26 @@ const SUBMIT: Record<InterviewFormMode, { label: string; busy: string }> = {
 };
 
 /** Cancel and the submit button of an interview form; the panel shows it in its footer (`form` ties the button to the
- *  form, which lives in the panel's scrolling body). */
+ *  form, which lives in the panel's scrolling body). Submit stays enabled: a submit with gaps names them under the
+ *  fields. `cancel`: a ready Cancel button (the panel's guarded one) instead of one calling `onCancel`. */
 export function InterviewFormFooter({
-  formId, mode, saving, missing, onCancel,
+  formId, mode, saving, onCancel, cancel,
 }: {
   formId: string;
   mode: InterviewFormMode;
   saving: boolean;
-  missing: string[];
-  onCancel: () => void;
+  onCancel?: () => void;
+  cancel?: ReactNode;
 }) {
-  const hintId = `${formId}-missing`;
   return (
     <>
-      {missing.length > 0 && (
-        <p id={hintId} className="mr-auto min-w-0 break-words text-xs text-muted">Required: {missing.join(', ')}</p>
-      )}
-      <Button variant="outline" size="sm" onClick={onCancel} disabled={saving}>Cancel</Button>
+      {cancel ?? <Button variant="outline" size="sm" onClick={onCancel} disabled={saving}>Cancel</Button>}
       <Button
         type="submit"
         size="sm"
         form={formId}
-        disabled={missing.length > 0}
         busy={saving}
         busyLabel={SUBMIT[mode].busy}
-        aria-describedby={missing.length ? hintId : undefined}
       >
         {SUBMIT[mode].label}
       </Button>
@@ -181,6 +202,9 @@ export default function InterviewForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const errorRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  // Errors show under the fields after the first submit attempt (not while the user is still filling the form in).
+  const [submitted, setSubmitted] = useState(false);
   // Asked once: an interview with no job link and no resume can't be counted in Statistics → Conversion.
   const [linkWarned, setLinkWarned] = useState(false);
   const asksJobLink = (mode === 'new' || mode === 'editDetails')
@@ -193,23 +217,29 @@ export default function InterviewForm({
   const reschedule = asksReschedule(entry, round, tz);
   const missing = missingFields(mode, showApp ? app : null, showRound ? round : null);
   if (reschedule && !round.rescheduleReason) missing.push('Reason it was rescheduled');
+  const errors = submitted ? fieldErrors(missing) : undefined;
 
   // "Unsaved changes": anything differs from the form as it opened (research saved on its own moves the baseline).
   const [baseline, setBaseline] = useState(() => snapshot(app, round, markPrevious, previousFeedback));
   const dirty = snapshot(app, round, markPrevious, previousFeedback) !== baseline;
 
-  const missingKey = missing.join('\n');
   const report = useRef(onStateChange);
   report.current = onStateChange;
   useLayoutEffect(() => {
-    report.current?.({ dirty, saving, missing: missingKey ? missingKey.split('\n') : [] });
-  }, [dirty, saving, missingKey]);
+    report.current?.({ dirty, saving });
+  }, [dirty, saving]);
   // Gone (saved, or switched to another form): nothing of it is unsaved any more.
   useLayoutEffect(() => () => report.current?.(CLEAN_FORM), []);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (missing.length || saving) return;
+    if (saving) return;
+    if (missing.length) {
+      setSubmitted(true);
+      // After the errors render: focus the first invalid field, which reads its message.
+      requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+      return;
+    }
     if (asksJobLink && !linkWarned) {
       setLinkWarned(true);
       return;
@@ -263,7 +293,7 @@ export default function InterviewForm({
   };
 
   return (
-    <form id={formId} onSubmit={submit} className="space-y-5" noValidate>
+    <form ref={formRef} id={formId} onSubmit={submit} className="space-y-5" noValidate>
       {error && <div ref={errorRef} role="alert" className="alert-error break-words">{error}</div>}
       {linkWarned && asksJobLink && (
         <p role="status" className="banner-warning p-3 text-sm">
@@ -288,6 +318,7 @@ export default function InterviewForm({
           }}
           savedAppliedBy={interview?.appliedBy}
           autoAppliedBy={mode === 'new'}
+          errors={errors}
         />
       )}
       {mode === 'editDetails' && history.length > 0 && (
@@ -315,6 +346,7 @@ export default function InterviewForm({
           ownerId={ownerId}
           reschedule={reschedule}
           details={detailsEditable}
+          errors={errors}
         />
       )}
       {previousOpen && previous && (
@@ -337,7 +369,7 @@ export default function InterviewForm({
       )}
       {!hideFooter && (
         <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
-          <InterviewFormFooter formId={formId} mode={mode} saving={saving} missing={missing} onCancel={onCancel} />
+          <InterviewFormFooter formId={formId} mode={mode} saving={saving} onCancel={onCancel} />
         </footer>
       )}
     </form>

@@ -35,7 +35,7 @@ export default function SheetSettingsModal({ sheet, serviceAccount, onClose, onS
       onSaved();
     } catch (e) {
       // The usual cause is a sheet that isn't shared with the scraper's account yet, so say who to share it with.
-      setError(`${messageOf(e, 'Could not save the sheet settings')}${serviceAccount ? ` Check the sheet is shared with ${serviceAccount} as Editor.` : ''}`);
+      setError(`${messageOf(e, "Couldn't save the sheet settings")}${serviceAccount ? ` Check the sheet is shared with ${serviceAccount} as Editor.` : ''}`);
     } finally {
       setSaving(false);
     }

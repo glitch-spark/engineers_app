@@ -1,4 +1,5 @@
 import Select from '../Select';
+import { FieldError, describedBy } from './FieldError';
 import { JUST_FIXING_TIME, RESCHEDULE_QUESTION, RESCHEDULE_REASONS, STATUS_NOTE_MAX, type ReasonOption } from '../../lib/stageBadge';
 
 /** A required pick from a fixed reason list, with the picked option's helper text under it. */
@@ -9,6 +10,7 @@ export default function ReasonSelect({
   value,
   onChange,
   disabled,
+  error,
 }: {
   id: string;
   label: string;
@@ -17,6 +19,8 @@ export default function ReasonSelect({
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
+  /** Validation message after a submit attempt. */
+  error?: string;
 }) {
   const help = options.find((o) => o.value === value)?.help;
   return (
@@ -31,8 +35,10 @@ export default function ReasonSelect({
         value={value}
         onChange={onChange}
         disabled={disabled}
-        ariaDescribedBy={help ? `${id}-help` : undefined}
+        invalid={!!error}
+        ariaDescribedBy={describedBy(error && `${id}-error`, help && `${id}-help`)}
       />
+      <FieldError id={`${id}-error`} message={error} />
       {help && <p id={`${id}-help`} className="mt-1 text-xs text-muted">{help}</p>}
     </div>
   );
@@ -45,17 +51,19 @@ export function RescheduleQuestion({
   note,
   onChange,
   disabled,
+  error,
 }: {
   id: string;
   reason: string;
   note: string;
   onChange: (patch: { rescheduleReason?: string; rescheduleNote?: string }) => void;
   disabled?: boolean;
+  error?: string;
 }) {
   return (
     <div className="space-y-3">
       <ReasonSelect id={id} label={RESCHEDULE_QUESTION} options={RESCHEDULE_REASONS} value={reason} disabled={disabled}
-        onChange={(v) => onChange({ rescheduleReason: v })} />
+        error={error} onChange={(v) => onChange({ rescheduleReason: v })} />
       {reason && reason !== JUST_FIXING_TIME && (
         <div>
           <label htmlFor={`${id}-note`} className="form-label mb-1 block">Details (optional)</label>

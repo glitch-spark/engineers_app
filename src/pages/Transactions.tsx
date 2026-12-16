@@ -540,6 +540,10 @@ export default function TransactionsPage() {
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="min-w-[10rem] max-w-xs [overflow-wrap:anywhere]">{t.description || '—'}</div>
+                      {/* Notes were only in the edit dialog, which locked rows can't open: shown here for everyone. */}
+                      {t.notes?.trim() && (
+                        <p className="mt-0.5 max-w-xs whitespace-pre-line text-xs text-muted [overflow-wrap:anywhere]">{t.notes.trim()}</p>
+                      )}
                     </td>
                     <td className="px-4 py-2.5">
                       {formatPayMethod(t)}

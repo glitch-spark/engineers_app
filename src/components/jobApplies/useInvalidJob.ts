@@ -21,7 +21,7 @@ export function useInvalidJob(runId: string, onChanged?: () => void) {
         notify.success(invalid ? 'Moved to Invalid role' : 'Moved back to Worth applying');
         return true;
       } catch (err) {
-        notify.error(err, invalid ? 'Could not move the job to Invalid role' : 'Could not move the job back');
+        notify.error(err, invalid ? "Couldn't move the job to Invalid role" : "Couldn't move the job back");
         return false;
       } finally {
         setBusyId(null);

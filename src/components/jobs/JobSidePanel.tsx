@@ -51,9 +51,9 @@ function ProfileCard({ p, rowId, focus, minMatch, resumeModel, downloading, onDo
     (letter.current ?? card.current)?.focus({ preventScroll: true });
   }, [focus, !!data]); // eslint-disable-line react-hooks/exhaustive-deps -- re-run once the letter section has rendered
   // One request at a time per card: the pressed button spins, the others wait.
-  const tailor = useAsyncAction(() => api.tailorJobApplyRow(rowId, { accountId: p.accountId, resumeModel }), { error: 'Could not start tailoring', onSuccess: onTailored });
-  const mark = useAsyncAction(() => api.setJobRowReady(rowId, p.accountId, true), { error: 'Could not mark ready', onSuccess: onChanged });
-  const unmark = useAsyncAction(() => api.setJobRowReady(rowId, p.accountId, false), { error: 'Could not undo', onSuccess: onChanged });
+  const tailor = useAsyncAction(() => api.tailorJobApplyRow(rowId, { accountId: p.accountId, resumeModel }), { error: "Couldn't start tailoring", onSuccess: onTailored });
+  const mark = useAsyncAction(() => api.setJobRowReady(rowId, p.accountId, true), { error: "Couldn't mark ready", onSuccess: onChanged });
+  const unmark = useAsyncAction(() => api.setJobRowReady(rowId, p.accountId, false), { error: "Couldn't undo", onSuccess: onChanged });
   const busy = tailor.pending || mark.pending || unmark.pending;
   const askDirty = useCallback((d: boolean) => onDirty(p.accountId, d), [onDirty, p.accountId]);
   const bidTrack = p.appliedAt ? `Applied ${relativeTime(p.appliedAt, Date.now())} via Bid Track` : 'Not applied yet';
@@ -64,7 +64,7 @@ function ProfileCard({ p, rowId, focus, minMatch, resumeModel, downloading, onDo
       {/* The header sticks to the top of the panel while this card scrolls, so a long card (letter, answers) still says whose it is.
           -top-4 cancels the panel body's p-4 (SidePanel): a sticky box otherwise stops inside that padding, with text scrolling above it. */}
       <header className="sticky -top-4 z-10 flex items-center justify-between gap-3 rounded-t-[0.7rem] border-b border-zinc-200 bg-zinc-100 px-4 py-2.5 dark:border-zinc-700 dark:bg-zinc-900">
-        <h4 className="truncate text-[15px] font-semibold text-strong">{p.name}</h4>
+        <h4 className="truncate text-base font-semibold text-strong">{p.name}</h4>
         <span className={`${PILL} ${TONE_CLASS[chipTone(p)]}`}>{statusLabel(p, minMatch)}</span>
       </header>
       <div className="space-y-4 p-4">
@@ -177,7 +177,7 @@ export default function JobSidePanel({ rowId, focusAccountId, step, minMatch, re
     try {
       saved = await api.updateJobApplyRowInfo(rowId, { jdText: jd });
     } catch (e) {
-      notify.error(e, 'Could not save the description');
+      notify.error(e, "Couldn't save the description");
       return;
     }
     // Show what was saved: the cached copy would still hold the old text, and the next edit would start from it.

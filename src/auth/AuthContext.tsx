@@ -36,7 +36,9 @@ const sessionRejected = (err: unknown) => err instanceof ApiError && (err.status
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => getStoredUser<User>());
   const [token, setTokenState] = useState<string | null>(() => getToken());
-  const [ready, setReady] = useState(false);
+  // A stored session renders the app at once; the `/auth/me` check below runs in the background and signs out on a
+  // 401/403. Only a first visit (token but no stored user) waits for it.
+  const [ready, setReady] = useState(() => !!getToken() && getStoredUser<User>() != null);
   const [authError, setAuthError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
 

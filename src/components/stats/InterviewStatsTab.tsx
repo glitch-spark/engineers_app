@@ -181,15 +181,17 @@ const SHOW_FOLLOW_UPS = false;
 
 /** Exported for its test while the section is hidden. */
 export function FollowUps({ rows = [] }: { rows?: InterviewStatsReport['followUps'] }) {
-  const cell = 'py-1 pr-3 tabular-nums';
+  const cell = 'py-1 pr-3 text-right tabular-nums';
   return (
     <div className="panel p-4">
       <h3 className="font-semibold">Follow-ups</h3>
       <div className="mt-2 overflow-x-auto">
         <table aria-label="Follow-ups" className="w-full text-left text-sm">
-          <thead>
-            <tr className="text-xs text-muted">
-              {['Group', 'Rounds', 'Passed', 'Rejected', 'No answer', 'Still waiting'].map((h) => <th key={h} className="pb-1 pr-3 font-normal">{h}</th>)}
+          <thead className="table-head">
+            <tr>
+              {['Group', 'Rounds', 'Passed', 'Rejected', 'No answer', 'Still waiting'].map((h, i) => (
+                <th key={h} scope="col" className={`py-1.5 pr-3 font-medium ${i === 0 ? 'pl-1' : 'text-right'}`}>{h}</th>
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -224,7 +226,7 @@ function Report({ d, team, allRegions, onPick }: { d: InterviewStatsReport; team
       <Panel>
         <ConversionTable title="By stage" rows={d.byStage ?? []} teamRate={teamRate} spec={STAGE_SPEC} legend={false}
           above={OutcomeLegend} note={PASS_RATE_NOTE} />
-        {teamRate != null && !!d.byStage?.length && <p className="mt-1 text-xs text-muted">{`Pass rate bar: ${rateLegend(teamRate).replace(/^Green/, "green")}`}</p>}
+        {teamRate != null && !!d.byStage?.length && <p className="mt-1 text-xs text-muted">{`Pass rate bar: ${rateLegend(teamRate)}`}</p>}
       </Panel>
       {table('By caller', d.byCaller, CALLER_SPEC)}
       <div className={GRID}>

@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { notify } from '../lib/notify';
 
-const auth = vi.hoisted(() => ({ login: vi.fn() }));
+const auth = vi.hoisted(() => ({ login: vi.fn(), user: null as unknown, ready: true }));
 vi.mock('../auth/useAuth', () => ({ useAuth: () => auth }));
 
 import LoginPage from './Login';
@@ -28,6 +28,7 @@ function renderAt(entry: string | { pathname: string; search?: string; state?: u
 let selectSpy: { mockRestore: () => void };
 beforeEach(() => {
   auth.login.mockReset();
+  auth.user = null;
   selectSpy = vi.spyOn(HTMLInputElement.prototype, 'select').mockImplementation(() => {});
 });
 afterEach(() => {
@@ -37,6 +38,17 @@ afterEach(() => {
 });
 
 describe('Sign in', () => {
+  it('a signed-in user who opens the page goes to the dashboard', () => {
+    auth.user = { id: 'u1', role: 'staff' };
+    renderAt('/login');
+    expect(screen.getByText('Dashboard')).toBeTruthy();
+  });
+
+  it('tells people who forgot their password what to do', () => {
+    renderAt('/login');
+    expect(screen.getByText('Forgot your password? Ask an admin to reset it.')).toBeTruthy();
+  });
+
   it('a ?message= in the link is never shown as an official message', () => {
     renderAt('/login?message=Your%20account%20was%20upgraded.%20Call%20us');
     expect(screen.queryByText(/account was upgraded/)).toBeNull();

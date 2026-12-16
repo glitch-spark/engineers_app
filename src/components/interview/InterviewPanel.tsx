@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import { useAuth } from '../../auth/useAuth';
@@ -169,6 +169,22 @@ export default function InterviewPanel({
     onClose();
   };
 
+  /** A form's Cancel on a saved interview: back to its summary, asking first when something was typed. (A new interview
+   *  has no summary: its Cancel is the panel's own, which closes through the same question.) */
+  const backToView = async () => {
+    if (form.saving) return;
+    if (form.dirty) {
+      const discard = await confirm({
+        title: 'Discard unsaved changes?',
+        body: "Your changes in this panel haven't been saved.",
+        confirmLabel: 'Discard',
+        tone: 'danger',
+      });
+      if (!discard) return;
+    }
+    setMode('view');
+  };
+
   const openForm = (next: PanelMode, id?: string) => {
     setRoundId(id);
     setMode(next);
@@ -193,13 +209,13 @@ export default function InterviewPanel({
     </>
   ) : undefined;
 
-  const footer = inForm ? (
+  const footer = inForm ? (cancel: ReactNode) => (
     <InterviewFormFooter
       formId={formId}
       mode={formMode}
       saving={form.saving}
-      missing={form.missing}
-      onCancel={() => (iv ? setMode('view') : onClose())}
+      cancel={iv ? undefined : cancel}
+      onCancel={() => void backToView()}
     />
   ) : iv && canEdit ? (
     <>
@@ -209,7 +225,11 @@ export default function InterviewPanel({
         <ActionMenu
           label="More actions"
           items={[
-            { label: 'Open full screen', onSelect: () => window.open(`/interview/${iv._id}`, '_blank', 'noopener') },
+            { label: 'Open full screen', onSelect: () => window.open(
+              `/interview/${iv._id}?from=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+              '_blank',
+              'noopener',
+            ) },
             { label: 'Delete interview', danger: true, onSelect: () => void deleteInterview() },
           ]}
         />
@@ -229,6 +249,8 @@ export default function InterviewPanel({
         dirty={inForm && form.dirty}
         busy={inForm && form.saving}
         flushTop={flushTop}
+        cancelLabel={inForm && !iv ? 'Cancel' : undefined}
+        cancelSize="sm"
         footer={footer}
       >
         {!inForm && iv ? (
@@ -259,7 +281,7 @@ export default function InterviewPanel({
               applySaved(saved);
               setMode('view');
             }}
-            onCancel={() => (iv ? setMode('view') : onClose())}
+            onCancel={() => void backToView()}
             onResearched={(res) => iv && applySaved({ ...iv, ...res })}
           />
         )}

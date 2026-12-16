@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import useSWR, { mutate as globalMutate, preload } from 'swr';
-import toast from 'react-hot-toast';
 import { CheckCircle2 } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import { notify } from '../../lib/notify';
@@ -340,7 +339,7 @@ export default function FocusReview({
         // From the latest data, so a bid decided elsewhere in the meantime is skipped.
         go(after(latest?.bids ?? [], bid));
       } catch (err) {
-        notify.error(err, `Failed to ${next === 'approved' ? 'approve' : 'reject'} bid`);
+        notify.error(err, `Couldn't ${next === 'approved' ? 'approve' : 'reject'} the bid`);
       }
     }, next === 'approved' ? 'approve' : rejection?.reason ?? null);
   };
@@ -349,7 +348,7 @@ export default function FocusReview({
     const target = entry ?? undoStack[undoStack.length - 1];
     if (!target) return;
     return run(async () => {
-      toast.dismiss(target.toastId);
+      notify.dismiss(target.toastId);
       const drop = () => setUndoStack((s) => s.filter((e) => e !== target));
       try {
         const fresh = await api.getBid(target.bidId);
