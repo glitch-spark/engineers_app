@@ -13,6 +13,7 @@ import { SkeletonText } from '../LoadingSpinner';
 import { ErrorState } from '../states';
 import { useConfirmDialog } from '../useConfirmDialog';
 import CompanyLine, { ManualTag } from '../jobs/CompanyLine';
+import CompanySizeField from '../CompanySizeField';
 import { DECIDED, jobFit, jobWarning, postedAge } from './reviewFacts';
 
 type Field = api.JobEditField;
@@ -75,6 +76,9 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
   const base = useRef<Record<string, string>>({});
   const reset = () => { base.current = {}; setForm(null); };
   const dirty = !!form && Object.keys(form).length > 0;
+  // An unsaved company-size pick (it has its own Save) counts for the discard guard, not for this form's Save bar.
+  const [sizeDirty, setSizeDirty] = useState(false);
+  const anyDirty = dirty || sizeDirty;
   const change = (key: Field, v: string) => {
     base.current[key] ??= val(key);
     const next = { ...form };
@@ -84,7 +88,7 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
   const val = (f: Field) => form?.[f] ?? (job ? read(job, f) : '');
   /** Run `fn`, but ask first when there are unsaved edits. */
   const guard = (fn: () => void) => {
-    if (!dirty) return fn();
+    if (!anyDirty) return fn();
     void confirm({ title: 'Discard changes?', body: 'You have unsaved edits to this job.', confirmLabel: 'Discard', tone: 'danger' })
       .then((discard) => { if (discard) { reset(); setSaveError(''); fn(); } });
   };
@@ -108,6 +112,8 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
   const save = () => run('save', persist);
   // Unsaved edits are saved first; when that fails the error shows and nothing is reviewed.
   const review = (status: api.ReviewStatus, advance = true) => job && run(status, async () => {
+    // A typed company size is not saved by Approve or Skip (that would be a company-wide write as a side effect): ask.
+    if (sizeDirty && !(await confirm({ title: 'Discard the company size?', body: 'You typed a company size but did not save it.', confirmLabel: 'Discard', tone: 'danger' }))) return;
     if (dirty && !(await persist())) return;
     await api.reviewDayJobs(job.day, { status, ids: [job.id] });
     await mutate();
@@ -125,7 +131,7 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
   });
 
   const area = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { onDirty?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onDirty?.(anyDirty); }, [anyDirty]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onDirty?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   // Panel width decides one or two columns (the viewport doesn't know how wide the panel is).
   const [grid, setGrid] = useState<HTMLDivElement | null>(null);
@@ -242,9 +248,14 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
     <div ref={setGrid} className={`grid gap-3 ${width >= 480 ? 'grid-cols-2' : 'grid-cols-1'}`}>
       {jobsField('company', 'Company')}
       {jobsField('location', 'Location')}
-      {jobsField('title', 'Title', 'col-span-full')}
+      <CompanySizeField
+        key="company-size" company={job.company} size={job.companySize} manual={job.sizeManual ?? null}
+        blocked={job.suspectCompany ? 'Fix the company first' : form?.company !== undefined ? 'Save the company change first' : undefined}
+        onChanged={() => { void mutate(); onChanged(); }} onDirty={setSizeDirty}
+      />
       {jobsField('postedAt', 'Posted date')}
-      {jobsField('url', 'Link')}
+      {jobsField('title', 'Title', 'col-span-full')}
+      {jobsField('url', 'Link', 'col-span-full')}
       {jobsField('description', 'Description', 'col-span-full')}
     </div>
   );
