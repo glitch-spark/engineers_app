@@ -51,7 +51,7 @@ describe('BadSitesFilter', () => {
     await openIt();
     fireEvent.change(box(), { target: { value: 'https://x.io/a' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add site' }));
-    expect(api.setBadSite).toHaveBeenCalledWith('https://x.io/a', true);
+    await waitFor(() => expect(api.setBadSite).toHaveBeenCalledWith('https://x.io/a', true));
     expect(screen.getByRole('button', { name: 'Adding…' }).hasAttribute('disabled')).toBe(true);
     done({ sites: [...SIX, { site: 'x.io', on: true }] });
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
@@ -96,5 +96,37 @@ describe('BadSitesFilter', () => {
     expect(screen.getByRole('alert').textContent).toMatch(/Couldn’t load bad sites/);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('checkbox', { name: /dice\.com/ })).toBeTruthy();
+  });
+
+  it('two quick ticks are both saved, in order, and the checkbox keeps focus', async () => {
+    const answers: ((v: unknown) => void)[] = [];
+    api.setBadSite.mockImplementation(() => new Promise((r) => answers.push(r)));
+    const onChanged = show();
+    await openIt();
+    const dice = screen.getByRole('checkbox', { name: /dice\.com/ }) as HTMLInputElement;
+    dice.focus();
+    fireEvent.click(dice);
+    fireEvent.click(screen.getByRole('checkbox', { name: /talent\.com/ }));
+    expect(dice.checked).toBe(false); // shown at once
+    expect(dice.disabled).toBe(false);
+    expect(screen.getByText('Saving…')).toBeTruthy();
+    await waitFor(() => expect(answers).toHaveLength(1)); // the second waits for the first
+    answers[0]({ sites: SIX.map((s) => (s.site === 'dice.com' ? { ...s, on: false } : s)) });
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect((screen.getByRole('checkbox', { name: /talent\.com/ }) as HTMLInputElement).checked).toBe(false); // not undone by the first answer
+    answers[1]({ sites: SIX.map((s) => (['dice.com', 'talent.com'].includes(s.site) ? { ...s, on: false } : s)) });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+    expect(api.setBadSite.mock.calls).toEqual([['dice.com', false], ['talent.com', false]]);
+    expect(await screen.findByRole('button', { name: /Bad sites: 4 on/ })).toBeTruthy();
+  });
+
+  it('a failed tick says so and reloads the list', async () => {
+    api.setBadSite.mockRejectedValue(new Error('Network down'));
+    show();
+    await openIt();
+    fireEvent.click(screen.getByRole('checkbox', { name: /dice\.com/ }));
+    await waitFor(() => expect(notify.error).toHaveBeenCalled());
+    await waitFor(() => expect(api.getBadSites).toHaveBeenCalledTimes(2));
+    expect((screen.getByRole('checkbox', { name: /dice\.com/ }) as HTMLInputElement).checked).toBe(true);
   });
 });

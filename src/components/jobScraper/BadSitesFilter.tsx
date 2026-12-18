@@ -2,7 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import useSWR from 'swr';
 import { X } from 'lucide-react';
 import * as api from '../../api/endpoints';
-import { friendlyMessage } from '../../lib/notify';
+import { friendlyMessage, notify } from '../../lib/notify';
 import { useAsyncAction } from '../../lib/useAsyncAction';
 import Button from '../Button';
 import { InlineError } from '../states';
@@ -24,17 +24,32 @@ export default function BadSitesFilter({ counts, onChanged }: { counts?: Record<
   const sites = data?.sites;
   const [text, setText] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
-  const [saving, setSaving] = useState<string | null>(null); // the site whose tick or removal is being saved
+  const [saving, setSaving] = useState(0); // changes sent and not answered yet
   const input = useRef<HTMLInputElement>(null);
-
-  const saved = (r: { sites: api.BadSite[] }) => { void mutate(r, { revalidate: false }); onChanged(); };
-  const change = useAsyncAction(async (site: string, act: () => Promise<{ sites: api.BadSite[] }>) => {
-    setSaving(site);
-    try { saved(await act()); } finally { setSaving(null); }
-  }, { error: 'Couldn’t save the bad sites' });
-  const add = useAsyncAction((site: string) => api.setBadSite(site, true), {
+  // Changes go to the server one after another, so the last answer holds all of them (a quick second tick is never
+  // dropped and an older answer never overwrites a newer one). Ticks and removals show at once; a failure reloads.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const open = useRef(0);
+  function send(act: () => Promise<{ sites: api.BadSite[] }>) {
+    open.current += 1;
+    setSaving(open.current);
+    const p = queue.current.then(act);
+    queue.current = p.then(
+      // only the last answer is shown: an earlier one would undo ticks made since (they are still on their way)
+      (r) => { if (open.current === 1) void mutate(r, { revalidate: false }); onChanged(); },
+      () => undefined,
+    ).finally(() => { open.current -= 1; setSaving(open.current); });
+    return p;
+  }
+  const local = (edit: (list: api.BadSite[]) => api.BadSite[]) =>
+    void mutate((d) => (d ? { sites: edit(d.sites) } : d), { revalidate: false });
+  function change(act: () => Promise<{ sites: api.BadSite[] }>, edit: (list: api.BadSite[]) => api.BadSite[]) {
+    local(edit);
+    send(act).catch((e) => { notify.error(e, 'Couldn’t save the bad sites'); void mutate(); });
+  }
+  const add = useAsyncAction((site: string) => send(() => api.setBadSite(site, true)), {
     error: false,
-    onSuccess: (r) => { saved(r); setText(''); setAddError(null); },
+    onSuccess: () => { setText(''); setAddError(null); input.current?.focus(); },
     onError: (e) => { setAddError(friendlyMessage(e, ASK)); input.current?.focus(); },
   });
 
@@ -63,21 +78,23 @@ export default function BadSitesFilter({ counts, onChanged }: { counts?: Record<
             {sites.map((s) => (
               <li key={s.site} className="flex items-center gap-1">
                 <label className={`${ROW} min-w-0 flex-1`}>
-                  <input type="checkbox" checked={s.on} disabled={saving === s.site}
-                    onChange={(e) => { const yes = e.target.checked; void change.run(s.site, () => api.setBadSite(s.site, yes)); }} />
+                  <input type="checkbox" checked={s.on}
+                    onChange={(e) => { const yes = e.target.checked;
+                      change(() => api.setBadSite(s.site, yes), (l) => l.map((x) => (x.site === s.site ? { ...x, on: yes } : x))); }} />
                   <span className="truncate">{s.site}</span>
                   {counts && <span className="ml-auto text-muted">{n(counts[s.site] ?? 0)}</span>}
                 </label>
                 <button type="button" className="btn-icon shrink-0 p-1" aria-label={`Remove ${s.site}`} title={`Remove ${s.site}`}
-                  disabled={saving === s.site}
-                  onClick={() => void change.run(s.site, () => api.removeBadSite(s.site)).then(() => input.current?.focus())}>
+                  onClick={() => { change(() => api.removeBadSite(s.site), (l) => l.filter((x) => x.site !== s.site)); input.current?.focus(); }}>
                   <X size={14} aria-hidden />
                 </button>
               </li>
             ))}
           </ul>
         )}
-        {hidden !== undefined && <p className="px-2 text-xs text-muted">{n(hidden)} {hidden === 1 ? 'job' : 'jobs'} hidden</p>}
+        <p role="status" className="px-2 text-xs text-muted">
+          {saving > 0 ? 'Saving…' : hidden !== undefined ? `${n(hidden)} ${hidden === 1 ? 'job' : 'jobs'} hidden` : ''}
+        </p>
         <form noValidate onSubmit={submit} className="space-y-1 border-t border-zinc-200 px-2 pt-2 dark:border-zinc-700">
           <label htmlFor={`${id}-add`} className="block text-xs font-medium">Add a site</label>
           <div className="flex gap-2">
