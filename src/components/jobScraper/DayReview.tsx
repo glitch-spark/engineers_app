@@ -10,6 +10,7 @@ import Button from '../Button';
 import Modal from '../Modal';
 import Pagination from '../Pagination';
 import { ErrorState, LoadingState } from '../states';
+import BadSitesFilter from './BadSitesFilter';
 import CompanyGroups from './CompanyGroups';
 import DayFilters from './DayFilters';
 import { useConfirmDialog } from '../useConfirmDialog';
@@ -201,7 +202,8 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
 
   return (
     <div className="space-y-4">
-      <DayFilters key={filtersKey} leading={leading} show={show} trailing={<>{actions}{groupToggle}</>} values={values} patch={patch} sources={data?.sourceCounts} />
+      <DayFilters key={filtersKey} leading={leading} show={show} trailing={<>{actions}{groupToggle}</>} values={values} patch={patch} sources={data?.sourceCounts}
+        badSites={<BadSitesFilter counts={loaded ? data.badSiteCounts : undefined} onChanged={refreshDay} />} />
       {selected.size > 0 && (
         <BulkBar count={selected.size} onClear={() => setSel({ key: dataKey, ids: new Set() })} urls={[...selected].map((id) => urlOf.get(id))}>
           <Button variant="success" size="sm" busy={busy === 'bulk-approved'} busyLabel="Approving…" disabled={busy !== null}
