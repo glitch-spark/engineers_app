@@ -4184,7 +4184,14 @@ export const getScrapeDay = (day: string) =>
 /** The Source dropdown's counts: the day's list under the same filters, any source. `sites`: scraped jobs per site. */
 export type SourceCounts = { all: number; scraped: number; manual: number; sites: Record<string, number> };
 export const listDayJobs = (day: string, params: DayJobsParams) =>
-  apiFetch<{ jobs: DayJob[]; pagination: Pagination; sourceCounts?: SourceCounts }>(`/job-scraper/days/${encodeURIComponent(day)}/jobs${qs(params)}`);
+  apiFetch<{ jobs: DayJob[]; pagination: Pagination; sourceCounts?: SourceCounts; badSiteCounts?: Record<string, number> }>(
+    `/job-scraper/days/${encodeURIComponent(day)}/jobs${qs(params)}`);
+/** A team-wide bad job site: To review hides jobs whose link is on a ticked (`on`) site or its subdomains. */
+export type BadSite = { site: string; on: boolean };
+export const getBadSites = () => apiFetch<{ sites: BadSite[] }>('/job-scraper/bad-sites');
+/** Tick/untick a listed site, or add one (`site` may be a whole link; the server keeps its host). 400 explains bad text. */
+export const setBadSite = (site: string, on: boolean) => putJSON<{ sites: BadSite[] }>('/job-scraper/bad-sites', { site, on });
+export const removeBadSite = (site: string) => del<{ sites: BadSite[] }>(`/job-scraper/bad-sites/${encodeURIComponent(site)}`);
 export const reviewDayJobs = (day: string, body: ReviewBody) =>
   postJSON<{ updated: number }>(`/job-scraper/days/${encodeURIComponent(day)}/review`, body);
 export type JobEditField = 'company' | 'title' | 'location' | 'postedAt' | 'url' | 'description';

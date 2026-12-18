@@ -92,8 +92,10 @@ export function NonSweToggle({ values, patch }: { values: { role: string; nonswe
  * Role / Location / Work mode / Posted / Size dropdown buttons showing their values, a "More" dropdown
  * (seniority, duplicates, the checkboxes), "Clear all" when any is on, then `trailing`.
  */
-export default function DayFilters({ values, patch, sources, leading, trailing, show }: {
+export default function DayFilters({ values, patch, sources, leading, trailing, show, badSites }: {
   values: DayUrlValues; patch: (p: Partial<DayUrlValues>) => void; sources?: SourceCounts; leading?: ReactNode; trailing?: ReactNode;
+  /** The team's "Bad sites" dropdown (BadSitesFilter), after Source. A saved team list, not a URL filter: not in "Clear all". */
+  badSites?: ReactNode;
   /** The single-select "Show" dropdown (review status) after search. Not a filter for "Clear all". */
   show?: { value: string; options: { value: string; label: string; count?: number }[]; onChange: (v: string) => void };
 }) {
@@ -139,6 +141,7 @@ export default function DayFilters({ values, patch, sources, leading, trailing, 
           {picked && !sites.includes(picked) && sourceRadio(source, picked, sources ? 0 : undefined)}
         </div>
       </Dropdown>
+      {badSites}
       {list('role', 'Role', ROLE_LABEL, 'All SWE')}
       {list('location', 'Location', LOCATION_LABEL)}
       {list('workMode', 'Work mode', WORK_MODE_LABEL)}
