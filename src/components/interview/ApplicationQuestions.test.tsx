@@ -14,6 +14,8 @@ vi.mock('../../lib/notify', async (orig) => {
 const api = vi.hoisted(() => ({ askResumeJobScreening: vi.fn(), regenerateCoverLetter: vi.fn(), listResumeModels: vi.fn() }));
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
+const { saveCoverLetter } = vi.hoisted(() => ({ saveCoverLetter: vi.fn() }));
+vi.mock('../../lib/coverLetterFile', () => ({ saveCoverLetter }));
 
 const model = (id: string, label: string, isDefault = false) => ({ id, label, provider: 'anthropic', tier: 'standard', bestFor: '', estCostUsd: null, isDefault, recommended: isDefault, tag: '' });
 const job = (extra: Partial<ResumeJob> = {}) => ({ _id: 'j1', status: 'completed', screeningPairs: [], coverLetterText: '', ...extra }) as unknown as ResumeJob;
@@ -40,6 +42,7 @@ beforeEach(() => {
   }));
   api.askResumeJobScreening.mockResolvedValue({ pairs: [] });
   api.regenerateCoverLetter.mockResolvedValue({});
+  saveCoverLetter.mockImplementation(async (_j: unknown, _t: string, f: string) => ({ mode: 'folder', path: `Resumes/Kyle/Acme/Cover letter.${f}` }));
   writeText.mockResolvedValue(undefined);
   Object.assign(navigator, { clipboard: { writeText } });
 });
@@ -184,6 +187,58 @@ describe('Application questions box', () => {
       renderBox(job({ coverLetterText: LETTER, coverLetterLlmFallbackReason: 'Anthropic was unavailable' } as never));
       expect(screen.getByText(/Written by a fallback model: Anthropic was unavailable/)).toBeTruthy();
       expect(screen.queryByText(/I would love to join/)).toBeNull();
+    });
+
+    describe('download', () => {
+      it('is offered only once a letter is written', async () => {
+        renderBox();
+        await screen.findByRole('button', { name: 'Write cover letter' });
+        expect(screen.queryByRole('button', { name: /Download/ })).toBeNull();
+      });
+
+      it.each(['txt', 'pdf'])('"Download .%s" saves the letter next to the resume and says where', async (format) => {
+        const j = job({ coverLetterText: LETTER, profileName: 'Kyle', companyName: 'Acme' } as never);
+        renderBox(j);
+        fireEvent.click(screen.getByRole('button', { name: `Download .${format}` }));
+        await waitFor(() => expect(notifySuccess).toHaveBeenCalledWith(`Saved to Resumes/Kyle/Acme/Cover letter.${format}`));
+        expect(saveCoverLetter).toHaveBeenCalledWith(j, LETTER, format);
+        expect(screen.queryByText(/I would love to join/)).toBeNull(); // still folded
+      });
+
+      it('is busy while saving and cannot be pressed twice', async () => {
+        let finish!: (v: unknown) => void;
+        saveCoverLetter.mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+        renderBox(job({ coverLetterText: LETTER }));
+        const pdf = screen.getByRole('button', { name: 'Download .pdf' });
+        fireEvent.click(pdf);
+        const busy = await screen.findByRole('button', { name: 'Saving .pdf…' });
+        expect(screen.getByRole('button', { name: 'Download .txt' })).toBeTruthy(); // the other one keeps its own name
+        expect(busy.getAttribute('aria-busy')).toBe('true');
+        fireEvent.click(busy);
+        expect(saveCoverLetter).toHaveBeenCalledTimes(1);
+        finish({ mode: 'cancelled' });
+        await screen.findByRole('button', { name: 'Download .pdf' });
+      });
+
+      it('a cancelled folder picker or a browser download says nothing', async () => {
+        saveCoverLetter.mockResolvedValueOnce({ mode: 'cancelled' }).mockResolvedValueOnce({ mode: 'download', filename: 'Acme - Cover letter.txt' });
+        renderBox(job({ coverLetterText: LETTER }));
+        fireEvent.click(screen.getByRole('button', { name: 'Download .txt' }));
+        await waitFor(() => expect(saveCoverLetter).toHaveBeenCalledTimes(1));
+        fireEvent.click(await screen.findByRole('button', { name: 'Download .txt' }));
+        await waitFor(() => expect(saveCoverLetter).toHaveBeenCalledTimes(2));
+        await new Promise((r) => setTimeout(r, 0));
+        expect(notifySuccess).not.toHaveBeenCalled();
+      });
+
+      it('is off while Regenerate writes a new letter (it would save the old one)', async () => {
+        api.regenerateCoverLetter.mockImplementationOnce(() => new Promise(() => {}));
+        renderBox(job({ coverLetterText: LETTER }));
+        fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
+        await screen.findByRole('button', { name: /Writing/ });
+        expect((screen.getByRole('button', { name: 'Download .txt' }) as HTMLButtonElement).disabled).toBe(true);
+        expect((screen.getByRole('button', { name: 'Download .pdf' }) as HTMLButtonElement).disabled).toBe(true);
+      });
     });
 
     it('the Generated page shows who wrote the letter (showProvider), inside the unfolded letter', async () => {
