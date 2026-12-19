@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, ChevronRight, Copy, MessageSquareText, PenLine, RefreshCw, Settings } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Copy, Download, MessageSquareText, PenLine, RefreshCw, Settings } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import type { ResumeJob, ScreeningPair } from '../../api/endpoints';
 import Button from '../Button';
@@ -8,6 +8,8 @@ import type { ModelChoice } from '../../lib/useModelChoice';
 import { useModelChoice } from '../../lib/useModelChoice';
 import { formatDateTime } from '../../lib/dates';
 import { notify } from '../../lib/notify';
+import { saveCoverLetter } from '../../lib/coverLetterFile';
+import { useAsyncAction } from '../../lib/useAsyncAction';
 import { numberQuestions, parseQuestions } from '../../lib/splitQuestions';
 
 function shortModelName(model?: string | null): string {
@@ -319,6 +321,14 @@ export function CoverLetterSection({ job, onChanged, showProvider = false }: {
   const [copied, flash] = useCopied();
   const coverLetterHistory = job.coverLetterHistory ?? [];
   const text = job.coverLetterText || '';
+  // Saved next to the resume (<folder>/<Profile>/<Company>/Cover letter.*). A browser download shows in the browser's
+  // own downloads and a cancelled folder picker meant "never mind": neither gets a toast.
+  const saveAs = async (format: 'txt' | 'pdf') => {
+    const r = await saveCoverLetter(job, text, format);
+    if (r.mode === 'folder') notify.success(`Saved to ${r.path}`);
+  };
+  const txt = useAsyncAction(() => saveAs('txt'), { error: "Couldn't save the cover letter" });
+  const pdf = useAsyncAction(() => saveAs('pdf'), { error: "Couldn't save the cover letter" });
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
 
   async function write() {
@@ -351,6 +361,13 @@ export function CoverLetterSection({ job, onChanged, showProvider = false }: {
             </Button>
             <Button variant="outline" size="sm" busy={regenerating} busyLabel="Writing…" icon={<RefreshCw className="h-3.5 w-3.5" aria-hidden />} onClick={() => void write()}>
               Regenerate
+            </Button>
+            {/* Not while a new letter is being written: they would save the old one. */}
+            <Button variant="outline" size="sm" disabled={regenerating} busy={txt.pending} busyLabel="Saving .txt…" icon={<Download className="h-3.5 w-3.5" aria-hidden />} onClick={() => void txt.run()}>
+              Download .txt
+            </Button>
+            <Button variant="outline" size="sm" disabled={regenerating} busy={pdf.pending} busyLabel="Saving .pdf…" icon={<Download className="h-3.5 w-3.5" aria-hidden />} onClick={() => void pdf.run()}>
+              Download .pdf
             </Button>
           </>
         ) : (
