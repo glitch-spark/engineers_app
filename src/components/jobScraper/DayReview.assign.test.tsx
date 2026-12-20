@@ -15,7 +15,8 @@ const api = vi.hoisted(() => ({
   getScrapeDay: vi.fn(), listDayJobs: vi.fn(), reviewDayJobs: vi.fn(), getScraperSummary: vi.fn(), getScraperSettings: vi.fn(),
   getDayGroups: vi.fn(), getScrapedJob: vi.fn(), getTeamFilters: vi.fn(), putTeamFilters: vi.fn(), getReviewPlan: vi.fn(), listReviewers: vi.fn(),
 }));
-vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1', role: 'staff' } }) }));
+const auth = vi.hoisted(() => ({ user: { id: 'u1', role: 'staff', canLeadReview: false } }));
+vi.mock('../../auth/useAuth', () => ({ useAuth: () => auth }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }));
 vi.mock('../../lib/notify', async (orig) => ({ ...(await orig<object>()), notify }));
@@ -50,6 +51,7 @@ const lastParams = () => api.listDayJobs.mock.calls.at(-1)![1] as Record<string,
 
 beforeEach(() => {
   localStorage.clear();
+  auth.user = { id: 'u1', role: 'staff', canLeadReview: false };
   api.getScrapeDay.mockResolvedValue(DAY);
   api.listDayJobs.mockResolvedValue(PAGE);
   api.getScraperSettings.mockResolvedValue({ sheet: { sheetUrl: '', manualSheetUrl: '' }, serviceAccount: null });
@@ -90,6 +92,19 @@ describe('To review assignments', () => {
     renderAt('/jobs/days/2026-12-02?assignee=all');
     expect(await screen.findByText(/for Andrew A/)).toBeTruthy();
     expect(screen.getByText(/for Me Myself/)).toBeTruthy();
+  });
+
+  it('only a review lead has Reviewers…, which opens the hand-out panel', async () => {
+    renderAt();
+    await screen.findByRole('group', { name: 'Reviewers' });
+    expect(screen.queryByRole('button', { name: 'Reviewers…' })).toBeNull();
+    cleanup();
+    auth.user = { id: 'u9', role: 'staff', canLeadReview: true };
+    api.listReviewers.mockResolvedValue({ reviewers: [{ id: 'u2', name: 'Andrew A' }] });
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Reviewers…' }));
+    expect(await screen.findByLabelText('Andrew A')).toBeTruthy();
+    expect(screen.getByText(/178 to review under these filters/)).toBeTruthy();
   });
 
   it('a day without a hand-out has no strip and starts on everyone', async () => {

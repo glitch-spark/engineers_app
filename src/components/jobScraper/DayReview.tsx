@@ -17,6 +17,7 @@ import BadSitesFilter from './BadSitesFilter';
 import CompanyGroups from './CompanyGroups';
 import DayFilters, { Dropdown, ROW } from './DayFilters';
 import ReviewProgress from './ReviewProgress';
+import ReviewersPanel from './ReviewersPanel';
 import { useConfirmDialog } from '../useConfirmDialog';
 import ExportModal from './ExportModal';
 import ExportLinksDialog from './ExportLinksDialog';
@@ -115,6 +116,7 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
   // One review at a time (a double click sends one request): `busy` names it, so the pressed button spins.
   const [busy, setBusy] = useState<string | null>(null);
   const [linkIds, setLinkIds] = useState<string[] | null>(null); // Export to sheet: the jobs ticked when it opened
+  const [handingOut, setHandingOut] = useState(0); // the Reviewers panel (leads): 0 = closed, else which opening
   const busyRef = useRef<string | null>(null);
   const isAdmin = me?.role === 'admin';
   // The person's last filters come back after a reload, another tab or day, or the sidebar (per browser and person).
@@ -273,7 +275,8 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
 
   return (
     <div className="space-y-4">
-      <DayFilters key={filtersKey} leading={leading} show={show} trailing={<>{actions}{groupToggle}</>} values={values} patch={patch} sources={data?.sourceCounts}
+      <DayFilters key={filtersKey} leading={leading} show={show}
+        trailing={<>{me?.canLeadReview && <Button variant="outline" size="sm" onClick={() => setHandingOut((k) => k + 1)}>Reviewers…</Button>}{actions}{groupToggle}</>} values={values} patch={patch} sources={data?.sourceCounts}
         locked={teamValues && !teamCanEdit ? `Set by ${team.by ?? 'a review lead'} for the team` : undefined} assigned={assignedTo || undefined}
         badSites={<BadSitesFilter counts={loaded ? data.badSiteCounts : undefined} onChanged={refreshDay} />} />
       {teamValues ? (
@@ -337,6 +340,11 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
         </Modal>
       ))}
       {confirmAllDialog}
+      {handingOut > 0 && (
+        // keyed per opening: the numbers start from the day's hand-out each time
+        <ReviewersPanel key={handingOut} open day={day} info={planInfo} filters={dayReviewFilters(teamParams)} onClose={() => setHandingOut(0)}
+          onStarted={() => { void mutate((k) => Array.isArray(k) && k[0] === 'review-plan' && k[1] === day); refreshDay(); }} />
+      )}
     </div>
   );
 }
