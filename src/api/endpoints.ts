@@ -4395,6 +4395,8 @@ export interface JobDay {
   approved: number;
   skipped: number;
   toReview: number;
+  /** Approvals waiting for a review lead's check (the Approved step); missing from an older server. */
+  proposed?: number;
   applied: { people: number; jobs: number };
   ai: { readings: number; costUsd: number };
   mine: { ready: number; tailored: number; ready_to_apply?: number; applied: number };

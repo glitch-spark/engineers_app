@@ -6,7 +6,7 @@ import { EmptyState, ErrorState, TableStateRow } from '../states';
 import { formatDate } from '../../lib/dates';
 import { teamDay } from '../../lib/jobScraperFilters';
 
-const HEADERS = ['Day', 'Scraped', 'To review', 'To tailor', 'To prepare', 'To apply', 'Applied', 'Skipped', ''];
+const HEADERS = ['Day', 'Scraped', 'To review', 'Approved', 'To tailor', 'To prepare', 'To apply', 'Applied', 'Skipped', ''];
 const n = (x: number) => x.toLocaleString('en-US');
 
 /** `/jobs`: one row per scraped day, a row (its stretched day link) opens that day's pipeline; the middle steps are this user's profiles, To review and Skipped are the whole team's. */
@@ -34,6 +34,8 @@ export default function DaysOverview({ onOpen }: { onOpen: (day: string) => void
         </td>
         <td className={num}>{n(d.newJobs)}</td>
         <td className={`${num} ${d.toReview > 0 ? 'font-semibold text-amber-700 dark:text-amber-300' : ''}`}>{n(d.toReview)}</td>
+        {/* approvals waiting for a review lead's check (the Approved step) */}
+        <td className={num}>{n(d.proposed ?? 0)}</td>
         <td className={num}>{n(d.mine.ready)}</td>
         <td className={num}>{n(d.mine.tailored)}</td>
         <td className={num}>{n(d.mine.ready_to_apply ?? 0)}</td>

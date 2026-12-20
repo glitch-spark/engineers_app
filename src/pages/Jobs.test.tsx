@@ -101,7 +101,7 @@ describe('Jobs pipeline', () => {
   it('/jobs is the days list only (no step tabs); a row opens that day on its first step with work', async () => {
     renderAt();
     expect((await screen.findAllByRole('columnheader')).map((h) => h.textContent))
-      .toEqual(['Day', 'Scraped', 'To review', 'To tailor', 'To prepare', 'To apply', 'Applied', 'Skipped', '']);
+      .toEqual(['Day', 'Scraped', 'To review', 'Approved', 'To tailor', 'To prepare', 'To apply', 'Applied', 'Skipped', '']);
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.getAllByRole('link')).toHaveLength(3); // one tab stop per row: the day link (Open is only a visual hint)
     const dayLink = screen.getByText('Dec 6, 2026').closest('a') as HTMLElement; // 2 to review
