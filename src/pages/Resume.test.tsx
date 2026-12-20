@@ -59,6 +59,33 @@ afterEach(() => {
 });
 
 describe('Tailor resume: Generate', () => {
+  it('shows each profile as a card with its prompt and template on one line each, ticked or not', async () => {
+    const units = [
+      { id: 'p1', name: 'Default', hasTemplate: true, templateName: 'matthew-beary-resume-header-fix-final-v3.html' },
+      { id: 'p2', name: 'Backend heavy prompt for platform roles', hasTemplate: true, templateName: 'backend-two-column.html' },
+    ];
+    api.lookupAccounts.mockResolvedValue({ accounts: [{ ...profile('a1', 'Ana Backend'), defaultPromptId: 'p1', units }, profile('a2', 'Bob Frontend')] });
+    renderPage();
+    const group = await screen.findByRole('group', { name: /^Profiles/ });
+    const cards = within(group).getAllByRole('listitem');
+    expect(cards).toHaveLength(2);
+    const ana = cards[0];
+    const prompt = within(ana).getByText('Default');
+    expect(prompt.getAttribute('title')).toBe('Template-Prompt: Default');
+    expect(prompt.className).toContain('truncate');
+    const template = within(ana).getByText('matthew-beary-resume-header-fix-final-v3.html');
+    expect(template.getAttribute('title')).toBe('matthew-beary-resume-header-fix-final-v3.html');
+    expect(template.className).toContain('truncate');
+    expect(within(ana).queryByRole('combobox')).toBeNull(); // the picker shows once the card is ticked
+
+    const box = within(ana).getByRole('checkbox', { name: 'Ana Backend' }) as HTMLInputElement;
+    fireEvent.click(box);
+    const picker = within(ana).getByRole('combobox', { name: 'Template-Prompt for Ana Backend' });
+    fireEvent.change(picker, { target: { value: 'p2' } });
+    expect(box.checked).toBe(true); // changing the prompt doesn't untick the card
+    expect(within(ana).getByText('backend-two-column.html')).toBeTruthy();
+  });
+
   it('keeps the form and says why when queueing fails, leaving only the failed profiles ticked', async () => {
     localStorage.setItem('resume-gen-accountIds', JSON.stringify(['a1', 'a2']));
     api.enqueueResumeJob.mockImplementation(async ({ accountId }: { accountId: string }) => {

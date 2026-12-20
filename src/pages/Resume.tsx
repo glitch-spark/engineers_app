@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ChevronDown, ChevronRight, FileDown } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, FileCode2, FileDown } from 'lucide-react';
 import ResumeTabs from '../components/ResumeTabs';
 import PageHeader from '../components/PageHeader';
 import ModelSelect from '../components/ModelSelect';
@@ -15,7 +15,6 @@ import { useAuth } from '../auth/useAuth';
 import * as api from '../api/endpoints';
 import type { AccountLookup, JobApplyPromptOption } from '../api/endpoints';
 import { friendlyMessage, notify } from '../lib/notify';
-import { UnitDetails } from '../components/jobApplies/PromptCell';
 
 const SELECTION_KEY = 'resume-gen-accountIds';
 // The resume unit (template + prompt) picked per profile: accountId → unit id.
@@ -38,6 +37,9 @@ function chosenUnit(a: AccountLookup, choice: Record<string, string>): JobApplyP
     ?? units[0]
     ?? null;
 }
+
+/** A profile card's circle: the first letters of the first two words ("Matthew Beary" -> MB). */
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0] ?? '').join('').toUpperCase() || '?';
 
 /** Can generate at all: some unit has an HTML template (older backends: the profile template). */
 function hasAnyTemplate(a: AccountLookup): boolean {
@@ -368,66 +370,66 @@ export default function ResumeGeneratorPage() {
               aria-labelledby={`${fid}-profiles-label`}
               aria-describedby={errors.profiles ? `${fid}-profiles-error` : undefined}
             >
-            <ul className="row-divider overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800">
+            {/* One card per profile, every card the same size (auto-rows-fr): the name in full, the prompt and template
+                on one line each, cut with "…" (full text on hover, and on keyboard focus via reveal-on-focus).
+                The card is a choice (Modern Web Guidance: card): a real checkbox whose label is stretched over the card;
+                the prompt picker and the upload link sit above that layer so using them doesn't toggle the card. */}
+            <ul className="grid auto-rows-fr grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {accounts.map((a) => {
                 const checked = accountIds.includes(a._id);
                 const disabled = !hasAnyTemplate(a);
                 const promptMissing = promptKnown && !a.hasPrompt && !globalPromptSet;
                 const units = a.units ?? [];
                 const unit = chosenUnit(a, unitChoice);
+                const promptName = unit?.name ?? (a.hasPrompt ? 'Profile prompt' : 'Shared prompt');
+                const templateName = unit ? (unit.hasTemplate === false ? null : unit.templateName || 'HTML template') : a.hasTemplate ? 'HTML template' : null;
                 return (
-                  <li key={a._id} className={disabled ? undefined : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/60'}>
-                    <label
-                      htmlFor={`acc-${a._id}`}
-                      className={'flex items-center gap-3 px-3 py-2 ' + (disabled ? '' : 'cursor-pointer')}
-                    >
-                      <input
-                        id={`acc-${a._id}`}
-                        type="checkbox"
-                        checked={checked}
-                        disabled={disabled}
-                        onChange={() => toggle(a._id)}
-                        className={'m-0 h-4 w-4 flex-shrink-0' + (disabled ? ' opacity-60' : '')}
-                      />
-                      <span className={'flex-1 text-sm leading-none text-strong [overflow-wrap:anywhere]' + (disabled ? ' opacity-60' : '')}>{a.name}</span>
-                      {disabled && (
-                        <span className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300">
-                          <AlertTriangle size={12} aria-hidden /> No template —{' '}
-                          <Link to={`/accounts/${a._id}`} className="underline">upload</Link>
-                        </span>
-                      )}
-                      {!disabled && checked && promptMissing && (
-                        <span className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300">
-                          <AlertTriangle size={12} aria-hidden /> No prompt
-                          <span className="sr-only">: this profile has no resume prompt and you have no shared prompt</span>
-                        </span>
-                      )}
-                    </label>
-                    {!disabled && checked && unit && (
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2 pl-10 pr-3">
-                        {units.length > 1 ? (
-                          <>
-                            <label htmlFor={`unit-${a._id}`} className="text-xs text-muted">Template-Prompt</label>
-                            <select
-                              id={`unit-${a._id}`}
-                              className="input w-auto max-w-[18rem] py-1 text-xs"
-                              value={unit.id}
-                              onChange={(e) => setUnitChoice((c) => ({ ...c, [a._id]: e.target.value }))}
-                            >
-                              {units.map((u) => (
-                                <option key={u.id} value={u.id}>
-                                  {u.name}{u.id === a.defaultPromptId ? ' (default)' : ''}{u.hasTemplate ? '' : ' — no HTML template'}
-                                </option>
-                              ))}
-                            </select>
-                          </>
-                        ) : (
-                          <span className="text-xs text-muted">
-                            Template-Prompt: <span className="font-medium text-body">{unit.name}</span>
-                          </span>
-                        )}
-                        <UnitDetails unit={unit} />
-                      </div>
+                  <li key={a._id} className={`reveal-scope relative flex min-w-0 flex-col gap-1.5 rounded-xl border p-3 transition-colors duration-150 ${
+                    disabled ? 'border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/40'
+                      : checked ? 'border-sky-500 bg-sky-50 dark:border-sky-400 dark:bg-sky-950/40'
+                        : 'border-zinc-200 bg-white hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700 dark:hover:bg-zinc-800/60'}`}>
+                    <div className="flex items-start gap-2.5">
+                      <span aria-hidden className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                        checked ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-zinc-950' : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}${disabled ? ' opacity-60' : ''}`}>
+                        {initials(a.name)}
+                      </span>
+                      <label htmlFor={`acc-${a._id}`}
+                        className={`min-w-0 flex-1 pt-1.5 text-sm font-semibold leading-tight text-strong [overflow-wrap:anywhere] ${disabled ? 'opacity-60' : 'cursor-pointer after:absolute after:inset-0 after:rounded-xl'}`}>
+                        {a.name}
+                      </label>
+                      <input id={`acc-${a._id}`} type="checkbox" checked={checked} disabled={disabled} onChange={() => toggle(a._id)}
+                        className={`relative z-10 m-0 mt-2 h-4 w-4 flex-shrink-0${disabled ? ' opacity-60' : ''}`} />
+                    </div>
+                    {checked && units.length > 1 && unit ? (
+                      <select aria-label={`Template-Prompt for ${a.name}`} className="input relative z-10 w-full py-1 text-xs" value={unit.id}
+                        onChange={(e) => setUnitChoice((c) => ({ ...c, [a._id]: e.target.value }))}>
+                        {units.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name}{u.id === a.defaultPromptId ? ' (default)' : ''}{u.hasTemplate ? '' : ' — no HTML template'}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="reveal-on-focus truncate text-xs text-muted" title={`Template-Prompt: ${promptName}`}>{promptName}</span>
+                    )}
+                    {disabled ? (
+                      <span className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300">
+                        <AlertTriangle size={12} aria-hidden /> No template ·{' '}
+                        <Link to={`/accounts/${a._id}`} className="relative z-10 underline">Upload</Link>
+                      </span>
+                    ) : templateName ? (
+                      <span className="flex min-w-0 items-center gap-1 text-xs text-muted">
+                        <FileCode2 className="h-3.5 w-3.5 shrink-0 text-zinc-400 dark:text-zinc-500" aria-hidden />
+                        <span className="reveal-on-focus truncate" title={templateName}>{templateName}</span>
+                      </span>
+                    ) : (
+                      <span className="text-xs font-medium text-amber-700 dark:text-amber-300">No HTML template for this prompt</span>
+                    )}
+                    {!disabled && checked && promptMissing && (
+                      <span className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300">
+                        <AlertTriangle size={12} aria-hidden /> No prompt
+                        <span className="sr-only">: this profile has no resume prompt and you have no shared prompt</span>
+                      </span>
                     )}
                   </li>
                 );
