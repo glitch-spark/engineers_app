@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../../auth/useAuth';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
@@ -32,8 +32,10 @@ const LINK_BTN = 'link text-sm disabled:cursor-not-allowed disabled:opacity-50';
 /** To review's filters a person keeps between visits (Show and Group by company too; not the page). */
 const REMEMBERED: readonly DayKey[] = [...DAY_CLEAR_KEYS, 'review', 'group'];
 
-export default function DayReview({ day, onApproved, exporting = false, onExportClose, actions, leading, discard }: {
+export default function DayReview({ day, onApproved, onReviewCount, exporting = false, onExportClose, actions, leading, discard }: {
   day: string;
+  /** The to-review count under the current filters (the page's To review tab pill); undefined until known. */
+  onReviewCount?: (count: number | undefined) => void;
   /** The page's unsaved-edits guard (it renders the dialog and guards its own tabs too). */
   discard: DiscardGuard;
   /** Page actions (the "More actions" menu) at the end of the filter row, before Group by company. */
@@ -165,8 +167,14 @@ export default function DayReview({ day, onApproved, exporting = false, onExport
     });
   }
 
+  // Show's counts follow the filters (not the Show pick or grouping), like the list; while new filters load the last
+  // counts stay. Before the list answers, or from a server without them, the day's own totals.
+  const rc = failed || !data?.key.startsWith(`${day}|`) ? undefined : data.reviewCounts;
+  const counts = rc ? { toReview: rc.new, approved: rc.approved, skipped: rc.skipped, newJobs: rc.all } : info;
+  const toReviewCount = counts?.toReview;
+  useEffect(() => { onReviewCount?.(toReviewCount); }, [toReviewCount, onReviewCount]);
   const TABS: [string, string, number | undefined][] = [
-    ['new', 'To review', info?.toReview], ['approved', 'Approved', info?.approved], ['skipped', 'Skipped', info?.skipped], ['all', 'All', info?.newJobs],
+    ['new', 'To review', counts?.toReview], ['approved', 'Approved', counts?.approved], ['skipped', 'Skipped', counts?.skipped], ['all', 'All', counts?.newJobs],
   ];
   const tab = TABS.some(([k]) => k === values.review) ? values.review : 'new';
   // A count not loaded yet shows as "…", not as 0.
