@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { SWRConfig } from 'swr';
+import DayReview from './DayReview';
+import { useDiscardGuard } from './useDiscardGuard';
+
+function Review(props: Omit<Parameters<typeof DayReview>[0], 'discard'>) {
+  const d = useDiscardGuard();
+  return <><DayReview {...props} discard={d} />{d.dialog}</>;
+}
+
+const api = vi.hoisted(() => ({
+  getScrapeDay: vi.fn(), listDayJobs: vi.fn(), reviewDayJobs: vi.fn(), getScraperSummary: vi.fn(), getScraperSettings: vi.fn(),
+  getDayGroups: vi.fn(), getScrapedJob: vi.fn(), getTeamFilters: vi.fn(), putTeamFilters: vi.fn(), getReviewPlan: vi.fn(), listReviewers: vi.fn(),
+}));
+vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1', role: 'staff' } }) }));
+vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
+const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }));
+vi.mock('../../lib/notify', async (orig) => ({ ...(await orig<object>()), notify }));
+
+const DAY = { day: '2026-12-02', newJobs: 10, approved: 0, skipped: 0, toReview: 10, scrape: null, applied: { people: 0, jobs: 0 }, ai: { readings: 0, costUsd: 0 } };
+const job = (id: string, assignee: string | null, assigneeName: string | null) => ({
+  id, url: `https://x/${id}`, title: `Job ${id}`, company: 'Acme', companySize: null, sizeBand: 'unknown', role: 'backend', location: 'Remote',
+  postedAt: null, firstSeenAt: '2026-12-02T07:00:00', sites: [], possibleDuplicate: false, manual: false, addedBy: '', exportedAt: null, applied: false,
+  details: 'done', detailsError: null, review: 'new', reviewBy: null, reviewAt: null, assignee, assigneeName, facts: null,
+});
+const PAGE = {
+  jobs: [job('a', 'u1', 'Me Myself'), job('b', 'u2', 'Andrew A')],
+  pagination: { page: 1, limit: 25, total: 2, totalPages: 1, hasNext: false, hasPrev: false },
+  assigneeCounts: { u1: 40, u2: 100, none: 38 },
+};
+const PLAN = {
+  plan: {
+    startedBy: 'Puma', startedAt: '2026-12-02T12:00:00Z', unassigned: 38,
+    people: [{ id: 'u2', name: 'Andrew A', number: 100, assigned: 100, done: 34, left: 66 }, { id: 'u1', name: 'Me Myself', number: 40, assigned: 40, done: 5, left: 35 }],
+  },
+  available: 178,
+};
+
+const renderAt = (url = '/jobs/days/2026-12-02') => render(
+  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+    <MemoryRouter initialEntries={[url]}>
+      <Routes><Route path="/jobs/days/:day" element={<Review day="2026-12-02" />} /></Routes>
+    </MemoryRouter>
+  </SWRConfig>,
+);
+const lastParams = () => api.listDayJobs.mock.calls.at(-1)![1] as Record<string, string>;
+
+beforeEach(() => {
+  localStorage.clear();
+  api.getScrapeDay.mockResolvedValue(DAY);
+  api.listDayJobs.mockResolvedValue(PAGE);
+  api.getScraperSettings.mockResolvedValue({ sheet: { sheetUrl: '', manualSheetUrl: '' }, serviceAccount: null });
+  api.getDayGroups.mockResolvedValue({ groups: [] });
+  api.getTeamFilters.mockResolvedValue({ filters: {}, by: 'Puma', at: null, canEdit: false });
+  api.getReviewPlan.mockResolvedValue(PLAN);
+  api.listReviewers.mockResolvedValue({ reviewers: [] });
+});
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+describe('To review assignments', () => {
+  it('someone with links that day starts on their own list', async () => {
+    renderAt();
+    await waitFor(() => expect(lastParams().assignee).toBe('me'));
+    expect(await screen.findByRole('button', { name: 'Assigned to: Me' })).toBeTruthy();
+  });
+
+  it('Assigned to lists everyone, me, unassigned and each reviewer with counts', async () => {
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Assigned to: Me' }));
+    const menu = screen.getByRole('dialog', { name: 'Assigned to' });
+    expect(within(menu).getAllByRole('radio').map((r) => r.closest('label')!.textContent))
+      .toEqual(['Everyone 178', 'Me 40', 'Unassigned 38', 'Andrew A 100']);
+    fireEvent.click(within(menu).getByRole('radio', { name: /^Everyone/ }));
+    await waitFor(() => expect(lastParams().assignee).toBeUndefined());
+  });
+
+  it('the progress strip shows done/assigned per reviewer; a name picks their list', async () => {
+    renderAt();
+    const strip = await screen.findByRole('group', { name: 'Reviewers' });
+    expect(within(strip).getAllByRole('button').map((b) => b.textContent)).toEqual(['Andrew A34/100', 'You5/40', 'Unassigned38']);
+    fireEvent.click(within(strip).getByRole('button', { name: /^Andrew A/ }));
+    await waitFor(() => expect(lastParams().assignee).toBe('u2'));
+    expect(within(strip).getByRole('button', { name: /^Andrew A/ }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it("rows say whose they are when the list isn't one person's", async () => {
+    renderAt('/jobs/days/2026-12-02?assignee=all');
+    expect(await screen.findByText(/for Andrew A/)).toBeTruthy();
+    expect(screen.getByText(/for Me Myself/)).toBeTruthy();
+  });
+
+  it('a day without a hand-out has no strip and starts on everyone', async () => {
+    api.getReviewPlan.mockResolvedValue({ plan: null, available: 2 });
+    renderAt();
+    await screen.findByRole('link', { name: 'Job a' });
+    expect(lastParams().assignee).toBeUndefined();
+    expect(screen.queryByRole('group', { name: 'Reviewers' })).toBeNull();
+  });
+});

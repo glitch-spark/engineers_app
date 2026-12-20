@@ -14,7 +14,8 @@ function Review(props: Omit<Parameters<typeof DayReview>[0], 'discard'>) {
 
 const api = vi.hoisted(() => ({ getScrapeDay: vi.fn(), listDayJobs: vi.fn(), reviewDayJobs: vi.fn(), getScraperSummary: vi.fn(), getScraperSettings: vi.fn(), getDayGroups: vi.fn(), getScrapedJob: vi.fn(),
   // these tests use each person's own filters (a server without team filters); DayReview.teamFilters.test.tsx covers the team's
-  getTeamFilters: vi.fn(async () => { const { ApiError } = await import('../../api/client'); throw new ApiError(404, null); }) }));
+  getTeamFilters: vi.fn(async () => { const { ApiError } = await import('../../api/client'); throw new ApiError(404, null); }),
+  getReviewPlan: vi.fn(async () => ({ plan: null, available: null })) }));
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: 'staff' } }) }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }));

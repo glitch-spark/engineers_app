@@ -155,7 +155,7 @@ export function daysLabel(days: number[] = ALL_DAYS): string {
 
 // ---------- Jobs day review (`/jobs?step=review&day=`) ----------
 
-export type DayKey = JobScraperKey | 'review' | 'posted' | 'workMode' | 'location' | 'seniority' | 'clearance' | 'citizens' | 'group';
+export type DayKey = JobScraperKey | 'review' | 'posted' | 'workMode' | 'location' | 'seniority' | 'clearance' | 'citizens' | 'group' | 'assignee';
 export type DayUrlValues = Record<DayKey, string>;
 
 /** `review`: the tab (`all` = every status); `clearance` hides "required" unless `show`; `citizens=hide` hides citizens-only; `group=off` turns company grouping off. */
@@ -164,6 +164,8 @@ export const DAY_URL_DEFAULTS: DayUrlValues = {
   // The team targets US remote jobs: on-site / hybrid and foreign-only postings are hidden until a reviewer picks them.
   review: 'new', posted: '', workMode: 'remote,unknown', location: 'us,worldwide,americas,not_stated', seniority: '',
   clearance: 'hide', citizens: 'show', group: 'on',
+  // Assigned to: '' = mine when I have links that day, else everyone's; 'all' | 'me' | 'none' | a user id
+  assignee: '',
 };
 
 export const POSTED_LABEL = { '24h': '24 h', '3d': '3 d', '7d': '7 d', '30d': '30 d', '60d': '60 d', custom: 'custom' } as const;

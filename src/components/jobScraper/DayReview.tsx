@@ -15,7 +15,8 @@ import Pagination from '../Pagination';
 import { ErrorState, LoadingState } from '../states';
 import BadSitesFilter from './BadSitesFilter';
 import CompanyGroups from './CompanyGroups';
-import DayFilters from './DayFilters';
+import DayFilters, { Dropdown, ROW } from './DayFilters';
+import ReviewProgress from './ReviewProgress';
 import { useConfirmDialog } from '../useConfirmDialog';
 import ExportModal from './ExportModal';
 import ExportLinksDialog from './ExportLinksDialog';
@@ -80,14 +81,27 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
   }, true), [guard, rawPatch, teamValues, teamCanEdit, saveTeam]);
   const baseParams = useMemo(() => dayJobsParams(values), [values]);
   const grouped = values.group !== 'off';
-  const params = useMemo(() => (grouped ? { ...baseParams, groups: 'hide' } : baseParams), [baseParams, grouped]);
+  const me = useAuth().user;
+  // The day's hand-out (who got how many links), under the team's filters only; polled like the list.
+  const teamParams = useMemo(() => {
+    const { q: _q, review: _r, source: _s, sort: _so, page: _p, limit: _l, ...rest } = baseParams;
+    return rest;
+  }, [baseParams]);
+  const { data: planInfo, error: planError } = useSWR(['review-plan', day, JSON.stringify(teamParams)] as const,
+    () => api.getReviewPlan(day, teamParams), { refreshInterval: 30_000, revalidateOnFocus: true, keepPreviousData: true, shouldRetryOnError: false });
+  const plan = planInfo?.plan ?? null;
+  // Assigned to: your own links when you have some that day, else everyone's, unless you picked.
+  const inPlan = !!me?.id && !!plan?.people.some((p) => p.id === me.id);
+  const assignee = values.assignee || (inPlan ? 'me' : 'all');
+  const listFilters = useMemo(() => (assignee === 'all' ? baseParams : { ...baseParams, assignee }), [baseParams, assignee]);
+  const params = useMemo(() => (grouped ? { ...listFilters, groups: 'hide' } : listFilters), [listFilters, grouped]);
   const paramsKey = JSON.stringify(params);
 
   const { data: info } = useSWR(['job-scraper-day', day] as const, () => api.getScrapeDay(day));
   const dataKey = `${day}|${paramsKey}`;
   // keepPreviousData shows the last list while the next loads; `loaded` says whether `data` is for the current day + filters.
   // wait for the team filters (or their failure) so the first list isn't one with the wrong filters
-  const teamSettled = team.settled;
+  const teamSettled = team.settled && (!!planInfo || !!planError);
   const { data, error, isLoading, isValidating, mutate: reload } = useSWR(teamSettled ? ['job-scraper-day-jobs', day, paramsKey] as const : null,
     () => api.listDayJobs(day, params).then((r) => ({ ...r, key: dataKey })), { keepPreviousData: true });
   const loaded = data?.key === dataKey;
@@ -102,12 +116,11 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
   const [busy, setBusy] = useState<string | null>(null);
   const [linkIds, setLinkIds] = useState<string[] | null>(null); // Export to sheet: the jobs ticked when it opened
   const busyRef = useRef<string | null>(null);
-  const me = useAuth().user;
   const isAdmin = me?.role === 'admin';
   // The person's last filters come back after a reload, another tab or day, or the sidebar (per browser and person).
   useRememberedFilters(`jobs-review-filters:${me?.id ?? ''}`, REMEMBERED, values, DAY_URL_DEFAULTS, rawPatch);
   const { data: settings, error: settingsError, mutate: refreshSettings, isValidating: settingsLoading } = useSWR('job-scraper-settings', api.getScraperSettings);
-  const dayScope = useMemo(() => ({ day, filters: dayReviewFilters(baseParams) }), [day, baseParams]);
+  const dayScope = useMemo(() => ({ day, filters: dayReviewFilters(listFilters) }), [day, listFilters]);
   const [confirmAll, confirmAllDialog] = useConfirmDialog();
   const jobs = failed ? [] : data?.jobs ?? [];
   const total = loaded ? data.pagination.total : 0;
@@ -227,7 +240,29 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
   );
   const pagination = <Pagination info={data?.pagination} loading={!loaded} onPage={(page) => patch({ page: String(page) })} pageSize={Number(params.limit)}
     onPageSize={(limit) => patch({ limit: String(limit) })} label="Day jobs pagination" />;
-  const rowProps: ReviewRowProps = { onOpen: openRow, selectedId: openId, busy, onReview: (status, ids) => void review(status, ids, `${status}:${ids[0]}`), decided: decidedMap };
+  const rowProps: ReviewRowProps = {
+    onOpen: openRow, selectedId: openId, busy, onReview: (status, ids) => void review(status, ids, `${status}:${ids[0]}`), decided: decidedMap,
+    showAssignee: assignee === 'all',
+  };
+  // Assigned to (personal): everyone's, mine, nobody's, or one reviewer's, with the counts under the other filters.
+  const who = loaded ? data.assigneeCounts : undefined;
+  const whoCount = (k: string) => (who ? who[k] ?? 0 : undefined);
+  const assignOptions: { value: string; label: string; count?: number }[] = [
+    { value: 'all', label: 'Everyone', count: who ? Object.values(who).reduce((a, b) => a + b, 0) : undefined },
+    { value: 'me', label: 'Me', count: me?.id ? whoCount(me.id) : undefined },
+    { value: 'none', label: 'Unassigned', count: whoCount('none') },
+    ...(plan?.people ?? []).filter((p) => p.id !== me?.id).map((p) => ({ value: p.id, label: p.name, count: whoCount(p.id) })),
+  ];
+  const assignedTo = (plan || values.assignee) && (
+    <Dropdown single label="Assigned to" value={assignOptions.find((o) => o.value === assignee)?.label ?? 'Someone'}>
+      {assignOptions.map((o) => (
+        <label key={o.value} className={ROW}>
+          <input type="radio" name={`${day}-assignee`} value={o.value} checked={assignee === o.value} onChange={() => patch({ assignee: o.value })} />
+          {o.label} <span className="ml-auto text-muted">{o.count === undefined ? '…' : n(o.count)}</span>
+        </label>
+      ))}
+    </Dropdown>
+  );
   const clearFilters = () => patch(Object.fromEntries(DAY_CLEAR_KEYS.map((k) => [k, undefined])) as Partial<DayUrlValues>);
   const empty = dayCanClear(values) ? (
     <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -239,7 +274,7 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
   return (
     <div className="space-y-4">
       <DayFilters key={filtersKey} leading={leading} show={show} trailing={<>{actions}{groupToggle}</>} values={values} patch={patch} sources={data?.sourceCounts}
-        locked={teamValues && !teamCanEdit ? `Set by ${team.by ?? 'a review lead'} for the team` : undefined}
+        locked={teamValues && !teamCanEdit ? `Set by ${team.by ?? 'a review lead'} for the team` : undefined} assigned={assignedTo || undefined}
         badSites={<BadSitesFilter counts={loaded ? data.badSiteCounts : undefined} onChanged={refreshDay} />} />
       {teamValues ? (
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
@@ -254,6 +289,7 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
           <button type="button" className={LINK_BTN} disabled={team.retrying} onClick={team.retry}>Retry</button>
         </p>
       ) : null}
+      {plan && <ReviewProgress plan={plan} meId={me?.id} current={assignee} onPick={(a) => patch({ assignee: a })} />}
       {selected.size > 0 && (
         <BulkBar count={selected.size} onClear={() => setSel({ key: dataKey, ids: new Set() })} urls={[...selected].map((id) => urlOf.get(id))}>
           <Button variant="success" size="sm" busy={busy === 'bulk-approved'} busyLabel="Approving…" disabled={busy !== null}
@@ -267,7 +303,7 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
         <div className="min-w-0 space-y-2">
           <ReviewTable jobs={jobs} loading={isLoading || !teamSettled} refreshing={!!data && !loaded && !error} error={failed ? error : undefined}
             onRetry={() => void reload()} retrying={isValidating} empty={empty} selected={selected} onSelect={select} {...rowProps}
-            groups={grouped && !failed && <CompanyGroups key={dataKey} day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(baseParams)} onChanged={changed}
+            groups={grouped && !failed && <CompanyGroups key={dataKey} day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(listFilters)} onChanged={changed}
               onDecided={mark} onIds={setGroupIds} onJobs={setGroupJobs} rows={(gj) => <ReviewRows jobs={gj} {...rowProps} />} />} />
           {loaded && error && (
             <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-700 dark:text-red-400">

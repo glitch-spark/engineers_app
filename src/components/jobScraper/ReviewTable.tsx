@@ -21,6 +21,8 @@ export type ReviewRowProps = {
   onReview: (status: ReviewStatus, ids: string[]) => void;
   /** Decided this session: those rows stay listed with this status even after a refresh drops them. */
   decided?: Readonly<Record<string, ReviewStatus>>;
+  /** Say whose link each row is ("for Andrew"): the list isn't one person's. */
+  showAssignee?: boolean;
 };
 
 /** A link-styled button that can be disabled or busy (`.link` has no disabled look of its own). */
@@ -35,7 +37,8 @@ export function keepShown<T>(shown: T[], next: T[], key: (t: T) => string, stays
 }
 
 /** The grey line under a job: applied, duplicate, closed, details state, who added or reviewed it. */
-export const jobNotes = (j: DayJob) => [
+export const jobNotes = (j: DayJob, showAssignee = false) => [
+  showAssignee && j.assigneeName && `for ${j.assigneeName}`,
   j.applied && 'Applied', j.possibleDuplicate && 'Possible duplicate', j.details === 'closed' && 'Closed',
   j.details === 'failed' && 'Details failed', !j.title && (j.details === 'pending' || j.details === 'fetching') && 'Fetching details',
   j.manual && j.addedBy && `Added by ${j.addedBy}`,
@@ -47,7 +50,7 @@ export const jobNotes = (j: DayJob) => [
  * job in the panel through a real button stretched over the row; the title link, checkbox and decision buttons sit
  * above it.
  */
-export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy, onReview, decided = {}, empty }: ReviewRowProps & { jobs: DayJob[]; empty?: ReactNode }) {
+export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy, onReview, decided = {}, empty, showAssignee = false }: ReviewRowProps & { jobs: DayJob[]; empty?: ReactNode }) {
   const [shown, setShown] = useState({ src: jobs, rows: jobs });
   let rows = shown.rows;
   if (shown.src !== jobs) {
@@ -61,7 +64,7 @@ export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy,
     const label = j.title || j.url;
     const status = decided[j.id] ?? j.review ?? 'new';
     const warning = jobWarning(j);
-    const note = jobNotes(j);
+    const note = jobNotes(j, showAssignee);
     const pressed = (s: ReviewStatus) => busy === `${s}:${j.id}`;
     const href = safeHref(j.url);
     return (
