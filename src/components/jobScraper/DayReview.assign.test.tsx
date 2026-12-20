@@ -141,6 +141,16 @@ describe('To review assignments', () => {
     expect(within(row).queryByRole('button', { name: 'Undo Job a' })).toBeNull();
   });
 
+  it('against an older server (no lead flag, no stored status) an approved row keeps Undo, as before', async () => {
+    auth.user = { id: 'u1', role: 'staff' } as typeof auth.user;
+    api.reviewDayJobs.mockResolvedValue({ updated: 1 });
+    renderAt('/jobs/days/2026-12-02?assignee=all');
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve Job a' }));
+    const row = screen.getByRole('link', { name: 'Job a' }).closest('tr') as HTMLElement;
+    await waitFor(() => expect(within(row).getByText('✓ Approved')).toBeTruthy());
+    expect(within(row).getByRole('button', { name: 'Undo Job a' })).toBeTruthy();
+  });
+
   it('a day without a hand-out has no strip and starts on everyone', async () => {
     api.getReviewPlan.mockResolvedValue({ plan: null, available: 2 });
     renderAt();

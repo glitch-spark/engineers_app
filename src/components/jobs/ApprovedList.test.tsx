@@ -79,6 +79,15 @@ describe('Approved step', () => {
     await waitFor(() => expect(api.finalReview).toHaveBeenCalledWith('2026-12-02', { action: 'approve' }));
   });
 
+  it('Move all is only offered for the whole list, never for a search (it moves every waiting job)', async () => {
+    renderList();
+    await screen.findByRole('button', { name: 'Move all 2 to To tailor' });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'acme' } });
+    await waitFor(() => expect(lastParams().q).toBe('acme'));
+    expect(screen.queryByRole('button', { name: /^Move all/ })).toBeNull();
+    expect(screen.getByText(/Tick jobs to move them/)).toBeTruthy();
+  });
+
   it('a reviewer sees the list read only', async () => {
     auth.user = { id: 'u2', role: 'staff', canLeadReview: false };
     renderList();

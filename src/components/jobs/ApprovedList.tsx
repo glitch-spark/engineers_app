@@ -76,12 +76,13 @@ export default function ApprovedList({ day, onChanged, onCount }: {
   }
   const moveAll = () => void ask({
     title: `Move all ${n(total)} to To tailor?`,
-    body: <p>Every job waiting here on {day} goes to everyone&apos;s To tailor{q || by ? ', not only the ones this search shows' : ''}.</p>,
+    body: <p>Every job waiting here on {day} goes to everyone&apos;s To tailor.</p>,
     confirmLabel: `Move ${jobs_(total)}`, busyLabel: 'Moving…', tone: 'default',
     action: () => act('approve', undefined, 'all-approve', true),
   });
 
   const working = busy !== null;
+  const filtered = !!q.trim() || !!by;
   const picked = [...sel].filter((id) => jobs.some((j) => j.id === id));
   const toggle = (id: string, on: boolean) => setSel((s) => { const next = new Set(s); if (on) next.add(id); else next.delete(id); return next; });
   const reviewerOptions = [{ value: '', label: 'Everyone' }, ...(people?.reviewers ?? []).map((r) => ({ value: r.name, label: r.name }))];
@@ -94,11 +95,12 @@ export default function ApprovedList({ day, onChanged, onCount }: {
           <Select label="Approved by" value={by} onChange={(v) => { setBy(v); setPage(1); }} options={reviewerOptions} />
         </div>
         <span className="ml-auto flex items-center gap-2">
-          {lead ? total > 0 && (
+          {/* "Move all" moves every job waiting on the day, so it's only offered when the list shows all of them */}
+          {lead ? (filtered ? total > 0 && <span className="text-sm text-muted">Tick jobs to move them; clear the search to move all</span> : total > 0 && (
             <Button variant="success" size="sm" busy={busy === 'all-approve'} busyLabel="Moving…" disabled={working} onClick={moveAll}>
               Move all {n(total)} to To tailor
             </Button>
-          ) : <span className="text-sm text-muted">Waiting for a review lead&apos;s check</span>}
+          )) : <span className="text-sm text-muted">Waiting for a review lead&apos;s check</span>}
         </span>
       </div>
       {lead && picked.length > 0 && (

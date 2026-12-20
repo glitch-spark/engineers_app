@@ -252,7 +252,8 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
     onPageSize={(limit) => patch({ limit: String(limit) })} label="Day jobs pagination" />;
   const rowProps: ReviewRowProps = {
     onOpen: openRow, selectedId: openId, busy, onReview: (status, ids) => void review(status, ids, `${status}:${ids[0]}`), decided: decidedMap,
-    showAssignee: assignee === 'all', canUndoApproved: !!me?.canLeadReview,
+    // an older server sends no lead flag and lets anyone undo: only an explicit `false` hides Undo on To tailor jobs
+    showAssignee: assignee === 'all', canUndoApproved: me?.canLeadReview !== false,
   };
   // Assigned to (personal): everyone's, mine, nobody's, or one reviewer's, with the counts under the other filters.
   const who = loaded ? data.assigneeCounts : undefined;
