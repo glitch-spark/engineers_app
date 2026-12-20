@@ -21,7 +21,9 @@ import ReviewTable, { BulkBar, ReviewRows, type ReviewRowProps } from './ReviewT
 import type { DiscardGuard } from './useDiscardGuard';
 
 const n = (x: number) => x.toLocaleString('en-US');
-const DONE_LABEL: Record<api.ReviewStatus, string> = { new: 'back to review', approved: 'approved', skipped: 'skipped' };
+const DONE_LABEL: Record<api.ReviewStatus, string> = {
+  new: 'back to review', proposed: 'approved · waiting for the final check', approved: 'approved · on To tailor', skipped: 'skipped',
+};
 /** What an empty list says per Show pick (no filters on). */
 const EMPTY: Record<string, string> = {
   new: 'Nothing left to review on this day', approved: 'No approved jobs on this day', skipped: 'No skipped jobs on this day', all: 'No jobs on this day',

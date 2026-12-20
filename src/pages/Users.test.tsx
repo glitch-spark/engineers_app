@@ -164,6 +164,20 @@ describe('The signed-in admin', () => {
     expect(within(dialog).queryByLabelText('Reset password (optional)')).toBeNull(); // their own: Account settings
   });
 
+  it('a staff member can be made a To review lead, and the list says so', async () => {
+    api.listUsers.mockResolvedValue({ users: [person(1, { canLeadReview: true })], pagination: pageOf(1, 1) });
+    renderPage();
+    expect(await screen.findByText('Leads review')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Person 1' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit user' });
+    const box = within(dialog).getByRole('checkbox', { name: /Can lead To review/ }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.updateUser).toHaveBeenCalledTimes(1));
+    expect(api.updateUser.mock.calls[0][1]).toMatchObject({ canLeadReview: false });
+  });
+
   it('an admin can reset someone else\'s password; a blank field leaves it unchanged', async () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Person 1' }));

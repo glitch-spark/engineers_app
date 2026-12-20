@@ -37,6 +37,7 @@ interface User {
   isActive?: boolean;
   /** May use the job scraper's Run now / Cancel run without being an admin. */
   canRunScraper?: boolean;
+  canLeadReview?: boolean;
   /** Slack member ID (U…), typed in by the user on Profile → Slack. */
   slackUserId?: string | null;
 }
@@ -49,11 +50,12 @@ type UserForm = {
   birthday: string;
   slackUserId: string;
   canRunScraper: boolean;
+  canLeadReview: boolean;
   /** New users only: the temporary password the person signs in with. */
   password: string;
 };
 
-const EMPTY_FORM: UserForm = { name: '', email: '', role: 'staff', phone: '', birthday: '', slackUserId: '', canRunScraper: false, password: '' };
+const EMPTY_FORM: UserForm = { name: '', email: '', role: 'staff', phone: '', birthday: '', slackUserId: '', canRunScraper: false, canLeadReview: false, password: '' };
 const COLUMNS = 6;
 
 const ROLE_OPTIONS = USER_ROLE_OPTIONS;
@@ -157,6 +159,7 @@ export default function UsersPage() {
       birthday: user.birthday ? new Date(user.birthday).toISOString().slice(0, 10) : '',
       slackUserId: user.slackUserId || '',
       canRunScraper: !!user.canRunScraper,
+      canLeadReview: !!user.canLeadReview,
       password: '',
     };
     setEditing(user);
@@ -178,7 +181,7 @@ export default function UsersPage() {
           ...(password ? { password } : {}),
         });
       } else {
-        const { slackUserId: _slackUserId, canRunScraper: _canRunScraper, ...fields } = form; // set on edit, once the user exists
+        const { slackUserId: _slackUserId, canRunScraper: _canRunScraper, canLeadReview: _canLeadReview, ...fields } = form; // set on edit, once the user exists
         await api.createUser(fields);
       }
       return { name: form.name || form.email, created: !editing };
@@ -370,6 +373,9 @@ export default function UsersPage() {
                         <RoleBadge role={user.role} />
                         {user.canRunScraper && user.role === 'staff' && (
                           <span className="text-xs text-muted" title="Can use Run now on the job scraper">Runs scraper</span>
+                        )}
+                        {user.canLeadReview && user.role === 'staff' && (
+                          <span className="text-xs text-muted" title="Sets To review's filters, hands out links and moves approved jobs to To tailor">Leads review</span>
                         )}
                       </div>
                     </td>
@@ -575,6 +581,16 @@ export default function UsersPage() {
               <span>
                 Can run the job scraper
                 <span className="block text-xs text-muted">Run now with site picks, and Cancel run, in Job pipeline → Scraper ⚙. Admins and interview managers always can.</span>
+              </span>
+            </label>
+          )}
+          {editing && form.role === 'staff' && (
+            <label className="flex items-start gap-2 text-sm text-body">
+              <input type="checkbox" className="mt-0.5 h-4 w-4" checked={form.canLeadReview}
+                onChange={(e) => setForm({ ...form, canLeadReview: e.target.checked })} />
+              <span>
+                Can lead To review
+                <span className="block text-xs text-muted">Sets the team&apos;s filters, hands out links to reviewers, and moves approved jobs to To tailor. Admins and interview managers always can.</span>
               </span>
             </label>
           )}
