@@ -21,6 +21,7 @@ import SettingsBar from '../components/jobs/SettingsBar';
 import SettingsDrawer from '../components/jobs/SettingsDrawer';
 import StepTable from '../components/jobs/StepTable';
 import DaysOverview from '../components/jobs/DaysOverview';
+import ApprovedList from '../components/jobs/ApprovedList';
 import StepTabs, { API_STEP, STEPS, type Step } from '../components/jobs/StepTabs';
 import { SKIP_SM } from '../components/jobScraper/reviewFacts';
 import { formatDate } from '../lib/dates';
@@ -72,15 +73,17 @@ export default function Jobs() {
   const firstWork = !dayRow || dayRow.toReview > 0 ? 'review' : STEP_ORDER.find(([k]) => dayRow.mine[k])?.[1] ?? 'review';
   const step: Step = rawStep ?? firstWork;
   const pending = !rawStep && !!dayParam && !days && !daysError;
-  const reviewDay = (step === 'review' && dayParam) || defaultReviewDay(days, !!daysError);
-  const filterDay = step === 'review' ? '' : dayParam;
+  // To review and Approved are the day's review steps (not run tables): without ?day= they take the newest day with work
+  const reviewLike = step === 'review' || step === 'approved';
+  const reviewDay = (reviewLike && dayParam) || defaultReviewDay(days, !!daysError);
+  const filterDay = reviewLike ? '' : dayParam;
   // Several people review at once: while a day's To tailor (or a later step) is open, bring in what others approved
   // and edited on To review every 30 s and on focus (no AI; the server answers fast), and refresh when anything moved.
   useSWR(filterDay ? ['jobs-sync-day', filterDay] : null, () => syncJobDay(filterDay), {
     refreshInterval: 30_000, revalidateOnFocus: true, shouldRetryOnError: false,
     onSuccess: (r) => { if (r.added || r.changed) void mutate(MOVED); },
   });
-  const scopeDay = dayParam || (step === 'review' && reviewDay) || ''; // a table step always has `?day=` (see the redirect below)
+  const scopeDay = dayParam || (reviewLike && reviewDay) || ''; // a table step always has `?day=` (see the redirect below)
   const { data: info } = useSWR(reviewDay && !listMode ? ['job-scraper-day', reviewDay] as const : null, () => getScrapeDay(reviewDay!));
   const { data: settings, error: settingsError, mutate: retrySettings, isValidating: settingsLoading } = useSWR(['jobs-settings'], getJobsSettings);
   const { data: accounts } = useSWR(['jobs-profiles'], () => listAccounts({ limit: 200 }));
@@ -99,14 +102,18 @@ export default function Jobs() {
   const mine = days?.filter((d) => d.day === scopeDay).reduce((m, d) => ({
     ready: m.ready + d.mine.ready, tailored: m.tailored + d.mine.tailored, ready_to_apply: m.ready_to_apply + (d.mine.ready_to_apply ?? 0), applied: m.applied + d.mine.applied,
   }), { ready: 0, tailored: 0, ready_to_apply: 0, applied: 0 });
-  const onTable = step !== 'review';
+  const onTable = !reviewLike;
   const stepCounts = !onTable ? mine ?? table?.counts : table?.scope === scope ? table.counts : table?.counts ?? mine;
   // On To review its pill follows the list's filters (DayReview reports it); elsewhere it is the day's to-review total.
   const [reviewCount, setReviewCount] = useState<{ day: string | null; n: number } | null>(null);
   const onReviewCount = useCallback((n: number | undefined) => setReviewCount(n === undefined ? null : { day: reviewDay, n }), [reviewDay]);
   const filteredReview = !onTable && reviewCount?.day === reviewDay ? reviewCount.n : undefined;
+  // Approved: the list's total while it's open, else the day's count of approvals waiting for the check
+  const [approvedCount, setApprovedCount] = useState<{ day: string | null; n: number } | null>(null);
+  const onApprovedCount = useCallback((n: number) => setApprovedCount({ day: reviewDay, n }), [reviewDay]);
+  const listApproved = step === 'approved' && approvedCount?.day === reviewDay ? approvedCount.n : undefined;
   const counts = {
-    review: filteredReview ?? info?.toReview, ready: stepCounts?.ready, prepare: stepCounts?.tailored, 'ready-to-apply': stepCounts?.ready_to_apply, applied: stepCounts?.applied,
+    review: filteredReview ?? info?.toReview, approved: listApproved ?? info?.proposed, ready: stepCounts?.ready, prepare: stepCounts?.tailored, 'ready-to-apply': stepCounts?.ready_to_apply, applied: stepCounts?.applied,
   };
 
   const go = (next: Record<string, string>) => discard.guard(() => setParams(next));
@@ -122,7 +129,7 @@ export default function Jobs() {
   }
 
   if (params.get('tab') !== null || raw === 'all-jobs') return <Navigate to="/jobs" replace />; // the old Days / All jobs tabs: the days list
-  if (rawStep && rawStep !== 'review' && !dayParam) return <Navigate to="/jobs" replace />;
+  if (rawStep && rawStep !== 'review' && rawStep !== 'approved' && !dayParam) return <Navigate to="/jobs" replace />;
   if (raw && LEGACY_STEP[raw]) { // old step names
     const next = new URLSearchParams(params);
     next.set('step', LEGACY_STEP[raw]);
@@ -198,6 +205,11 @@ export default function Jobs() {
           reviewDay ? (
             <DayReview day={reviewDay} discard={discard} onApproved={() => void approved()} onReviewCount={onReviewCount} exporting={exporting} onExportClose={() => setExporting(false)}
               actions={<>{addJobs}<ActionMenu label="More actions" className={SKIP_SM} items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} /></>} />
+          ) : <LoadingState label="Loading the day…" />
+        ) : step === 'approved' ? (
+          reviewDay ? (
+            // reviewers' approvals waiting for a lead's check; moving them on syncs To tailor like an approve
+            <ApprovedList day={reviewDay} onChanged={() => { void mutate(['job-scraper-day', reviewDay]); void approved(); }} onCount={onApprovedCount} />
           ) : <LoadingState label="Loading the day…" />
         ) : (
           <div className="space-y-4">

@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Lock } from 'lucide-react';
 import {
   DAY_CLEAR_KEYS, LOCATION_LABEL, POSTED_LABEL, ROLE_LABEL, SENIORITY_LABEL, SIZE_BAND_LABEL, WORK_MODE_LABEL,
-  DAY_URL_DEFAULTS, dayCanClear, daySource, type DayKey, type DayUrlValues, type PostedPreset,
+  DAY_URL_DEFAULTS, TEAM_KEYS, dayCanClear, daySource, type DayKey, type DayUrlValues, type PostedPreset,
 } from '../../lib/jobScraperFilters';
 import type { SourceCounts } from '../../api/endpoints';
 import { FilterField } from '../filters/FilterBar';
@@ -25,7 +25,12 @@ export const ROW = 'flex cursor-pointer select-none items-center gap-2 rounded p
  * A filter button ("Location: US") opening a small popover. Closes on Escape (focus back on the button), outside click,
  * focus tabbing out, and (`single`) a radio pick other than "custom". Aligns to the button's end if it would overflow.
  */
-export function Dropdown({ label, value, single = false, children }: { label: string; value?: string; single?: boolean; children: ReactNode }) {
+export function Dropdown({ label, value, single = false, locked, children }: {
+  label: string; value?: string; single?: boolean;
+  /** Read only: the options show but can't be changed, under this note (To review's team filters for a reviewer). */
+  locked?: string;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const [end, setEnd] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -42,7 +47,7 @@ export function Dropdown({ label, value, single = false, children }: { label: st
       onBlur={(e) => { if (e.relatedTarget && !ref.current?.contains(e.relatedTarget as Node)) setOpen(false); }}>
       <button type="button" className={BUTTON} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {value === undefined ? label : <><span className="text-muted">{label}:</span> {value}</>}
-        <ChevronDown size={14} aria-hidden />
+        {locked ? <Lock size={13} className="text-muted" aria-hidden /> : <ChevronDown size={14} aria-hidden />}
       </button>
       {open && (
         // tabIndex -1: a press on an option's text then keeps focus inside the popover. Without it focus fell to <main>,
@@ -51,7 +56,13 @@ export function Dropdown({ label, value, single = false, children }: { label: st
           ref={(el) => { if (el && !end && el.getBoundingClientRect().right > window.innerWidth) setEnd(true); }}
           onChange={(e) => { const t = e.target as HTMLInputElement; if (single && t.type === 'radio' && t.value !== 'custom') close(); }}
           className={`absolute ${end ? 'right-0' : 'left-0'} top-full z-30 mt-1 min-w-[12rem] space-y-0.5 outline-none rounded-xl border border-zinc-200 bg-white p-2 shadow-strong dark:border-zinc-700 dark:bg-zinc-900`}>
-          {children}
+          {locked ? (
+            // read only: the disabled fieldset turns every option off at once; its legend says why (Modern Web Guidance: forms)
+            <fieldset disabled className="m-0 min-w-0 space-y-0.5 border-0 p-0">
+              <legend className="px-2 pb-1 text-xs text-muted">{locked}</legend>
+              <div className="space-y-0.5 opacity-70">{children}</div>
+            </fieldset>
+          ) : children}
         </div>
       )}
     </div>
@@ -92,8 +103,12 @@ export function NonSweToggle({ values, patch }: { values: { role: string; nonswe
  * Role / Location / Work mode / Posted / Size dropdown buttons showing their values, a "More" dropdown
  * (seniority, duplicates, the checkboxes), "Clear all" when any is on, then `trailing`.
  */
-export default function DayFilters({ values, patch, sources, leading, trailing, show, badSites }: {
+export default function DayFilters({ values, patch, sources, leading, trailing, show, badSites, assigned, locked }: {
   values: DayUrlValues; patch: (p: Partial<DayUrlValues>) => void; sources?: SourceCounts; leading?: ReactNode; trailing?: ReactNode;
+  /** The "Assigned to" dropdown, after Show (To review). */
+  assigned?: ReactNode;
+  /** The team filters (TEAM_KEYS) are read only for this person, with this note; "Clear all" clears only their own. */
+  locked?: string;
   /** The team's "Bad sites" dropdown (BadSitesFilter), after Source. A saved team list, not a URL filter: not in "Clear all". */
   badSites?: ReactNode;
   /** The single-select "Show" dropdown (review status) after search. Not a filter for "Clear all". */
@@ -110,11 +125,13 @@ export default function DayFilters({ values, patch, sources, leading, trailing, 
       {label} {count !== undefined && <span className="ml-auto text-muted">{count.toLocaleString('en-US')}</span>}
     </label>
   );
-  const clear = () => patch(Object.fromEntries(DAY_CLEAR_KEYS.map((k) => [k, undefined])) as Partial<DayUrlValues>);
+  const clearKeys = locked ? DAY_CLEAR_KEYS.filter((k) => !TEAM_KEYS.includes(k)) : DAY_CLEAR_KEYS;
+  const clear = () => patch(Object.fromEntries(clearKeys.map((k) => [k, undefined])) as Partial<DayUrlValues>);
+  const canClear = locked ? clearKeys.some((k) => values[k].trim() !== DAY_URL_DEFAULTS[k]) : dayCanClear(values);
   const checks = (key: DayKey, labels: Record<string, string>) => <CheckList raw={values[key]} labels={labels} set={(v) => patch({ [key]: v })} />;
   const clearOne = (p: Partial<DayUrlValues>) => <button type="button" className={`${LINK} px-2`} onClick={() => patch(p)}>Clear</button>;
   const list = (key: DayKey, label: string, labels: Record<string, string>, empty = 'Any') => (
-    <Dropdown label={label} value={listSummary(values[key], labels, empty)}>{checks(key, labels)}{clearOne({ [key]: '' })}</Dropdown>
+    <Dropdown label={label} value={listSummary(values[key], labels, empty)} locked={locked}>{checks(key, labels)}{clearOne({ [key]: '' })}</Dropdown>
   );
   const on = MORE_KEYS.filter((k) => values[k].trim() !== DAY_URL_DEFAULTS[k]).length;
   return (
@@ -131,6 +148,7 @@ export default function DayFilters({ values, patch, sources, leading, trailing, 
           ))}
         </Dropdown>
       )}
+      {assigned}
       <Dropdown single label="Source" value={picked || (source ? SOURCE_LABEL[source] : 'All')}>
         <div className="max-h-80 space-y-1 overflow-y-auto overscroll-contain">
           {sourceRadio('', SOURCE_LABEL[''], sources?.all)}
@@ -145,7 +163,7 @@ export default function DayFilters({ values, patch, sources, leading, trailing, 
       {list('role', 'Role', ROLE_LABEL, 'All SWE')}
       {list('location', 'Location', LOCATION_LABEL)}
       {list('workMode', 'Work mode', WORK_MODE_LABEL)}
-      <Dropdown single label="Posted" value={posted ? POSTED_LABEL[posted] : 'Any'}>
+      <Dropdown single label="Posted" value={posted ? POSTED_LABEL[posted] : 'Any'} locked={locked}>
         {[{ value: '' as const, label: 'Any' }, ...POSTED_OPTIONS].map((o) => (
           <label key={o.value} className={ROW}>
             <input type="radio" name={`${id}-posted`} value={o.value} checked={(posted ?? '') === o.value} onChange={() => patch({ posted: o.value, from: '', to: '' })} />{o.label}
@@ -160,7 +178,7 @@ export default function DayFilters({ values, patch, sources, leading, trailing, 
         {clearOne({ posted: '', from: '', to: '' })}
       </Dropdown>
       {list('band', 'Size', SIZE_BAND_LABEL)}
-      <Dropdown label={on ? `More (${on} on)` : 'More'}>
+      <Dropdown label={on ? `More (${on} on)` : 'More'} locked={locked}>
         <div className="w-60 space-y-2">
           <div role="group" aria-label="Seniority">
             <p className="px-2 text-xs font-medium text-muted">Seniority</p>
@@ -180,7 +198,7 @@ export default function DayFilters({ values, patch, sources, leading, trailing, 
           <NonSweToggle values={values} patch={patch} />
         </div>
       </Dropdown>
-      {dayCanClear(values) && <button type="button" className={LINK} onClick={clear}>Clear all</button>}
+      {canClear && <button type="button" className={LINK} onClick={clear}>Clear all</button>}
       <span className="ml-auto flex items-center gap-2">{trailing}</span>
     </div>
   );

@@ -2,10 +2,10 @@ import type { ReactNode } from 'react';
 import Tabs from '../Tabs';
 
 /** The pipeline's steps as the URL names them (`?step=`). */
-export type Step = 'review' | 'ready' | 'prepare' | 'ready-to-apply' | 'applied';
-export const STEPS: Step[] = ['review', 'ready', 'prepare', 'ready-to-apply', 'applied'];
+export type Step = 'review' | 'approved' | 'ready' | 'prepare' | 'ready-to-apply' | 'applied';
+export const STEPS: Step[] = ['review', 'approved', 'ready', 'prepare', 'ready-to-apply', 'applied'];
 const LABEL: Record<Step, string> = {
-  review: 'To review', ready: 'To tailor', prepare: 'To prepare', 'ready-to-apply': 'To apply', applied: 'Applied',
+  review: 'To review', approved: 'Approved', ready: 'To tailor', prepare: 'To prepare', 'ready-to-apply': 'To apply', applied: 'Applied',
 };
 /** The jobs API's name of each table step (To prepare is the API's `tailored`). */
 export const API_STEP = { ready: 'ready', prepare: 'tailored', 'ready-to-apply': 'ready_to_apply', applied: 'applied' } as const;

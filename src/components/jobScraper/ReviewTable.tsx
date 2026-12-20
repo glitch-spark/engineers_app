@@ -21,6 +21,10 @@ export type ReviewRowProps = {
   onReview: (status: ReviewStatus, ids: string[]) => void;
   /** Decided this session: those rows stay listed with this status even after a refresh drops them. */
   decided?: Readonly<Record<string, ReviewStatus>>;
+  /** Say whose link each row is ("for Andrew"): the list isn't one person's. */
+  showAssignee?: boolean;
+  /** A job already on To tailor can be undone here (review leads only; the server refuses reviewers). */
+  canUndoApproved?: boolean;
 };
 
 /** A link-styled button that can be disabled or busy (`.link` has no disabled look of its own). */
@@ -35,7 +39,8 @@ export function keepShown<T>(shown: T[], next: T[], key: (t: T) => string, stays
 }
 
 /** The grey line under a job: applied, duplicate, closed, details state, who added or reviewed it. */
-export const jobNotes = (j: DayJob) => [
+export const jobNotes = (j: DayJob, showAssignee = false) => [
+  showAssignee && j.assigneeName && `for ${j.assigneeName}`,
   j.applied && 'Applied', j.possibleDuplicate && 'Possible duplicate', j.details === 'closed' && 'Closed',
   j.details === 'failed' && 'Details failed', !j.title && (j.details === 'pending' || j.details === 'fetching') && 'Fetching details',
   j.manual && j.addedBy && `Added by ${j.addedBy}`,
@@ -47,7 +52,7 @@ export const jobNotes = (j: DayJob) => [
  * job in the panel through a real button stretched over the row; the title link, checkbox and decision buttons sit
  * above it.
  */
-export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy, onReview, decided = {}, empty }: ReviewRowProps & { jobs: DayJob[]; empty?: ReactNode }) {
+export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy, onReview, decided = {}, empty, showAssignee = false, canUndoApproved = true }: ReviewRowProps & { jobs: DayJob[]; empty?: ReactNode }) {
   const [shown, setShown] = useState({ src: jobs, rows: jobs });
   let rows = shown.rows;
   if (shown.src !== jobs) {
@@ -61,7 +66,7 @@ export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy,
     const label = j.title || j.url;
     const status = decided[j.id] ?? j.review ?? 'new';
     const warning = jobWarning(j);
-    const note = jobNotes(j);
+    const note = jobNotes(j, showAssignee);
     const pressed = (s: ReviewStatus) => busy === `${s}:${j.id}`;
     const href = safeHref(j.url);
     return (
@@ -102,10 +107,10 @@ export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy,
           ) : (
             <>
               <span className={DECIDED[status].className}>{DECIDED[status].text}</span>
-              <button type="button" className={`${LINK_BTN} relative z-10 ml-2 font-semibold`} disabled={working} aria-busy={pressed('new') || undefined}
+              {(status !== 'approved' || canUndoApproved) && <button type="button" className={`${LINK_BTN} relative z-10 ml-2 font-semibold`} disabled={working} aria-busy={pressed('new') || undefined}
                 aria-label={`Undo ${label}`} onClick={() => onReview('new', [j.id])}>
                 {pressed('new') ? <><Spinner size="xs" />Undoing…</> : 'Undo'}
-              </button>
+              </button>}
             </>
           )}
         </td>

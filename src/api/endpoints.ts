@@ -13,6 +13,8 @@ export interface User {
   lastLoginAt?: string | null;
   /** Job scraper Run now / Cancel run: admins, interview managers, and people an admin gave the right. Missing from older backends. */
   canRunScraper?: boolean;
+  /** To review lead (team filters, handing out links, the final check): admins, interview managers, and people an admin switched on. */
+  canLeadReview?: boolean;
 }
 
 export interface LoginResponse {
@@ -4153,10 +4155,13 @@ export type ScrapeDay = {
   approved: number;
   skipped: number;
   toReview: number;
+  /** Approved by a reviewer, waiting for a lead's check (the Approved step). Missing from an older server. */
+  proposed?: number;
   applied: { people: number; jobs: number };
   ai: { readings: number; costUsd: number };
 };
-export type ReviewStatus = 'new' | 'approved' | 'skipped';
+/** `proposed`: a reviewer approved it, waiting for a lead's check; `approved`: in To tailor. */
+export type ReviewStatus = 'new' | 'proposed' | 'approved' | 'skipped';
 /** Facts summary worked out once per job. `locations`: ISO codes ("US") and lowercase regions ("worldwide"). */
 export type JobFacts = {
   workMode: 'remote' | 'hybrid' | 'onsite' | 'unknown' | null;
@@ -4172,6 +4177,12 @@ export type DayJob = ScrapedJob & {
   /** A name, or "duplicate of YYYY-MM-DD" for a review inherited from an earlier duplicate. */
   reviewBy: string | null;
   reviewAt: string | null;
+  /** The reviewer whose Approve put it on the Approved step (kept after the lead's check). */
+  proposedBy?: string | null;
+  proposedAt?: string | null;
+  /** The reviewer a lead handed this link to. */
+  assignee?: string | null;
+  assigneeName?: string | null;
   facts: JobFacts | null;
 };
 /** `GET /job-scraper/days/{day}/jobs` query: every value a string, so the same object (minus paging) is a review `filters`. */
@@ -4184,9 +4195,11 @@ export const getScrapeDay = (day: string) =>
 /** The Source dropdown's counts: the day's list under the same filters, any source. `sites`: scraped jobs per site. */
 export type SourceCounts = { all: number; scraped: number; manual: number; sites: Record<string, number> };
 /** The To review tab's and Show dropdown's counts: the day's list under the same filters, any review state, grouped companies included. */
-export type ReviewCounts = { new: number; approved: number; skipped: number; all: number };
+export type ReviewCounts = { new: number; proposed?: number; approved: number; skipped: number; all: number };
 export const listDayJobs = (day: string, params: DayJobsParams) =>
-  apiFetch<{ jobs: DayJob[]; pagination: Pagination; sourceCounts?: SourceCounts; badSiteCounts?: Record<string, number>; reviewCounts?: ReviewCounts }>(
+  apiFetch<{ jobs: DayJob[]; pagination: Pagination; sourceCounts?: SourceCounts; badSiteCounts?: Record<string, number>; reviewCounts?: ReviewCounts;
+    /** The Assigned to dropdown's counts under the same filters: user id (or "none") -> jobs. */
+    assigneeCounts?: Record<string, number> }>(
     `/job-scraper/days/${encodeURIComponent(day)}/jobs${qs(params)}`);
 /** A team-wide bad job site: To review hides jobs whose link is on a ticked (`on`) site or its subdomains. */
 export type BadSite = { site: string; on: boolean };
@@ -4194,8 +4207,29 @@ export const getBadSites = () => apiFetch<{ sites: BadSite[] }>('/job-scraper/ba
 /** Tick/untick a listed site, or add one (`site` may be a whole link; the server keeps its host). 400 explains bad text. */
 export const setBadSite = (site: string, on: boolean) => putJSON<{ sites: BadSite[] }>('/job-scraper/bad-sites', { site, on });
 export const removeBadSite = (site: string) => del<{ sites: BadSite[] }>(`/job-scraper/bad-sites/${encodeURIComponent(site)}`);
+/** `status` in the answer: what was stored (a reviewer's Approve is stored `proposed`; an older server leaves it out). */
 export const reviewDayJobs = (day: string, body: ReviewBody) =>
-  postJSON<{ updated: number }>(`/job-scraper/days/${encodeURIComponent(day)}/review`, body);
+  postJSON<{ updated: number; status?: ReviewStatus }>(`/job-scraper/days/${encodeURIComponent(day)}/review`, body);
+/** The Approved step (review leads): move reviewers' approvals to To tailor, send them back, or skip them; no ids = all. */
+export const finalReview = (day: string, body: { action: 'approve' | 'back' | 'skip'; ids?: string[] }) =>
+  postJSON<{ updated: number }>(`/job-scraper/days/${encodeURIComponent(day)}/final`, body);
+/** To review's team filters, in the app's own filter words (empty: the defaults). `canEdit`: the caller leads review. */
+export type TeamFilters = { filters: Record<string, string>; by: string | null; at: string | null; canEdit: boolean };
+export const getTeamFilters = () => apiFetch<TeamFilters>('/job-scraper/review-filters');
+export const putTeamFilters = (filters: Record<string, string>) => putJSON<TeamFilters>('/job-scraper/review-filters', { filters });
+export type Reviewer = { id: string; name: string };
+export const listReviewers = () => apiFetch<{ reviewers: Reviewer[] }>('/job-scraper/reviewers');
+export type ReviewPlanPerson = { id: string; name: string; number: number; assigned: number; done: number; left: number };
+/** The day's hand-out (null before Start); `available`: links still to review under the given filters, anyone's. */
+export type ReviewPlanInfo = {
+  plan: { startedBy: string; startedAt: string; people: ReviewPlanPerson[]; unassigned: number } | null;
+  available: number | null;
+};
+export const getReviewPlan = (day: string, filters: Record<string, string>) =>
+  apiFetch<ReviewPlanInfo>(`/job-scraper/days/${encodeURIComponent(day)}/plan${qs(filters)}`);
+/** Start (review leads): `counts` = each person's number for the day; `filters` = the team's list params. */
+export const startReviewPlan = (day: string, counts: Record<string, number>, filters: Record<string, string>) =>
+  postJSON<{ assigned: Record<string, number>; unassigned: number }>(`/job-scraper/days/${encodeURIComponent(day)}/plan`, { counts, filters });
 export type JobEditField = 'company' | 'title' | 'location' | 'postedAt' | 'url' | 'description';
 /** `GET /job-scraper/jobs/{id}`: a list item plus review state, text and who edited what. */
 export type ScrapedJobDetail = DayJob & {
@@ -4361,6 +4395,8 @@ export interface JobDay {
   approved: number;
   skipped: number;
   toReview: number;
+  /** Approvals waiting for a review lead's check (the Approved step); missing from an older server. */
+  proposed?: number;
   applied: { people: number; jobs: number };
   ai: { readings: number; costUsd: number };
   mine: { ready: number; tailored: number; ready_to_apply?: number; applied: number };

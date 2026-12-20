@@ -41,6 +41,8 @@ export const checksWarning = (checks: string[]) =>
 
 export const DECIDED: Record<Exclude<ReviewStatus, 'new'>, { text: string; className: string }> = {
   approved: { text: '✓ Approved', className: 'font-semibold text-emerald-700 dark:text-emerald-400' },
+  // a reviewer's Approve: waits on the Approved step for a lead's check (pending, so amber with words, not colour only)
+  proposed: { text: '✓ Approved · awaiting check', className: 'font-semibold text-amber-700 dark:text-amber-400' },
   skipped: { text: 'Skipped', className: 'font-semibold text-muted' },
 };
 
