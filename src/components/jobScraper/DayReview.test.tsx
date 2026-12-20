@@ -342,6 +342,32 @@ describe('DayReview filters', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show: Skipped' }));
   });
 
+  it('Show counts and the reported to-review count follow the filters, not the day totals', async () => {
+    const onReviewCount = vi.fn();
+    api.listDayJobs.mockImplementation(async (_d: string, p: Record<string, string>) => ({
+      ...PAGE, reviewCounts: p.q ? { new: 2, approved: 1, skipped: 0, all: 3 } : { new: 194, approved: 300, skipped: 500, all: 994 },
+    }));
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, focusThrottleInterval: 0 }}>
+        <MemoryRouter initialEntries={['/jobs/days/2026-12-02']}>
+          <Routes><Route path="/jobs/days/:day" element={<Review day="2026-12-02" onReviewCount={onReviewCount} />} /></Routes>
+        </MemoryRouter>
+      </SWRConfig>,
+    );
+    await waitFor(() => expect(onReviewCount).toHaveBeenLastCalledWith(194));
+    const labels = () => within(menu('Show: To review')).getAllByRole('radio').map((r) => r.closest('label')!.textContent);
+    expect(labels()).toEqual(['To review 194', 'Approved 300', 'Skipped 500', 'All 994']);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'acme' } });
+    await waitFor(() => expect(onReviewCount).toHaveBeenLastCalledWith(2));
+  });
+
+  it('Show counts fall back to the day totals when the list has no review counts', async () => {
+    renderAt();
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
+    expect(within(menu('Show: To review')).getAllByRole('radio')[0].closest('label')!.textContent).toBe('To review 60');
+  });
+
   it('honours ?review= in the URL, and Show alone does not make Clear all appear', async () => {
     renderAt('/jobs/days/2026-12-02?review=approved');
     await screen.findByRole('link', { name: 'Senior Backend Engineer' });

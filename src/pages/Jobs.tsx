@@ -101,8 +101,12 @@ export default function Jobs() {
   }), { ready: 0, tailored: 0, ready_to_apply: 0, applied: 0 });
   const onTable = step !== 'review';
   const stepCounts = !onTable ? mine ?? table?.counts : table?.scope === scope ? table.counts : table?.counts ?? mine;
+  // On To review its pill follows the list's filters (DayReview reports it); elsewhere it is the day's to-review total.
+  const [reviewCount, setReviewCount] = useState<{ day: string | null; n: number } | null>(null);
+  const onReviewCount = useCallback((n: number | undefined) => setReviewCount(n === undefined ? null : { day: reviewDay, n }), [reviewDay]);
+  const filteredReview = !onTable && reviewCount?.day === reviewDay ? reviewCount.n : undefined;
   const counts = {
-    review: info?.toReview, ready: stepCounts?.ready, prepare: stepCounts?.tailored, 'ready-to-apply': stepCounts?.ready_to_apply, applied: stepCounts?.applied,
+    review: filteredReview ?? info?.toReview, ready: stepCounts?.ready, prepare: stepCounts?.tailored, 'ready-to-apply': stepCounts?.ready_to_apply, applied: stepCounts?.applied,
   };
 
   const go = (next: Record<string, string>) => discard.guard(() => setParams(next));
@@ -192,7 +196,7 @@ export default function Jobs() {
       <StepTabs value={step} counts={counts} onChange={goStep}>
         {step === 'review' ? (
           reviewDay ? (
-            <DayReview day={reviewDay} discard={discard} onApproved={() => void approved()} exporting={exporting} onExportClose={() => setExporting(false)}
+            <DayReview day={reviewDay} discard={discard} onApproved={() => void approved()} onReviewCount={onReviewCount} exporting={exporting} onExportClose={() => setExporting(false)}
               actions={<>{addJobs}<ActionMenu label="More actions" className={SKIP_SM} items={[{ label: 'Export filtered…', onSelect: () => setExporting(true) }]} /></>} />
           ) : <LoadingState label="Loading the day…" />
         ) : (

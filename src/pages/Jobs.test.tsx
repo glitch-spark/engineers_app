@@ -21,10 +21,11 @@ vi.mock('../components/jobScraper/ScraperControls', () => ({
 vi.mock('../components/jobScraper/DayReview', async () => {
   const { useSWRConfig } = await import('swr');
   return {
-    default: ({ day, onApproved, actions, leading, discard }: { day: string; onApproved?: () => void; actions?: ReactNode; leading?: ReactNode; discard: { onDirty: (d: boolean) => void } }) => {
+    default: ({ day, onApproved, onReviewCount, actions, leading, discard }: { day: string; onApproved?: () => void; onReviewCount?: (n: number | undefined) => void; actions?: ReactNode; leading?: ReactNode; discard: { onDirty: (d: boolean) => void } }) => {
       const { mutate } = useSWRConfig();
       return <>
         <div data-testid="filter-row">{leading}{actions}</div>
+        <button type="button" onClick={() => onReviewCount?.(7)}>filter the list</button>
         <button type="button" onClick={() => discard.onDirty(true)}>edit the open job</button>
         <button type="button" onClick={() => { void mutate(['job-scraper-day', day]); onApproved?.(); }}>review body {day}</button>
       </>;
@@ -134,6 +135,16 @@ describe('Jobs pipeline', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Back to all days' }));
     expect(await screen.findByRole('columnheader', { name: 'Scraped' })).toBeTruthy();
     expect(params()).toEqual({});
+  });
+
+  it('the To review pill follows the list filters on To review, and is the day total on other steps', async () => {
+    renderAt('/jobs?step=review&day=2026-12-07');
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^To review 12/ })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'filter the list' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^To review 7$/ })).toBeTruthy());
+    fireEvent.click(screen.getByRole('tab', { name: /^To tailor/ }));
+    await screen.findByText('table ready');
+    expect(screen.getByRole('tab', { name: /^To review 12/ })).toBeTruthy();
   });
 
   it('Review: an older day from a link works too', async () => {

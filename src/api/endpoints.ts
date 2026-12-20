@@ -4183,8 +4183,10 @@ export const getScrapeDay = (day: string) =>
   apiFetch<ScrapeDay[]>(`/job-scraper/days${qs({ day, limit: 1 })}`).then((rows) => rows[0] ?? null);
 /** The Source dropdown's counts: the day's list under the same filters, any source. `sites`: scraped jobs per site. */
 export type SourceCounts = { all: number; scraped: number; manual: number; sites: Record<string, number> };
+/** The To review tab's and Show dropdown's counts: the day's list under the same filters, any review state, grouped companies included. */
+export type ReviewCounts = { new: number; approved: number; skipped: number; all: number };
 export const listDayJobs = (day: string, params: DayJobsParams) =>
-  apiFetch<{ jobs: DayJob[]; pagination: Pagination; sourceCounts?: SourceCounts; badSiteCounts?: Record<string, number> }>(
+  apiFetch<{ jobs: DayJob[]; pagination: Pagination; sourceCounts?: SourceCounts; badSiteCounts?: Record<string, number>; reviewCounts?: ReviewCounts }>(
     `/job-scraper/days/${encodeURIComponent(day)}/jobs${qs(params)}`);
 /** A team-wide bad job site: To review hides jobs whose link is on a ticked (`on`) site or its subdomains. */
 export type BadSite = { site: string; on: boolean };
