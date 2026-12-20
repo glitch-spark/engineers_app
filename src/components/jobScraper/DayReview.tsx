@@ -39,6 +39,7 @@ const LINK_BTN = 'link text-sm disabled:cursor-not-allowed disabled:opacity-50';
 /** To review's filters a person keeps between visits (Show and Group by company too; not the page). The team filters
  *  come from the server (useTeamFilters), so they're not remembered per person. */
 const REMEMBERED: readonly DayKey[] = [...DAY_CLEAR_KEYS.filter((k) => !TEAM_KEYS.includes(k)), 'review', 'group'];
+const SHOW_PICKS = ['new', 'skipped', 'all'];
 const teamPart = (p: Partial<DayUrlValues>) => {
   const team: Partial<DayUrlValues> = {};
   const own: Partial<DayUrlValues> = {};
@@ -66,7 +67,11 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
   // The team's filters (a review lead sets them for everyone) win over the link's; search, Show, Source stay personal.
   const team = useTeamFilters();
   const teamValues = team.values;
-  const values = useMemo(() => (teamValues ? { ...urlValues, ...teamValues } : urlValues), [urlValues, teamValues]);
+  const values = useMemo(() => {
+    const v = teamValues ? { ...urlValues, ...teamValues } : urlValues;
+    // Show: To review, Skipped or All; approved jobs have their own step (an old ?review=approved link lands on To review)
+    return SHOW_PICKS.includes(v.review) ? v : { ...v, review: 'new' };
+  }, [urlValues, teamValues]);
   // Panel with unsaved edits: ask before anything that would drop it (another row, filter, tab, page).
   const { guard, onDirty, filtersKey } = discard;
   const { canEdit: teamCanEdit, save: saveTeam } = team;
@@ -163,7 +168,9 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
   const mark = (ids: string[], status: api.ReviewStatus) =>
     setDecided((d) => ({ key: dataKey, map: { ...(d.key === dataKey ? d.map : {}), ...Object.fromEntries(ids.map((id) => [id, status])) } }));
 
-  function reviewed(status: api.ReviewStatus, ids: string[], r: { updated: number }) {
+  function reviewed(asked: api.ReviewStatus, ids: string[], r: { updated: number; status?: api.ReviewStatus }) {
+    // what the server stored: a reviewer's Approve is "proposed" (waits on the Approved step); an older server says nothing
+    const status = r.status ?? asked;
     notify.success(`${n(r.updated)} ${r.updated === 1 ? 'job' : 'jobs'} ${DONE_LABEL[status]}`);
     mark(ids, status);
     setSel({ key: dataKey, ids: new Set() });
@@ -217,7 +224,8 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
   const toReviewCount = counts?.toReview;
   useEffect(() => { onReviewCount?.(toReviewCount); }, [toReviewCount, onReviewCount]);
   const TABS: [string, string, number | undefined][] = [
-    ['new', 'To review', counts?.toReview], ['approved', 'Approved', counts?.approved], ['skipped', 'Skipped', counts?.skipped], ['all', 'All', counts?.newJobs],
+    // approved jobs have their own step (Approved, then To tailor), so Show doesn't offer them
+    ['new', 'To review', counts?.toReview], ['skipped', 'Skipped', counts?.skipped], ['all', 'All', counts?.newJobs],
   ];
   const tab = TABS.some(([k]) => k === values.review) ? values.review : 'new';
   // A count not loaded yet shows as "…", not as 0.
@@ -244,7 +252,7 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
     onPageSize={(limit) => patch({ limit: String(limit) })} label="Day jobs pagination" />;
   const rowProps: ReviewRowProps = {
     onOpen: openRow, selectedId: openId, busy, onReview: (status, ids) => void review(status, ids, `${status}:${ids[0]}`), decided: decidedMap,
-    showAssignee: assignee === 'all',
+    showAssignee: assignee === 'all', canUndoApproved: !!me?.canLeadReview,
   };
   // Assigned to (personal): everyone's, mine, nobody's, or one reviewer's, with the counts under the other filters.
   const who = loaded ? data.assigneeCounts : undefined;

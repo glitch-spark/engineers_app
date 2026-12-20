@@ -16,7 +16,8 @@ const api = vi.hoisted(() => ({ getScrapeDay: vi.fn(), listDayJobs: vi.fn(), rev
   // these tests use each person's own filters (a server without team filters); DayReview.teamFilters.test.tsx covers the team's
   getTeamFilters: vi.fn(async () => { const { ApiError } = await import('../../api/client'); throw new ApiError(404, null); }),
   getReviewPlan: vi.fn(async () => ({ plan: null, available: null })) }));
-vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: 'staff' } }) }));
+// a review lead: Approve goes straight to To tailor (a reviewer's waiting approval is in DayReview.assign.test.tsx)
+vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: 'staff', canLeadReview: true } }) }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }));
 vi.mock('../../lib/notify', async (orig) => ({ ...(await orig<object>()), notify }));
@@ -200,9 +201,9 @@ describe('DayReview decided rows stay in place', () => {
     await waitFor(() => expect(screen.getAllByText('✓ Approved')).toHaveLength(2));
     await waitFor(() => expect(api.listDayJobs.mock.calls.filter(([, p]) => !p.companyKey).length).toBeGreaterThan(1));
     expect(screen.getAllByText('✓ Approved')).toHaveLength(2);
-    fireEvent.click(within(menu('Show: To review')).getByRole('radio', { name: /^Approved/ }));
-    await waitFor(() => expect(lastParams().review).toBe('approved'));
-    fireEvent.click(within(menu('Show: Approved')).getByRole('radio', { name: /^To review/ }));
+    fireEvent.click(within(menu('Show: To review')).getByRole('radio', { name: /^Skipped/ }));
+    await waitFor(() => expect(lastParams().review).toBe('skipped'));
+    fireEvent.click(within(menu('Show: Skipped')).getByRole('radio', { name: /^To review/ }));
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Senior Backend Engineer' })).toBeNull());
   });
 
@@ -338,7 +339,7 @@ describe('DayReview filters', () => {
     const buttons = screen.getAllByRole('button').map((b) => b.textContent);
     expect(buttons.findIndex((t) => t?.startsWith('Show:'))).toBeLessThan(buttons.findIndex((t) => t?.startsWith('Role:')));
     const g = menu('Show: To review');
-    expect(within(g).getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual(['To review 60', 'Approved 412', 'Skipped 866', 'All 1,338']);
+    expect(within(g).getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual(['To review 60', 'Skipped 866', 'All 1,338']);
     fireEvent.click(within(g).getByRole('radio', { name: 'Skipped 866' }));
     await waitFor(() => expect(lastParams().review).toBe('skipped'));
     expect(screen.queryByRole('dialog', { name: 'Show' })).toBeNull();  // a single pick closes the list
@@ -359,7 +360,7 @@ describe('DayReview filters', () => {
     );
     await waitFor(() => expect(onReviewCount).toHaveBeenLastCalledWith(194));
     const labels = () => within(menu('Show: To review')).getAllByRole('radio').map((r) => r.closest('label')!.textContent);
-    expect(labels()).toEqual(['To review 194', 'Approved 300', 'Skipped 500', 'All 994']);
+    expect(labels()).toEqual(['To review 194', 'Skipped 500', 'All 994']);
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'acme' } });
     await waitFor(() => expect(onReviewCount).toHaveBeenLastCalledWith(2));
@@ -372,11 +373,18 @@ describe('DayReview filters', () => {
   });
 
   it('honours ?review= in the URL, and Show alone does not make Clear all appear', async () => {
+    renderAt('/jobs/days/2026-12-02?review=skipped');
+    await screen.findByRole('link', { name: 'Senior Backend Engineer' });
+    expect(screen.getByRole('button', { name: 'Show: Skipped' })).toBeTruthy();
+    expect(lastParams().review).toBe('skipped');
+    expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
+  });
+
+  it('an old ?review=approved link shows To review (approved jobs have their own step)', async () => {
     renderAt('/jobs/days/2026-12-02?review=approved');
     await screen.findByRole('link', { name: 'Senior Backend Engineer' });
-    expect(screen.getByRole('button', { name: 'Show: Approved' })).toBeTruthy();
-    expect(lastParams().review).toBe('approved');
-    expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show: To review' })).toBeTruthy();
+    expect(lastParams().review).toBe('new');
   });
 });
 

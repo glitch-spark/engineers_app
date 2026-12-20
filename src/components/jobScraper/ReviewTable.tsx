@@ -23,6 +23,8 @@ export type ReviewRowProps = {
   decided?: Readonly<Record<string, ReviewStatus>>;
   /** Say whose link each row is ("for Andrew"): the list isn't one person's. */
   showAssignee?: boolean;
+  /** A job already on To tailor can be undone here (review leads only; the server refuses reviewers). */
+  canUndoApproved?: boolean;
 };
 
 /** A link-styled button that can be disabled or busy (`.link` has no disabled look of its own). */
@@ -50,7 +52,7 @@ export const jobNotes = (j: DayJob, showAssignee = false) => [
  * job in the panel through a real button stretched over the row; the title link, checkbox and decision buttons sit
  * above it.
  */
-export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy, onReview, decided = {}, empty, showAssignee = false }: ReviewRowProps & { jobs: DayJob[]; empty?: ReactNode }) {
+export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy, onReview, decided = {}, empty, showAssignee = false, canUndoApproved = true }: ReviewRowProps & { jobs: DayJob[]; empty?: ReactNode }) {
   const [shown, setShown] = useState({ src: jobs, rows: jobs });
   let rows = shown.rows;
   if (shown.src !== jobs) {
@@ -105,10 +107,10 @@ export function ReviewRows({ jobs, selected, onSelect, onOpen, selectedId, busy,
           ) : (
             <>
               <span className={DECIDED[status].className}>{DECIDED[status].text}</span>
-              <button type="button" className={`${LINK_BTN} relative z-10 ml-2 font-semibold`} disabled={working} aria-busy={pressed('new') || undefined}
+              {(status !== 'approved' || canUndoApproved) && <button type="button" className={`${LINK_BTN} relative z-10 ml-2 font-semibold`} disabled={working} aria-busy={pressed('new') || undefined}
                 aria-label={`Undo ${label}`} onClick={() => onReview('new', [j.id])}>
                 {pressed('new') ? <><Spinner size="xs" />Undoing…</> : 'Undo'}
-              </button>
+              </button>}
             </>
           )}
         </td>

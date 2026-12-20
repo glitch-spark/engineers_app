@@ -107,6 +107,40 @@ describe('To review assignments', () => {
     expect(screen.getByText(/178 to review under these filters/)).toBeTruthy();
   });
 
+  it("a reviewer's Approve waits for the final check, and says so", async () => {
+    api.reviewDayJobs.mockResolvedValue({ updated: 1, status: 'proposed' });
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve Job a' }));
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('1 job approved · waiting for the final check'));
+    const row = screen.getByRole('link', { name: 'Job a' }).closest('tr') as HTMLElement;
+    expect(within(row).getByText('✓ Approved · awaiting check')).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Undo Job a' })).toBeTruthy();
+  });
+
+  it("a lead's Approve goes straight to To tailor", async () => {
+    auth.user = { id: 'u9', role: 'staff', canLeadReview: true };
+    api.reviewDayJobs.mockResolvedValue({ updated: 1, status: 'approved' });
+    renderAt('/jobs/days/2026-12-02?assignee=all');
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve Job a' }));
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('1 job approved · on To tailor'));
+  });
+
+  it('Show is To review, Skipped or All (Approved has its own step)', async () => {
+    api.listDayJobs.mockResolvedValue({ ...PAGE, reviewCounts: { new: 2, proposed: 1, approved: 3, skipped: 4, all: 10 } });
+    renderAt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show: To review' }));
+    expect(within(screen.getByRole('dialog', { name: 'Show' })).getAllByRole('radio').map((r) => r.closest('label')!.textContent))
+      .toEqual(['To review 2', 'Skipped 4', 'All 10']);
+  });
+
+  it("a reviewer can't undo a job that is already on To tailor", async () => {
+    api.listDayJobs.mockResolvedValue({ ...PAGE, jobs: [{ ...job('a', 'u1', 'Me Myself'), review: 'approved', reviewBy: 'Puma' }] });
+    renderAt('/jobs/days/2026-12-02?review=all');
+    const row = (await screen.findByRole('link', { name: 'Job a' })).closest('tr') as HTMLElement;
+    expect(within(row).getByText('✓ Approved')).toBeTruthy();
+    expect(within(row).queryByRole('button', { name: 'Undo Job a' })).toBeNull();
+  });
+
   it('a day without a hand-out has no strip and starts on everyone', async () => {
     api.getReviewPlan.mockResolvedValue({ plan: null, available: 2 });
     renderAt();

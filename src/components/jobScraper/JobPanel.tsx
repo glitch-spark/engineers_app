@@ -115,9 +115,9 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
     // A typed company size is not saved by Approve or Skip (that would be a company-wide write as a side effect): ask.
     if (sizeDirty && !(await confirm({ title: 'Discard the company size?', body: 'You typed a company size but did not save it.', confirmLabel: 'Discard', tone: 'danger' }))) return;
     if (dirty && !(await persist())) return;
-    await api.reviewDayJobs(job.day, { status, ids: [job.id] });
+    const r = await api.reviewDayJobs(job.day, { status, ids: [job.id] });
     await mutate();
-    onReviewed?.(job.id, status);
+    onReviewed?.(job.id, r?.status ?? status); // a reviewer's Approve is stored "proposed" (waits for the final check)
     onChanged();
     if (advance) onAdvance();
   });
