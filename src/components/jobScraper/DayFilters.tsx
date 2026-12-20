@@ -199,7 +199,8 @@ export default function DayFilters({ values, patch, sources, leading, trailing, 
         </div>
       </Dropdown>
       {canClear && <button type="button" className={LINK} onClick={clear}>Clear all</button>}
-      <span className="ml-auto flex items-center gap-2">{trailing}</span>
+      {/* Not pushed right: when the row wraps, these start at the left edge like the filters above them */}
+      <span className="flex flex-wrap items-center gap-2">{trailing}</span>
     </div>
   );
 }
