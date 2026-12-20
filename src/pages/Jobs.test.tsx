@@ -32,6 +32,16 @@ vi.mock('../components/jobScraper/DayReview', async () => {
     },
   };
 });
+// The Approved step's list reports its total (the pill follows it).
+vi.mock('../components/jobs/ApprovedList', async () => {
+  const { useEffect } = await import('react');
+  return {
+    default: ({ day, onCount }: { day: string; onCount?: (n: number) => void }) => {
+      useEffect(() => { onCount?.(3); }, [onCount]);
+      return <p>approved body {day}</p>;
+    },
+  };
+});
 // Like the real table, it reports the counts of its response (the tab pills come from it).
 const tableCounts = vi.hoisted(() => ({ value: { ready: 5, tailored: 4, ready_to_apply: 2, applied: 3, hidden: 0 } }));
 vi.mock('../components/jobs/StepTable', async () => {
@@ -49,7 +59,7 @@ vi.mock('../components/jobs/SettingsDrawer', () => ({ default: ({ open }: { open
 const jobDay = (day: string, toReview: number, mine = { ready: 0, tailored: 0, ready_to_apply: 0, applied: 0 }) => ({
   day, scrape: null, newJobs: 100, approved: 4, skipped: 3, toReview, applied: { people: 0, jobs: 0 }, ai: { readings: 0, costUsd: 0 }, mine,
 });
-const info = (day: string, toReview: number) => ({ ...jobDay(day, toReview), mine: undefined });
+const info = (day: string, toReview: number) => ({ ...jobDay(day, toReview), proposed: 5, mine: undefined });
 let search = '';
 function Probe() { search = useLocation().search; return null; }
 const renderAt = (url = '/jobs') => render(
@@ -101,7 +111,7 @@ describe('Jobs pipeline', () => {
     expect(params()).toEqual({ day: '2026-12-06' });
     expect(screen.getByRole('heading', { level: 1, name: /^Dec 6, 2026/ })).toBeTruthy();
     expect(screen.getAllByRole('tab').map((t) => t.textContent?.replace(/[\d,]+$/, '').trim()))
-      .toEqual(['To review', 'To tailor', 'To prepare', 'To apply', 'Applied']);
+      .toEqual(['To review', 'Approved', 'To tailor', 'To prepare', 'To apply', 'Applied']);
     expect(selected()).toMatch(/^To review/);
     fireEvent.click(screen.getByRole('link', { name: 'Back to all days' }));
     expect(await screen.findByRole('columnheader', { name: 'Scraped' })).toBeTruthy();
@@ -145,6 +155,20 @@ describe('Jobs pipeline', () => {
     fireEvent.click(screen.getByRole('tab', { name: /^To tailor/ }));
     await screen.findByText('table ready');
     expect(screen.getByRole('tab', { name: /^To review 12/ })).toBeTruthy();
+  });
+
+  it("the Approved step sits between To review and To tailor; its pill is the day's count, then the list's", async () => {
+    renderAt('/jobs?step=review&day=2026-12-07');
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Approved 5/ })).toBeTruthy());
+    fireEvent.click(screen.getByRole('tab', { name: /^Approved/ }));
+    expect(await screen.findByText('approved body 2026-12-07')).toBeTruthy();
+    expect(params()).toEqual({ step: 'approved', day: '2026-12-07' });
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Approved 3$/ })).toBeTruthy());
+  });
+
+  it('?step=approved without a day opens the newest day with work, like To review', async () => {
+    renderAt('/jobs?step=approved');
+    expect(await screen.findByText('approved body 2026-12-07')).toBeTruthy();
   });
 
   it('Review: an older day from a link works too', async () => {
