@@ -178,6 +178,11 @@ export const SENIORITY_LABEL = {
 export const DAY_CLEAR_KEYS: DayKey[] = [
   'source', 'site', 'band', 'role', 'from', 'to', 'dup', 'q', 'closed', 'nonswe', 'posted', 'workMode', 'location', 'seniority', 'clearance', 'citizens',
 ];
+/** To review's team filters ("which jobs we want"): a review lead sets them for everyone (app/job_scraper/team_filters.py).
+ *  Search, Show, Source, Assigned to and grouping stay personal. */
+export const TEAM_KEYS: readonly DayKey[] = [
+  'band', 'role', 'from', 'to', 'dup', 'closed', 'nonswe', 'posted', 'workMode', 'location', 'seniority', 'clearance', 'citizens',
+];
 export const dayCanClear = (values: DayUrlValues) => DAY_CLEAR_KEYS.some((k) => values[k].trim() !== DAY_URL_DEFAULTS[k]);
 
 /** The day's Source pick: '' | scraped | manual | `site:<name>` (scraped from that site). An old `site=<name>` link reads as

@@ -3,8 +3,11 @@ import { useAuth } from '../../auth/useAuth';
 import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import { useUrlFilters } from '../../lib/useUrlFilters';
-import { DAY_CLEAR_KEYS, DAY_URL_DEFAULTS, dayCanClear, dayJobsParams, dayReviewFilters, teamDay, type DayKey, type DayUrlValues } from '../../lib/jobScraperFilters';
+import { DAY_CLEAR_KEYS, DAY_URL_DEFAULTS, TEAM_KEYS, dayCanClear, dayJobsParams, dayReviewFilters, teamDay, type DayKey, type DayUrlValues } from '../../lib/jobScraperFilters';
 import { useRememberedFilters } from '../../lib/useRememberedFilters';
+import { useTeamFilters } from '../../lib/useTeamFilters';
+import { formatDateTime } from '../../lib/dates';
+import { Lock } from 'lucide-react';
 import { notify } from '../../lib/notify';
 import Button from '../Button';
 import Modal from '../Modal';
@@ -31,8 +34,15 @@ const EMPTY: Record<string, string> = {
 const LINK_BTN = 'link text-sm disabled:cursor-not-allowed disabled:opacity-50';
 
 /** One person reviews the day's new jobs for the team: filters, one Job · Fit · Posted · Decision table, bulk approve/skip, job panel, export. */
-/** To review's filters a person keeps between visits (Show and Group by company too; not the page). */
-const REMEMBERED: readonly DayKey[] = [...DAY_CLEAR_KEYS, 'review', 'group'];
+/** To review's filters a person keeps between visits (Show and Group by company too; not the page). The team filters
+ *  come from the server (useTeamFilters), so they're not remembered per person. */
+const REMEMBERED: readonly DayKey[] = [...DAY_CLEAR_KEYS.filter((k) => !TEAM_KEYS.includes(k)), 'review', 'group'];
+const teamPart = (p: Partial<DayUrlValues>) => {
+  const team: Partial<DayUrlValues> = {};
+  const own: Partial<DayUrlValues> = {};
+  for (const [k, v] of Object.entries(p) as [DayKey, string | undefined][]) (TEAM_KEYS.includes(k) ? team : own)[k] = v;
+  return [team, own] as const;
+};
 
 export default function DayReview({ day, onApproved, onReviewCount, exporting = false, onExportClose, actions, leading, discard }: {
   day: string;
@@ -50,10 +60,24 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
   onExportClose?: () => void;
 }) {
   const { mutate } = useSWRConfig();
-  const [values, rawPatch] = useUrlFilters(DAY_URL_DEFAULTS);
+  const [urlValues, rawPatch] = useUrlFilters(DAY_URL_DEFAULTS);
+  // The team's filters (a review lead sets them for everyone) win over the link's; search, Show, Source stay personal.
+  const team = useTeamFilters();
+  const teamValues = team.values;
+  const values = useMemo(() => (teamValues ? { ...urlValues, ...teamValues } : urlValues), [urlValues, teamValues]);
   // Panel with unsaved edits: ask before anything that would drop it (another row, filter, tab, page).
   const { guard, onDirty, filtersKey } = discard;
-  const patch: typeof rawPatch = useCallback((p) => guard(() => rawPatch(p), true), [guard, rawPatch]);
+  const { canEdit: teamCanEdit, save: saveTeam } = team;
+  const patch: typeof rawPatch = useCallback((p) => guard(() => {
+    const [teamChange, own] = teamPart(p);
+    if (!teamValues || !Object.keys(teamChange).length) return rawPatch(p);
+    if (teamCanEdit) {
+      const next = { ...teamValues };
+      for (const [k, v] of Object.entries(teamChange) as [DayKey, string | undefined][]) next[k] = v ?? DAY_URL_DEFAULTS[k];
+      void saveTeam(next);
+    }
+    rawPatch({ page: undefined, ...own }); // a new team filter starts at page 1
+  }, true), [guard, rawPatch, teamValues, teamCanEdit, saveTeam]);
   const baseParams = useMemo(() => dayJobsParams(values), [values]);
   const grouped = values.group !== 'off';
   const params = useMemo(() => (grouped ? { ...baseParams, groups: 'hide' } : baseParams), [baseParams, grouped]);
@@ -62,7 +86,9 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
   const { data: info } = useSWR(['job-scraper-day', day] as const, () => api.getScrapeDay(day));
   const dataKey = `${day}|${paramsKey}`;
   // keepPreviousData shows the last list while the next loads; `loaded` says whether `data` is for the current day + filters.
-  const { data, error, isLoading, isValidating, mutate: reload } = useSWR(['job-scraper-day-jobs', day, paramsKey] as const,
+  // wait for the team filters (or their failure) so the first list isn't one with the wrong filters
+  const teamSettled = team.settled;
+  const { data, error, isLoading, isValidating, mutate: reload } = useSWR(teamSettled ? ['job-scraper-day-jobs', day, paramsKey] as const : null,
     () => api.listDayJobs(day, params).then((r) => ({ ...r, key: dataKey })), { keepPreviousData: true });
   const loaded = data?.key === dataKey;
   // This filter's list failed: its error replaces the rows (never the previous filter's rows, nor "No jobs match").
@@ -213,7 +239,21 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
   return (
     <div className="space-y-4">
       <DayFilters key={filtersKey} leading={leading} show={show} trailing={<>{actions}{groupToggle}</>} values={values} patch={patch} sources={data?.sourceCounts}
+        locked={teamValues && !teamCanEdit ? `Set by ${team.by ?? 'a review lead'} for the team` : undefined}
         badSites={<BadSitesFilter counts={loaded ? data.badSiteCounts : undefined} onChanged={refreshDay} />} />
+      {teamValues ? (
+        <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
+          <Lock size={12} aria-hidden />
+          {teamCanEdit
+            ? `Your filter changes apply to the whole team${team.by ? ` · last set by ${team.by}${team.at ? `, ${formatDateTime(team.at)}` : ''}` : ''}`
+            : `Filters set by ${team.by ?? 'a review lead'}${team.at ? ` · ${formatDateTime(team.at)}` : ''} for the whole team`}
+        </p>
+      ) : team.error ? (
+        <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-700 dark:text-red-400">
+          Couldn&apos;t load the team filters. Showing your own filters for now.
+          <button type="button" className={LINK_BTN} disabled={team.retrying} onClick={team.retry}>Retry</button>
+        </p>
+      ) : null}
       {selected.size > 0 && (
         <BulkBar count={selected.size} onClear={() => setSel({ key: dataKey, ids: new Set() })} urls={[...selected].map((id) => urlOf.get(id))}>
           <Button variant="success" size="sm" busy={busy === 'bulk-approved'} busyLabel="Approving…" disabled={busy !== null}
@@ -225,7 +265,7 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
       )}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
         <div className="min-w-0 space-y-2">
-          <ReviewTable jobs={jobs} loading={isLoading} refreshing={!!data && !loaded && !error} error={failed ? error : undefined}
+          <ReviewTable jobs={jobs} loading={isLoading || !teamSettled} refreshing={!!data && !loaded && !error} error={failed ? error : undefined}
             onRetry={() => void reload()} retrying={isValidating} empty={empty} selected={selected} onSelect={select} {...rowProps}
             groups={grouped && !failed && <CompanyGroups key={dataKey} day={day} canSkipAll={tab !== 'all'} filters={dayReviewFilters(baseParams)} onChanged={changed}
               onDecided={mark} onIds={setGroupIds} onJobs={setGroupJobs} rows={(gj) => <ReviewRows jobs={gj} {...rowProps} />} />} />
