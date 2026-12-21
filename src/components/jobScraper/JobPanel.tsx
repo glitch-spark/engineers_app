@@ -321,7 +321,8 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
         </div>
       )}</div>
       <div className="flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
-        {waiting ? (status !== 'proposed' ? <span className={DECIDED[status].className}>{DECIDED[status].text}</span>
+        {waiting ? (status === 'new' ? <span className="font-semibold text-muted">Sent back to To review</span>
+          : status !== 'proposed' ? <span className={DECIDED[status].className}>{DECIDED[status].text}</span>
           : canDecide ? (
             <>
               <Button variant="success" className="flex-1" busy={busy === 'final:approve'} busyLabel="Moving…" disabled={!!busy} onClick={() => void decide('approve')}>Move to To tailor</Button>
