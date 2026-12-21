@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { SWRConfig } from 'swr';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import useSWR, { SWRConfig, unstable_serialize } from 'swr';
 import * as api from '../../api/endpoints';
 import type { TeamWeekUser } from '../../api/endpoints';
 import GoalGrid from './GoalGrid';
 
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), getTeamWeek: vi.fn(), putTeamWeek: vi.fn() }));
-const toast = vi.hoisted(() => ({ action: vi.fn(), success: vi.fn(), warn: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), action: vi.fn(), success: vi.fn(), warn: vi.fn(), dismiss: vi.fn() }));
 vi.mock('../../lib/notify', async (orig) => {
   const real = await orig<typeof import('../../lib/notify')>();
   return { ...real, notify: { ...real.notify, ...toast } };
@@ -27,10 +27,12 @@ const team = (): TeamWeekUser[] => [
 const serve = (now: TeamWeekUser[], prev: TeamWeekUser[] = team()) =>
   getTeamWeek.mockImplementation(async (w) => ({ weekStart: w, users: w === WEEK ? now : prev }));
 
+const onCancel = vi.fn();
+const onSaved = vi.fn();
 const show = (onDirtyChange?: (d: boolean) => void) =>
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, focusThrottleInterval: 0 }}>
-      <GoalGrid week={WEEK} onDirtyChange={onDirtyChange} />
+      <GoalGrid week={WEEK} onDirtyChange={onDirtyChange} onCancel={onCancel} onSaved={onSaved} />
     </SWRConfig>,
   );
 const ready = () => screen.findByRole('rowheader', { name: /Ana Torres/ });
@@ -49,13 +51,13 @@ describe('GoalGrid', () => {
   it('shows four number columns and the team totals', async () => {
     show();
     await ready();
-    expect(input('Ana Torres Bids Mon–Fri').value).toBe('600');
+    expect(input('Ana Torres Bids Mon to Fri').value).toBe('600');
     expect(input('Ana Torres Bids Saturday').value).toBe('100');
     expect(input('Ana Torres Bidder bids').value).toBe('300');
     expect(input('Ana Torres Interviews').value).toBe('4');
     const team = within(screen.getByRole('rowheader', { name: 'Team' }).closest('tr') as HTMLElement);
     expect(team.getAllByRole('cell').map((c) => c.textContent)).toEqual(['1,000', '200', '500', '6', '1,200', '']);
-    expect(screen.getByRole('columnheader', { name: 'Bids total' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'All own bids' })).toBeTruthy();
   });
 
   it('shows an unedited Saturday share as the even split, and does not send it', async () => {
@@ -63,7 +65,7 @@ describe('GoalGrid', () => {
     show();
     await ready();
     expect(input('Ana Torres Bids Saturday').value).toBe('100');
-    expect(input('Ana Torres Bids Mon–Fri').value).toBe('500');
+    expect(input('Ana Torres Bids Mon to Fri').value).toBe('500');
     expect(screen.getByText('even split until edited')).toBeTruthy();
     type('Ana Torres Interviews', '3');
     fireEvent.click(saveBtn());
@@ -79,7 +81,7 @@ describe('GoalGrid', () => {
     serve(team(), prev);
     show();
     await ready();
-    const cell = input('Ana Torres Bids Mon–Fri').closest('td') as HTMLElement;
+    const cell = input('Ana Torres Bids Mon to Fri').closest('td') as HTMLElement;
     expect(within(cell).getByText('was 900')).toBeTruthy();
     expect(cell.title).toBe('Last week: 900');
     expect(screen.getAllByText(/^was /)).toHaveLength(1);
@@ -113,7 +115,7 @@ describe('GoalGrid', () => {
     await ready();
     await waitFor(() => expect((screen.getByRole('button', { name: 'Copy last week' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Copy last week' }));
-    expect(input('Ana Torres Bids Mon–Fri').value).toBe('300');
+    expect(input('Ana Torres Bids Mon to Fri').value).toBe('300');
     expect(input('Ana Torres Bids Saturday').value).toBe('50');
     expect(input('Ben Ruiz Bidder bids').value).toBe('20');
     expect(input('Ben Ruiz Interviews').value).toBe('9');
@@ -135,13 +137,13 @@ describe('GoalGrid', () => {
     }));
     show();
     await ready();
-    type('Ana Torres Bids Mon–Fri', '1200');
+    type('Ana Torres Bids Mon to Fri', '1200');
     type('Ben Ruiz Bidder bids', '250');
     fireEvent.click(saveBtn());
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Ana Torres');
     expect(alert.textContent).not.toContain('Ben Ruiz');
-    expect(input('Ana Torres Bids Mon–Fri').value).toBe('1200');
+    expect(input('Ana Torres Bids Mon to Fri').value).toBe('1200');
     // retry: only the failed row goes again
     await waitFor(() => expect(saveBtn().disabled).toBe(false));
     fireEvent.click(saveBtn());
@@ -175,10 +177,10 @@ describe('GoalGrid', () => {
     serve(draft(700));
     show();
     await ready();
-    expect(input('Ana Torres Bids Mon–Fri').value).toBe('600');
+    expect(input('Ana Torres Bids Mon to Fri').value).toBe('600');
     serve(draft(900));
     fireEvent.focus(window);
-    await waitFor(() => expect(input('Ana Torres Bids Mon–Fri').value).toBe('800'));
+    await waitFor(() => expect(input('Ana Torres Bids Mon to Fri').value).toBe('800'));
     expect(screen.queryByText('Unsaved changes')).toBeNull();
   });
 
@@ -207,11 +209,11 @@ describe('GoalGrid', () => {
     expect(saveBtn().disabled).toBe(true);
   });
 
-  it('pins Saturday at the number on screen when Mon–Fri is edited while Saturday is the even share', async () => {
+  it('pins Saturday at the number on screen when Mon to Fri is edited while Saturday is the even share', async () => {
     serve([person('a', 'Ana Torres', { goal: { bidsSelf: 600, bidsBidder: 0, interviewsSelf: 0 } })]);
     show();
     await ready();
-    type('Ana Torres Bids Mon–Fri', '400');
+    type('Ana Torres Bids Mon to Fri', '400');
     fireEvent.click(saveBtn());
     await waitFor(() => expect(putTeamWeek).toHaveBeenCalled());
     expect(putTeamWeek.mock.calls[0][1]).toEqual([
@@ -227,7 +229,7 @@ describe('GoalGrid', () => {
     serve([...team(), person('c', 'Cy Lee', { goal: { bidsSelf: 60, bidsBidder: 40, interviewsSelf: 3 }, satGoal: { bidsSelf: 10, bidsBidder: null } })]);
     fireEvent.click(saveBtn()); // fails: Ana stays unsaved, and the re-read brings Cy in
     await screen.findByRole('rowheader', { name: /Cy Lee/ });
-    type('Cy Lee Bids Mon–Fri', '70');
+    type('Cy Lee Bids Mon to Fri', '70');
     await waitFor(() => expect(saveBtn().disabled).toBe(false));
     fireEvent.click(saveBtn());
     await waitFor(() => expect(putTeamWeek).toHaveBeenCalledTimes(2));
@@ -281,5 +283,148 @@ describe('GoalGrid', () => {
     serve(team());
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await ready();
+  });
+
+  it('Cancel calls onCancel and saves nothing', async () => {
+    show();
+    await ready();
+    type('Ana Torres Interviews', '9');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(putTeamWeek).not.toHaveBeenCalled();
+  });
+
+  it('can be cancelled when the team read fails', async () => {
+    getTeamWeek.mockRejectedValue(new Error('boom'));
+    show();
+    await screen.findByText("Couldn't load the team");
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls onSaved once every row saved', async () => {
+    show();
+    await ready();
+    type('Ana Torres Interviews', '9');
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+  });
+
+  it('stays open (no onSaved) when a row failed, or the whole save did', async () => {
+    putTeamWeek.mockImplementationOnce(async () => ({ results: [{ userId: 'a', ok: false, error: 'Locked' }] }));
+    show();
+    await ready();
+    type('Ana Torres Interviews', '9');
+    fireEvent.click(saveBtn());
+    expect((await screen.findByRole('alert')).textContent).toContain('Ana Torres');
+    putTeamWeek.mockRejectedValueOnce(new Error('boom'));
+    await waitFor(() => expect(saveBtn().disabled).toBe(false));
+    fireEvent.click(saveBtn());
+    expect(await screen.findByText("Couldn't save the goals.")).toBeTruthy();
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('starts on the first number, unless focus is already somewhere', async () => {
+    show();
+    await ready();
+    expect(document.activeElement).toBe(input('Ana Torres Bids Mon to Fri'));
+    cleanup();
+    const elsewhere = document.body.appendChild(document.createElement('button'));
+    elsewhere.focus();
+    show();
+    await ready();
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
+  it('a save that lands after the grid closed does not call onSaved (it would close the next week)', async () => {
+    let land = () => {};
+    putTeamWeek.mockImplementationOnce((_w, rows) => new Promise((done) => {
+      land = () => done({ results: rows.map((r) => ({ userId: r.userId, ok: true, error: null })) });
+    }));
+    const { rerender } = show();
+    await ready();
+    type('Ana Torres Interviews', '9');
+    fireEvent.click(saveBtn());
+    rerender(<SWRConfig value={{}}>closed</SWRConfig>); // the cache outlives the grid, as in the app
+    land();
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('a save that fails after the grid closed says so in a toast', async () => {
+    let fail = () => {};
+    putTeamWeek.mockImplementationOnce(() => new Promise((_ok, no) => { fail = () => no(new Error('boom')); }));
+    const { rerender } = show();
+    await ready();
+    type('Ana Torres Interviews', '9');
+    fireEvent.click(saveBtn());
+    rerender(<SWRConfig value={{}}>closed</SWRConfig>);
+    await act(async () => fail());
+    expect(toast.error).toHaveBeenCalledWith(expect.any(Error), "Couldn't save the goals. Try again.");
+  });
+
+  it('"Set for everyone" and Undo do nothing while a save runs', async () => {
+    let land = () => {};
+    putTeamWeek.mockImplementationOnce((_w, rows) => new Promise((done) => {
+      land = () => done({ results: rows.map((r) => ({ userId: r.userId, ok: false, error: 'Locked' })) });
+    }));
+    show();
+    await ready();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Copy last week' }) as HTMLButtonElement).disabled).toBe(false));
+    type('Ana Torres Interviews', '9');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy last week' }));
+    const undo = toast.action.mock.calls[0][2] as () => void;
+    type('Ana Torres Interviews', '7');
+    fireEvent.click(saveBtn());
+    act(() => undo());
+    expect(input('Ana Torres Interviews').value).toBe('7');
+    fireEvent.click(screen.getByRole('button', { name: /Bidder bids/ }));
+    const item = await screen.findByRole('menuitem', { name: 'Set for everyone' });
+    expect((item as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(item);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => land());
+    act(() => undo()); // the save is over
+    expect(input('Ana Torres Interviews').value).toBe('9');
+  });
+
+  it('forgets the cached team week before onSaved, so the table never shows the old goals', async () => {
+    let cached: unknown = 'not read';
+    const cache = new Map();
+    onSaved.mockImplementationOnce(() => { cached = cache.get(unstable_serialize(['team-report', WEEK]))?.data; });
+    function Table() {
+      useSWR(['team-report', WEEK], async () => ({ weekStart: WEEK, users: [] }));
+      return null;
+    }
+    const ui = (table: boolean) => (
+      <SWRConfig value={{ provider: () => cache }}>
+        {table ? <Table /> : <GoalGrid week={WEEK} onCancel={onCancel} onSaved={onSaved} />}
+      </SWRConfig>
+    );
+    const { rerender } = render(ui(true));
+    await act(async () => {});
+    rerender(ui(false));
+    await ready();
+    expect(cache.get(unstable_serialize(['team-report', WEEK]))?.data).toBeTruthy();
+    type('Ana Torres Interviews', '9');
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(cached).toBeUndefined();
+  });
+
+  it('leaves nothing behind when it closes: not dirty, and no Undo for a form that is gone', async () => {
+    toast.action.mockReturnValueOnce('undo-1');
+    const dirty = vi.fn();
+    const { unmount } = show(dirty);
+    await ready();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Copy last week' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy last week' }));
+    type('Ana Torres Interviews', '9');
+    expect(dirty).toHaveBeenLastCalledWith(true);
+    unmount();
+    expect(dirty).toHaveBeenLastCalledWith(false);
+    expect(toast.dismiss).toHaveBeenCalledWith('undo-1');
   });
 });

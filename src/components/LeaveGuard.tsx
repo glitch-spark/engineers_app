@@ -2,27 +2,32 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import { UNSAFE_DataRouterContext, useBlocker } from 'react-router-dom';
 import { useConfirmDialog } from './useConfirmDialog';
 
-type Register = (id: string, dirty: boolean) => void;
+/** `query`: also ask about query-string changes; undefined: nothing unsaved. */
+type Register = (id: string, query: boolean | undefined) => void;
+
+/** Navigation state for a move that follows a successful save: the form may still count as unsaved for a moment. */
+export const SAVED = { saved: true };
 
 const LeaveGuardContext = createContext<Register | null>(null);
 
 /**
  * One app-wide guard for unsaved work. Every `useUnsavedGuard(dirty)` registers here; while any of them is dirty, an
  * in-app navigation to another page (a different pathname) stops and asks "Leave without saving?", and closing or
- * reloading the tab gets the browser's own warning. Query-string changes (filters, tabs, panels) are not blocked:
- * pages guard those themselves where they discard work.
+ * reloading the tab gets the browser's own warning. Query-string changes (filters, tabs, panels) are not blocked, and
+ * pages guard those themselves where they discard work, unless the guard asks for it with `{ query: true }`: then every
+ * change of the query stops and asks too, Back and Forward included. A move with the state `SAVED` passes.
  *
  * React Router allows one active blocker, so it lives here, once. Outside a data router (unit tests with
  * `MemoryRouter`) only the `beforeunload` half runs.
  */
 export function LeaveGuardProvider({ children }: { children: ReactNode }) {
-  const [dirtyIds, setDirtyIds] = useState<ReadonlySet<string>>(() => new Set());
-  const register = useCallback<Register>((id, dirty) => {
-    setDirtyIds((prev) => {
-      if (prev.has(id) === dirty) return prev;
-      const next = new Set(prev);
-      if (dirty) next.add(id);
-      else next.delete(id);
+  const [unsaved, setUnsaved] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const register = useCallback<Register>((id, query) => {
+    setUnsaved((prev) => {
+      if (prev.get(id) === query) return prev;
+      const next = new Map(prev);
+      if (query === undefined) next.delete(id);
+      else next.set(id, query);
       return next;
     });
   }, []);
@@ -30,21 +35,28 @@ export function LeaveGuardProvider({ children }: { children: ReactNode }) {
   return (
     <LeaveGuardContext.Provider value={register}>
       {children}
-      {inDataRouter && <RouteBlocker active={dirtyIds.size > 0} />}
+      {inDataRouter && <RouteBlocker active={unsaved.size > 0} query={[...unsaved.values()].includes(true)} />}
     </LeaveGuardContext.Provider>
   );
 }
 
-function RouteBlocker({ active }: { active: boolean }) {
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) => active && currentLocation.pathname !== nextLocation.pathname,
-  );
-  const [confirm, dialog] = useConfirmDialog();
+function RouteBlocker({ active, query }: { active: boolean; query: boolean }) {
+  const blocker = useBlocker(({ currentLocation, nextLocation, historyAction }) => {
+    if (currentLocation.pathname !== nextLocation.pathname) return active;
+    // Going back to an entry that once followed a save is a new move: it asks.
+    const saved = historyAction !== 'POP' && !!nextLocation.state?.saved;
+    return query && !saved && currentLocation.search !== nextLocation.search;
+  });
+  const [confirm, dialog, dismiss] = useConfirmDialog();
   const asking = useRef(false);
+  const askedForQuery = useRef(false); // the open question is about a page that guards its query
+  const latest = useRef(blocker);
+  latest.current = blocker;
 
   useEffect(() => {
     if (blocker.state !== 'blocked' || asking.current) return;
     asking.current = true;
+    askedForQuery.current = query;
     void confirm({
       title: 'Leave without saving?',
       body: 'Your unsaved changes on this page will be lost.',
@@ -52,12 +64,20 @@ function RouteBlocker({ active }: { active: boolean }) {
       tone: 'danger',
     }).then((leave) => {
       asking.current = false;
-      if (leave) blocker.proceed();
-      else blocker.reset();
+      const waiting = latest.current; // a later Back press, or none any more
+      if (waiting.state !== 'blocked') return;
+      if (leave) waiting.proceed();
+      else waiting.reset();
     });
-  }, [blocker, confirm]);
+  }, [blocker, confirm, query]);
 
-  // The work was saved (or discarded) while a navigation waited: let it through.
+  // Nothing is left to ask: another move went through while the question was open (a save that closed its form), or the
+  // work was saved behind it. Closing answers "Cancel": the waiting move is dropped, and passes when made again.
+  useEffect(() => {
+    if (asking.current && (blocker.state !== 'blocked' || (!active && askedForQuery.current))) dismiss();
+  }, [blocker, active, dismiss]);
+
+  // The work was saved (or discarded) while a move waited and no question was open: the move is dropped too.
   useEffect(() => {
     if (blocker.state === 'blocked' && !active && !asking.current) blocker.reset();
   }, [blocker, active]);
@@ -67,17 +87,17 @@ function RouteBlocker({ active }: { active: boolean }) {
 
 /**
  * Warn before unsaved work is lost: the tab's close/reload (`beforeunload`) and, under `LeaveGuardProvider`, any
- * in-app navigation to another page.
+ * in-app navigation to another page; with `query`, also any change of this page's query string.
  */
-export function useUnsavedGuard(dirty: boolean) {
+export function useUnsavedGuard(dirty: boolean, { query = false }: { query?: boolean } = {}) {
   const register = useContext(LeaveGuardContext);
   const id = useId();
 
   useEffect(() => {
     if (!register) return;
-    register(id, dirty);
-    return () => register(id, false);
-  }, [register, id, dirty]);
+    register(id, dirty ? query : undefined);
+    return () => register(id, undefined);
+  }, [register, id, dirty, query]);
 
   useEffect(() => {
     if (!dirty) return;

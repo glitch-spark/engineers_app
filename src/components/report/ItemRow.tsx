@@ -1,6 +1,6 @@
 import { hasTarget } from '../../api/endpoints';
-import type { DayItem, ItemResultIn, LogEntry, PlanProfile } from '../../api/endpoints';
-import LogEntries, { cleanEntries } from './LogEntries';
+import type { DayItem, LogEntry, PlanProfile } from '../../api/endpoints';
+import LogEntries from './LogEntries';
 
 const MAX_TEXT = 500;
 
@@ -14,15 +14,6 @@ export interface RowResult {
   choice?: string | null;
   textChanged?: boolean;
   choiceChanged?: boolean;
-}
-
-/** What goes to the server for one row: text items always send their answer (trimmed), a choice item only what changed. */
-export function resultBody(kind: DayItem['kind'], r: RowResult): ItemResultIn {
-  const text = (r.text ?? '').trim();
-  if (kind === 'log') return { done: r.done, entries: cleanEntries(r.entries ?? []) };
-  if (kind === 'text') return { done: r.done, text };
-  if (kind === 'choice') return { done: r.done, ...(r.choiceChanged ? { choice: r.choice ?? null } : {}), ...(r.textChanged ? { text } : {}) };
-  return hasTarget(kind) ? { done: r.done, value: r.value } : { done: r.done };
 }
 
 /** Archived items stay on days that have a result for them (the server rebuilds results from the body). */

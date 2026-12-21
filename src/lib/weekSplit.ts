@@ -31,6 +31,24 @@ export function goalTotals(goal: Pick<Counts, 'bidsSelf'>, satGoal?: SatGoal | n
   return { weekday: goal.bidsSelf - saturday, saturday, week: goal.bidsSelf, evenSat: sat == null };
 }
 
+/** The admin's four weekly goals, in the order every table and list shows them. */
+export type GoalField = 'weekday' | 'sat' | 'bidder' | 'interviews';
+export const GOAL_COLS: { field: GoalField; label: string }[] = [
+  { field: 'weekday', label: 'Bids Mon to Fri' },
+  { field: 'sat', label: 'Bids Saturday' },
+  { field: 'bidder', label: 'Bidder bids' },
+  { field: 'interviews', label: 'Interviews' },
+];
+
+/** Interviews count whoever takes them, the person or a caller, in goals and results alike (as the server's day target). */
+export const interviewsOf = (c: Pick<Counts, 'interviewsSelf' | 'interviewsCaller'>) => c.interviewsSelf + c.interviewsCaller;
+
+/** The four goals of a week; 0 = no goal. */
+export function weekGoals({ goal, satGoal }: { goal: Counts; satGoal?: SatGoal | null }): Record<GoalField, number> {
+  const bids = goalTotals(goal, satGoal);
+  return { weekday: bids.weekday, sat: bids.saturday, bidder: goal.bidsBidder, interviews: interviewsOf(goal) };
+}
+
 /** Mon-Fri share the weekday total (remainder on Friday); Saturday gets its own total. */
 export function evenSplit(goal: Pick<Counts, 'bidsSelf'>, satGoal: SatGoal | null | undefined, weekStart: string): Split {
   const t = goalTotals(goal, satGoal);
@@ -68,21 +86,31 @@ export function assignedTargets(week: WeekPlan): Split {
   return out;
 }
 
-/** Even split of what posted days leave over: unposted days only (posted dates are left out of the result).
- *  Mon-Fri share the weekday total minus posted weekdays' frozen targets, remainder on the last unposted weekday;
- *  Saturday, when unposted, gets its own total.
+/** The Mon-Sat days whose planned bids can still change: `today` and later, until the day's standup is posted. */
+export function openDays(week: WeekPlan, today: string): string[] {
+  return weekDates(week.weekStart).filter((d) => d >= today && !week.days.some((x) => x.date === d && x.submitted));
+}
+
+/** Even split of what the other days leave over, over the open days. Past and posted days count at what was assigned
+ *  (`assignedTargets`), so splitting again changes nothing. Mon-Fri share what is left of the weekday total, the
+ *  remainder one each from the first open day; Saturday, when open, gets its own total.
+ *  A past Mon-Fri day with no plan and no posted standup comes back as an explicit 0, which is also what the server
+ *  counts for a day missing from a planned week. Other past days and posted days are left out.
  */
-export function evenSplitRest(week: WeekPlan): Split {
+export function evenSplitRest(week: WeekPlan, today: string): Split {
   const t = goalTotals(week.goal, week.satGoal);
-  const frozen = effectiveTargets(week);
-  const posted = (d: string) => week.days.some((x) => x.date === d && x.submitted);
+  const assigned = assignedTargets(week);
+  const days = openDays(week, today);
   const dates = weekDates(week.weekStart);
-  const open = dates.slice(0, 5).filter((d) => !posted(d));
-  const rest = Math.max(0, t.weekday - dates.slice(0, 5).filter(posted).reduce((a, d) => a + frozen[d], 0));
-  const share = open.length ? Math.floor(rest / open.length) : 0;
+  const [weekdays, saturday] = [dates.slice(0, 5), dates[5]];
+  const open = weekdays.filter((d) => days.includes(d));
+  const rest = Math.max(0, t.weekday - sum(weekdays.filter((d) => !open.includes(d)).map((d) => assigned[d])));
   const out: Split = {};
-  open.forEach((d, i) => { out[d] = i < open.length - 1 ? share : rest - (open.length - 1) * share; });
-  if (!posted(dates[5])) out[dates[5]] = t.saturday;
+  open.forEach((d, i) => { out[d] = Math.floor(rest / open.length) + (i < rest % open.length ? 1 : 0); });
+  for (const d of weekdays) {
+    if (d < today && week.dayBids?.[d] == null && !week.days.some((x) => x.date === d && x.submitted)) out[d] = 0;
+  }
+  if (days.includes(saturday)) out[saturday] = t.saturday;
   return out;
 }
 
@@ -91,16 +119,4 @@ export function leftToPlan(week: WeekPlan): Totals {
   const g = goalTotals(week.goal, week.satGoal);
   const p = plannedTotals(assignedTargets(week), week.weekStart);
   return { weekday: g.weekday - p.weekday, saturday: g.saturday - p.saturday };
-}
-
-/** Share of the planned week due by the end of `today`, counting posted days at their frozen target.
- *  null when the person has planned nothing, so the caller falls back to elapsed days / 6; 0 is a real share (nothing due yet).
- */
-export function paceShare(week: WeekPlan, today: string): number | null {
-  if (Object.keys(week.dayBids ?? {}).length === 0 && !week.days.some((d) => d.submitted)) return null;
-  const t = effectiveTargets(week);
-  const dates = weekDates(week.weekStart);
-  const total = sum(dates.map((d) => t[d]));
-  if (total <= 0) return null;
-  return sum(dates.filter((d) => d <= today).map((d) => t[d])) / total;
 }

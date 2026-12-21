@@ -1,98 +1,157 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
-import { SWRConfig } from 'swr';
+import { SWRConfig, useSWRConfig } from 'swr';
+import type { TeamRow } from '../../api/endpoints';
 
 const api = vi.hoisted(() => ({ getTeamReport: vi.fn() }));
 vi.mock('../../api/endpoints', () => api);
 
 import TeamTable from './TeamTable';
 
-type G = { bidsSelf: number; bidsBidder: number; interviewsSelf: number; interviewsCaller: number };
-const row = (name: string, goal: G, done: G) => ({
-  userId: name, name, email: `${name}@x.com`, hasWeeklyPlan: true, lastLoggedDate: null, goal, done,
+const WEEK = '2026-12-21';
+const ZERO = { bidsSelf: 0, bidsSelfUs: 0, bidsSelfEu: 0, bidsSelfLatam: 0, bidsBidder: 0, interviewsSelf: 0, interviewsCaller: 0 };
+const row = (name: string, over: Partial<TeamRow> = {}): TeamRow => ({
+  userId: name, name, email: `${name}@x.com`, hasWeeklyPlan: true, lastLoggedDate: null, itemsDone: 0, itemsTotal: 0,
+  goal: ZERO, done: ZERO, satGoal: null, recapNotes: '', bidsWeekday: 0, bidsSaturday: 0, standupsPosted: 0, ...over,
 });
-const ZERO: G = { bidsSelf: 0, bidsBidder: 0, interviewsSelf: 0, interviewsCaller: 0 };
-const simple = (name: string) => row(name, { ...ZERO, bidsSelf: 1 }, ZERO);
+const alice = (over: Partial<TeamRow> = {}) => row('Alice', {
+  goal: { ...ZERO, bidsSelf: 1200, bidsBidder: 300, interviewsSelf: 6 }, satGoal: { bidsSelf: 200, bidsBidder: null },
+  done: { ...ZERO, bidsSelf: 640, bidsBidder: 155, interviewsSelf: 2, interviewsCaller: 1 },
+  bidsWeekday: 595, bidsSaturday: 45, standupsPosted: 1, ...over,
+});
 
 const wrap = (ui: React.ReactElement) => render(
-  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{ui}</SWRConfig>,
+  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>{ui}</SWRConfig>,
 );
+const noop = () => {};
+const show = (users: TeamRow[], props: Partial<Parameters<typeof TeamTable>[0]> = {}) => {
+  api.getTeamReport.mockImplementation(async (weekStart: string) => ({ weekStart, users }));
+  return wrap(<TeamTable week={WEEK} onOpenUser={noop} canEdit={false} onEdit={noop} {...props} />);
+};
+const cells = async (name: string) =>
+  within((await screen.findByRole('rowheader', { name })).closest('tr') as HTMLElement).getAllByRole('cell');
+const texts = async (name: string) => (await cells(name)).map((c) => c.textContent);
 
-function Harness() {
+function Harness({ to = '2026-12-14' }: { to?: string }) {
   const [week, setWeek] = useState('2026-12-07');
   return (
     <>
-      <button onClick={() => setWeek('2026-12-14')}>next</button>
-      <TeamTable week={week} onOpenUser={() => {}} />
+      <button onClick={() => setWeek(to)}>next</button>
+      <TeamTable week={week} onOpenUser={noop} canEdit={false} onEdit={noop} />
     </>
   );
 }
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-24T00:10:00Z')); // Wednesday, 6:10 PM in Chicago: three standups are due
+});
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
 
 describe('TeamTable', () => {
   it('a failed step to another week shows the error with Retry, not the previous week as this one', async () => {
     api.getTeamReport.mockImplementation((w: string) => (w === '2026-12-07'
-      ? Promise.resolve({ users: [simple('Alice')] })
+      ? Promise.resolve({ weekStart: w, users: [alice()] })
       : Promise.reject(new TypeError('Failed to fetch'))));
-    render(
-      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
-        <Harness />
-      </SWRConfig>,
-    );
+    wrap(<Harness />);
     expect(await screen.findByText('Alice')).toBeTruthy();
     fireEvent.click(screen.getByText('next'));
     expect(await screen.findByText("Couldn't load the team")).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
     expect(screen.queryByText('Alice')).toBeNull();
   });
 
-  const footCells = async () => {
+  it('a failed refresh says so, with Retry, above the table it keeps', async () => {
+    let refresh: () => Promise<unknown> = async () => {};
+    function Refresh() {
+      const { mutate } = useSWRConfig();
+      refresh = () => mutate(() => true);
+      return null;
+    }
+    api.getTeamReport.mockImplementation(async (weekStart: string) => ({ weekStart, users: [alice()] }));
+    wrap(<><Refresh /><TeamTable week={WEEK} onOpenUser={noop} canEdit={false} onEdit={noop} /></>);
+    await cells('Alice');
+    api.getTeamReport.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await act(async () => { await refresh().catch(() => {}); });
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain("Couldn't refresh the team.");
+    expect(alert.compareDocumentPosition(screen.getByText('Alice')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Alice')).toBeTruthy();
+  });
+
+  it('shows the four goals as done / goal, the standups and the notes', async () => {
+    show([alice({ recapNotes: 'Lighter on Friday\nTwo final rounds' })]);
+    const row = await cells('Alice');
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
+      ['Person', 'Bids Mon to Fri', 'Bids Saturday', 'Bidder bids', 'Interviews', 'Standups', 'Notes']);
+    expect(row.slice(0, 5).map((c) => c.textContent)).toEqual(['595 / 1,000', '45 / 200', '155 / 300', '3 / 6', '1 of 3 posted']);
+    expect(within(row[5]).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Lighter on Friday', 'Two final rounds']);
+  });
+
+  it('shows what a person with no goals did, without a goal', async () => {
+    show([row('Bob', { bidsWeekday: 2, done: { ...ZERO, bidsSelf: 2 } })]);
+    expect(await texts('Bob')).toEqual(['2', '0', '0', '0', '0 of 3 posted', 'None']);
+  });
+
+  it('reads a missing Saturday number as the even share, and 0 as no Saturday goal', async () => {
+    show([row('Even', { goal: { ...ZERO, bidsSelf: 600 } }), row('Zero', { goal: { ...ZERO, bidsSelf: 600 }, satGoal: { bidsSelf: 0, bidsBidder: null } })]);
+    expect((await texts('Even')).slice(0, 2)).toEqual(['0 / 500', '0 / 100']);
+    expect((await texts('Zero')).slice(0, 2)).toEqual(['0 / 600', '0']);
+  });
+
+  it('says a week that has not started is not started', async () => {
+    show([alice({ standupsPosted: 0 })], { week: '2026-12-28' });
+    expect((await texts('Alice'))[4]).toBe('Not started');
+  });
+
+  it("counts the due standups of the week on screen, not of the one still loading", async () => {
+    api.getTeamReport.mockImplementation((w: string) => (w === '2026-12-07'
+      ? Promise.resolve({ weekStart: w, users: [alice()] })
+      : new Promise(() => {})));
+    wrap(<Harness to="2026-12-28" />);
+    expect((await texts('Alice'))[4]).toBe('1 of 6 posted');
+    fireEvent.click(screen.getByText('next'));
+    expect((await texts('Alice'))[4]).toBe('1 of 6 posted');
+  });
+
+  it('counts a standup posted before 6 PM as due, and says when none is due yet', async () => {
+    vi.setSystemTime(new Date('2026-12-21T20:00:00Z')); // Monday, 2 PM in Chicago
+    show([alice(), row('Bob')]);
+    expect((await texts('Alice'))[4]).toBe('1 of 1 posted');
+    expect((await texts('Bob'))[4]).toBe('None due yet');
+  });
+
+  it('adds up the team in the last row', async () => {
+    show([alice(), row('Bob', { goal: { ...ZERO, bidsSelf: 600 }, bidsWeekday: 5 }), row('Cy', { bidsSaturday: 10 })]);
     const head = await screen.findByRole('rowheader', { name: 'Team' });
     expect(head.closest('tfoot')).toBeTruthy();
-    return within(head.closest('tr') as HTMLElement).getAllByRole('cell');
-  };
-  const figures = (c: HTMLElement) => (c.textContent ?? '').match(/^\d+\/\d+/)?.[0];
-
-  it('adds a team total row', async () => {
-    // Alice goal: bids 3+2=5, interviews 4+1=5; done: bids 1+1=2, interviews 2+1=3.
-    // Bob goal: bids 6+4=10, interviews 3+2=5; done: bids 2+3=5, interviews 1+2=3.
-    api.getTeamReport.mockResolvedValue({ users: [
-      row('Alice', { bidsSelf: 3, bidsBidder: 2, interviewsSelf: 4, interviewsCaller: 1 }, { bidsSelf: 1, bidsBidder: 1, interviewsSelf: 2, interviewsCaller: 1 }),
-      row('Bob', { bidsSelf: 6, bidsBidder: 4, interviewsSelf: 3, interviewsCaller: 2 }, { bidsSelf: 2, bidsBidder: 3, interviewsSelf: 1, interviewsCaller: 2 }),
-    ] });
-    wrap(<TeamTable week="2026-12-07" onOpenUser={() => {}} />);
-    const cells = await footCells();
-    expect(figures(cells[0])).toBe('7/15');
-    expect(figures(cells[1])).toBe('6/10');
-    expect(cells[2].textContent).toBe('');
-    expect(cells[3].textContent).toBe('');
+    expect(await texts('Team')).toEqual(['600 / 1,500', '55 / 300', '155 / 300', '3 / 6', '', '']);
   });
 
-  it('counts a person with no goal against the team goal', async () => {
-    api.getTeamReport.mockResolvedValue({ users: [
-      simple('Alice'),
-      row('Bob', ZERO, { ...ZERO, bidsSelf: 2, interviewsCaller: 1 }),
-    ] });
-    wrap(<TeamTable week="2026-12-07" onOpenUser={() => {}} />);
-    const cells = await footCells();
-    expect(figures(cells[0])).toBe('2/1');
-    expect(figures(cells[1])).toBe('1/0');
+  it('offers "Set weekly goals" only to someone who can edit, also while the table loads', async () => {
+    show([alice()]);
+    await cells('Alice');
+    expect(screen.queryByRole('button', { name: 'Set weekly goals' })).toBeNull();
+    cleanup();
+    const onEdit = vi.fn();
+    api.getTeamReport.mockReturnValue(new Promise(() => {}));
+    wrap(<TeamTable week={WEEK} onOpenUser={noop} canEdit onEdit={onEdit} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Set weekly goals' }));
+    expect(onEdit).toHaveBeenCalledTimes(1);
   });
 
-  it('totals a team of one', async () => {
-    api.getTeamReport.mockResolvedValue({ users: [simple('Alice')] });
-    wrap(<TeamTable week="2026-12-07" onOpenUser={() => {}} />);
-    const cells = await footCells();
-    expect(figures(cells[0])).toBe('0/1');
-    expect(figures(cells[1])).toBe('0/0');
+  it('says so when there are no teammates', async () => {
+    show([]);
+    expect(await screen.findByText('No teammates yet')).toBeTruthy();
   });
 
   it('opens a person from a real, focusable button in the name cell', async () => {
     const onOpenUser = vi.fn();
-    api.getTeamReport.mockResolvedValue({ users: [simple('Alice')] });
-    const { container } = wrap(<TeamTable week="2026-12-07" onOpenUser={onOpenUser} />);
+    const { container } = show([alice()], { onOpenUser });
     const btn = await screen.findByRole('button', { name: 'Alice' });
     expect(btn.tagName).toBe('BUTTON');
     expect(btn.closest('th')).toBeTruthy();
