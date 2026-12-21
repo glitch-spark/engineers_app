@@ -10,6 +10,7 @@ import Jobs, { defaultReviewDay } from './Jobs';
 const api = vi.hoisted(() => ({
   listJobDays: vi.fn(), syncJobs: vi.fn(), syncJobDay: vi.fn(), getScrapeDay: vi.fn(), getJobsSettings: vi.fn(), listAccounts: vi.fn(),
   listJobAppliesResumeModels: vi.fn(), previewJobSheet: vi.fn(), importJobSheet: vi.fn(), previewManualImport: vi.fn(), importManualJobs: vi.fn(),
+  getTeamFilters: vi.fn(), listDayJobs: vi.fn(), getBadSites: vi.fn(),
 }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const auth = vi.hoisted(() => ({ role: 'staff' }));
@@ -85,6 +86,13 @@ beforeEach(() => {
   api.getJobsSettings.mockResolvedValue({ accountIds: ['a1'], minMatch: 80 });
   api.listAccounts.mockResolvedValue({ accounts: [{ _id: 'a1', name: 'Ana' }, { _id: 'a2', name: 'Raj' }] });
   api.listJobAppliesResumeModels.mockResolvedValue({ defaultId: 'haiku', models: [{ id: 'luna', label: 'GPT-6 Luna' }, { id: 'haiku', label: 'Claude Haiku 5.5' }] });
+  api.getBadSites.mockResolvedValue({ sites: [{ site: 'dice.com', on: true }, { site: 'talent.com', on: false }] });
+  api.getTeamFilters.mockResolvedValue({ filters: { band: 'unknown', workMode: 'remote' }, by: 'Puma', at: null, canEdit: true });
+  // the To review count under the team's filters: 4 on the 7th, 1 on the 6th
+  api.listDayJobs.mockImplementation(async (d: string) => ({
+    jobs: [], pagination: { page: 1, limit: 1, total: 0, totalPages: 0, hasNext: false, hasPrev: false },
+    reviewCounts: { new: d === '2026-12-07' ? 4 : 1, proposed: 0, approved: 0, skipped: 0, all: 9 },
+  }));
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); auth.role = 'staff'; });
 
@@ -147,14 +155,50 @@ describe('Jobs pipeline', () => {
     expect(params()).toEqual({});
   });
 
-  it('the To review pill follows the list filters on To review, and is the day total on other steps', async () => {
+  it('the To review pill follows the list on To review, and on every other step counts the day under the team filters', async () => {
     renderAt('/jobs?step=review&day=2026-12-07');
-    await waitFor(() => expect(screen.getByRole('tab', { name: /^To review 12/ })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'filter the list' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'filter the list' }));
     await waitFor(() => expect(screen.getByRole('tab', { name: /^To review 7$/ })).toBeTruthy());
     fireEvent.click(screen.getByRole('tab', { name: /^To tailor/ }));
     await screen.findByText('table ready');
-    expect(screen.getByRole('tab', { name: /^To review 12/ })).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^To review 4$/ })).toBeTruthy());
+    const [day, sent] = api.listDayJobs.mock.calls.at(-1)!;
+    expect(day).toBe('2026-12-07');
+    expect(sent).toMatchObject({ review: 'new', size: 'unknown', workMode: 'remote', limit: '1' });
+    fireEvent.click(screen.getByRole('tab', { name: /^Approved/ }));
+    await screen.findByText('approved body 2026-12-07');
+    expect(screen.getByRole('tab', { name: /^To review 4$/ })).toBeTruthy();
+  });
+
+  it("every step but To review shows the team's filters, locked, so the To review count can be read", async () => {
+    renderAt('/jobs?step=ready&day=2026-12-07');
+    await screen.findByText('table ready');
+    const row = await screen.findByRole('group', { name: 'Team filters' });
+    expect(within(row).getByText(/set on To review/)).toBeTruthy();
+    expect(within(row).getByRole('button', { name: /^Size: Unknown/ })).toBeTruthy();
+    expect(within(row).getByRole('button', { name: /^Work mode: Remote/ })).toBeTruthy();
+    expect(await within(row).findByRole('button', { name: /^Bad sites: 1 on/ })).toBeTruthy();
+    expect(within(row).queryByLabelText('Search')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: /^Approved/ }));
+    await screen.findByText('approved body 2026-12-07');
+    expect(screen.getByRole('group', { name: 'Team filters' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /^To review/ }));
+    await screen.findByText('review body 2026-12-07');
+    expect(screen.queryByRole('group', { name: 'Team filters' })).toBeNull();
+  });
+
+  it("a table step's To review pill is the day on screen, not the newest day with work", async () => {
+    renderAt('/jobs?step=ready&day=2026-12-06');
+    await screen.findByText('table ready');
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^To review 1$/ })).toBeTruthy());
+    expect(api.listDayJobs.mock.calls.every(([d]) => d === '2026-12-06')).toBe(true);
+  });
+
+  it("without the team count (it failed) a step's pill is the day's total", async () => {
+    api.listDayJobs.mockRejectedValue(new Error('boom'));
+    renderAt('/jobs?step=ready&day=2026-12-07');
+    await screen.findByText('table ready');
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^To review 12$/ })).toBeTruthy());
   });
 
   it("the Approved step sits between To review and To tailor; its pill is the day's count, then the list's", async () => {
