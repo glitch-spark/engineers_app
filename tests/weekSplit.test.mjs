@@ -59,22 +59,27 @@ test('split evenly with nothing posted matches evenSplit', () => {
 test('split evenly leaves days before today at their planned value', () => {
   const w = week({ dayBids: { '2026-12-14': 220, '2026-12-15': 220 } });
   assert.deepEqual(evenSplitRest(w, '2026-12-16'), { '2026-12-16': 187, '2026-12-17': 187, '2026-12-18': 186, '2026-12-19': 200 });
-  assert.deepEqual(evenSplitRest(w, '2026-12-19'), { '2026-12-19': 200 });
-  assert.deepEqual(evenSplitRest(w, '2026-12-20'), {});
 });
 
 test('split evenly midweek with nothing planned covers the whole goal, and again gives the same', () => {
   const w = week({});
   const s = evenSplitRest(w, '2026-12-16');
-  assert.deepEqual(s, { '2026-12-16': 334, '2026-12-17': 333, '2026-12-18': 333, '2026-12-19': 200 });
+  assert.deepEqual(s, { '2026-12-14': 0, '2026-12-15': 0, '2026-12-16': 334, '2026-12-17': 333, '2026-12-18': 333, '2026-12-19': 200 });
   const split = { ...w, dayBids: s };
   assert.deepEqual(leftToPlan(split), { weekday: 0, saturday: 0 });
-  assert.deepEqual(evenSplitRest(split, '2026-12-16'), s);
+  assert.deepEqual({ ...split.dayBids, ...evenSplitRest(split, '2026-12-16') }, s); // as the page applies it
 });
 
 test('split evenly counts a posted past day at its frozen target with nothing planned', () => {
   const w = week({ days: [posted('2026-12-14', 150)] });
-  assert.deepEqual(evenSplitRest(w, '2026-12-16'), { '2026-12-16': 284, '2026-12-17': 283, '2026-12-18': 283, '2026-12-19': 200 });
+  assert.deepEqual(evenSplitRest(w, '2026-12-16'), { '2026-12-15': 0, '2026-12-16': 284, '2026-12-17': 283, '2026-12-18': 283, '2026-12-19': 200 });
+});
+
+test('split evenly says 0 for a past day nobody planned, and leaves a planned 0, a planned day and a posted day out', () => {
+  // The server gives a day missing from dayBids its even share, so its 0 has to be said.
+  const w = week({ dayBids: { '2026-12-14': 100, '2026-12-15': 0 }, days: [posted('2026-12-16', 100), unposted('2026-12-17', 200)] });
+  assert.deepEqual(evenSplitRest(w, '2026-12-18'), { '2026-12-17': 0, '2026-12-18': 800, '2026-12-19': 200 });
+  assert.deepEqual(evenSplitRest(w, '2026-12-19'), { '2026-12-17': 0, '2026-12-18': 0, '2026-12-19': 200 });
 });
 
 test('split evenly plans 0 when the past days already reach the goal', () => {

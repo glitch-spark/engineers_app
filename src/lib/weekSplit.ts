@@ -91,10 +91,12 @@ export function openDays(week: WeekPlan, today: string): string[] {
   return weekDates(week.weekStart).filter((d) => d >= today && !week.days.some((x) => x.date === d && x.submitted));
 }
 
-/** Even split of what the other days leave over, for the open days only (the rest are left out of the result).
- *  Past and posted days count at what was assigned (`assignedTargets`): an unplanned one is 0, never its even share, so
- *  splitting again changes nothing. Mon-Fri share what is left of the weekday total, the remainder one each from the
- *  first open day; Saturday, when open, gets its own total.
+/** Even split of what the other days leave over, over the open days. Past and posted days count at what was assigned
+ *  (`assignedTargets`), so splitting again changes nothing. Mon-Fri share what is left of the weekday total, the
+ *  remainder one each from the first open day; Saturday, when open, gets its own total.
+ *  A past Mon-Fri day with no plan and no posted standup comes back as an explicit 0: the server gives a day missing
+ *  from `dayBids` its even share, and would freeze that when the missed standup is written. Other past days and
+ *  posted days are left out.
  */
 export function evenSplitRest(week: WeekPlan, today: string): Split {
   const t = goalTotals(week.goal, week.satGoal);
@@ -106,6 +108,9 @@ export function evenSplitRest(week: WeekPlan, today: string): Split {
   const rest = Math.max(0, t.weekday - sum(weekdays.filter((d) => !open.includes(d)).map((d) => assigned[d])));
   const out: Split = {};
   open.forEach((d, i) => { out[d] = Math.floor(rest / open.length) + (i < rest % open.length ? 1 : 0); });
+  for (const d of weekdays) {
+    if (d < today && week.dayBids?.[d] == null && !week.days.some((x) => x.date === d && x.submitted)) out[d] = 0;
+  }
   if (days.includes(saturday)) out[saturday] = t.saturday;
   return out;
 }

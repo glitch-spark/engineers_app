@@ -185,6 +185,38 @@ describe('MyWeek splitting twice', () => {
   });
 });
 
+describe('MyWeek past days', () => {
+  it('a split saves 0 for past days without a plan, and shows it', async () => {
+    const { onSave } = setup(week({ days: [{ date: MON, logged: true, submitted: true, late: false, goal: { ...counts, bidsSelf: 100 }, done: counts, itemsDone: 0, itemsTotal: 0 }] }));
+    fireEvent.click(button('Split evenly'));
+    const tuesday = screen.getByRole('button', { name: LABEL[TUE] }).closest('tr')!;
+    expect(tuesday.textContent).toContain('Bids planned0');
+    await save();
+    expect(onSave.mock.calls[0][0].dayBids).toEqual({ [TUE]: 0, [WED]: 300, [THU]: 300, [FRI]: 300, [SAT]: 200 });
+  });
+
+  it('Discard changes takes those zeros back', () => {
+    const { onDirtyChange } = setup();
+    fireEvent.click(button('Split evenly'));
+    fireEvent.click(button('Discard changes'));
+    expect(screen.getByRole('button', { name: LABEL[MON] }).closest('tr')!.textContent).toContain('Bids planned–');
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('a bad number on a day that has passed since does not block the save', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(new Date('2026-12-24T05:59:30Z')); // Wednesday 11:59 PM in Chicago
+    const { onSave } = setup();
+    type(bid(WED), 'x');
+    type(bid(THU), '50');
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(bid(WED)).toBeNull();
+    await save();
+    expect(onSave.mock.calls[0][0].dayBids).toEqual({ [THU]: 50 });
+  });
+});
+
 describe('MyWeek clock', () => {
   it('offers the standup when 6 PM comes, without a reload', () => {
     vi.useRealTimers(); // the ones from beforeEach fake the date only

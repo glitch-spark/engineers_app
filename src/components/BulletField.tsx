@@ -70,7 +70,7 @@ function dropMovedBullet(prev: string, next: string): { text: string; cursor: nu
   if (next[at] !== '•' || lineStartOf(prev, was) !== was) return null;
   const start = lineStartOf(next, at);
   const before = next.slice(start, at);
-  if (!before.replace(/[\s•]/g, '')) return null;
+  if (!before.trim()) return null;
   const head = next.slice(0, start) + (/^\s*•/.test(before) ? before : `• ${before}`);
   return { text: head + next.slice(at).replace(/^• ?/, ''), cursor: head.length };
 }
@@ -94,7 +94,9 @@ export default function BulletField({ id, label, value, onChange, maxLength, hin
   // rendering again never moves the cursor; a different `value` from outside is shown instead.
   const [typed, setTyped] = useState(() => toBullets(value));
   const clean = cleanNote(value);
-  const shown = cleanNote(typed) === clean ? typed : toBullets(value);
+  // The box's text from before an IME composition, while one runs: rewriting the box then would break it off.
+  const [composing, setComposing] = useState<string | null>(null);
+  const shown = composing !== null || cleanNote(typed) === clean ? typed : toBullets(value);
 
   if (readOnly) {
     return (
@@ -104,6 +106,18 @@ export default function BulletField({ id, label, value, onChange, maxLength, hin
       </div>
     );
   }
+
+  /** Takes the box's text, compared with what it was (`prev`), with a bullet that moved into the text dropped. */
+  const take = (box: HTMLTextAreaElement, prev: string) => {
+    const moved = dropMovedBullet(prev, box.value);
+    if (moved) {
+      box.value = moved.text;
+      box.setSelectionRange(moved.cursor, moved.cursor);
+    }
+    const next = cleanNote(box.value);
+    setTyped(box.value);
+    if (next !== clean) onChange(next);
+  };
 
   const count = noteLength(value);
   const max = maxLength.toLocaleString('en-US');
@@ -130,15 +144,19 @@ export default function BulletField({ id, label, value, onChange, maxLength, hin
         onFocus={() => { if (!shown) setTyped('• '); }}
         onBlur={() => setTyped(toBullets(shown))}
         onKeyDown={onEnter}
+        onCompositionStart={() => {
+          setTyped(shown);
+          setComposing(shown);
+        }}
+        // Some browsers send the last input event before this, some after: either way the text is taken once.
+        onCompositionEnd={(e) => {
+          setComposing(null);
+          take(e.currentTarget, composing ?? shown);
+        }}
         onChange={(e) => {
-          const moved = dropMovedBullet(shown, e.target.value);
-          if (moved) {
-            e.target.value = moved.text;
-            e.target.setSelectionRange(moved.cursor, moved.cursor);
-          }
-          const next = cleanNote(e.target.value);
-          setTyped(e.target.value);
-          if (next !== clean) onChange(next);
+          // A moved bullet waits for the end of the composition.
+          if (composing !== null && dropMovedBullet(composing, e.target.value)) setTyped(e.target.value);
+          else take(e.target, shown);
         }}
       />
       {hint && <p id={`${id}-hint`} className="hint">{hint}</p>}

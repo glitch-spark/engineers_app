@@ -138,6 +138,15 @@ describe('BulletField typing', () => {
     expect(onChange).toHaveBeenLastCalledWith(stored);
   });
 
+  it('Backspace joining a line onto an empty bullet leaves one bullet', () => {
+    render(<Host start="two" />);
+    enter(2);
+    type('• • two');
+    expect(box().value).toBe('• two');
+    expect(box().selectionStart).toBe(2);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('keeps a "•" that is part of the text', () => {
     render(<Host start="a • b" />);
     type('• ax • b');
@@ -164,6 +173,67 @@ describe('BulletField typing', () => {
     fireEvent.blur(box());
     expect(box().value).toBe('• one\n• two\n• three');
     expect(onChange).toHaveBeenLastCalledWith('one\ntwo\nthree');
+  });
+});
+
+describe('BulletField with an IME', () => {
+  const input = (value: string) => fireEvent.input(box(), { target: { value }, isComposing: true });
+  /** Types over a composition that starts before the bullet of "• one"; the box must hold exactly what the IME put there. */
+  const compose = () => {
+    render(<Host start="one" />);
+    box().setSelectionRange(0, 0);
+    fireEvent.compositionStart(box());
+    for (const value of ['k• one', 'か• one']) {
+      input(value);
+      press('again');
+      expect(box().value).toBe(value);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+  };
+  const repaired = () => {
+    expect(box().value).toBe('• かone');
+    expect(box().selectionStart).toBe(3);
+    expect(onChange.mock.calls).toEqual([['かone']]);
+  };
+
+  it('repairs the bullet once the composition ends (last input before compositionend)', () => {
+    compose();
+    fireEvent.compositionEnd(box());
+    repaired();
+  });
+
+  it('and with an input event after compositionend', () => {
+    compose();
+    fireEvent.compositionEnd(box());
+    fireEvent(box(), new Event('input', { bubbles: true }));
+    repaired();
+  });
+
+  it('and when the text itself lands only after compositionend', () => {
+    render(<Host start="one" />);
+    fireEvent.compositionStart(box());
+    fireEvent.compositionEnd(box());
+    type('か• one');
+    repaired();
+  });
+
+  it('a cancelled composition changes nothing', () => {
+    compose();
+    input('• one');
+    fireEvent.compositionEnd(box());
+    expect(box().value).toBe('• one');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('reports ordinary composed text as it is typed (Android keyboards compose every word)', () => {
+    render(<Host start="one" />);
+    fireEvent.compositionStart(box());
+    input('• one t');
+    input('• one tw');
+    expect(onChange).toHaveBeenLastCalledWith('one tw');
+    expect(box().value).toBe('• one tw');
+    fireEvent.compositionEnd(box());
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 });
 
