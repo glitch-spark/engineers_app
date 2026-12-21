@@ -103,7 +103,15 @@ export default function Jobs() {
   // A new step or day is a new table; a Profile change keeps it, so its rows stay (dimmed) while the next ones load.
   const tableKey = `${step}|${filterDay}`;
   const [table, setTable] = useState<{ scope: string; counts: Record<JobsStep, number> } | null>(null);
-  const onCounts = useCallback((counts: Record<JobsStep, number>) => setTable({ scope, counts }), [scope]);
+  const onCounts = useCallback((counts: Record<JobsStep, number>) => {
+    setTable({ scope, counts });
+    // All profiles: the table's answer is the day's freshest count; the days list (loaded once, e.g. before a Tailor
+    // all finished) takes it, so the pills on To review and Approved don't go back to an older number.
+    if (!profile && filterDay) {
+      const fresh = { ready: counts.ready, tailored: counts.tailored, ready_to_apply: counts.ready_to_apply, applied: counts.applied };
+      void mutate(['jobs-days'], (ds?: JobDay[]) => ds?.map((d) => (d.day === filterDay ? { ...d, mine: { ...d.mine, ...fresh } } : d)), { revalidate: false });
+    }
+  }, [scope, profile, filterDay, mutate]);
   const mine = days?.filter((d) => d.day === scopeDay).reduce((m, d) => ({
     ready: m.ready + d.mine.ready, tailored: m.tailored + d.mine.tailored, ready_to_apply: m.ready_to_apply + (d.mine.ready_to_apply ?? 0), applied: m.applied + d.mine.applied,
   }), { ready: 0, tailored: 0, ready_to_apply: 0, applied: 0 });
@@ -132,9 +140,10 @@ export default function Jobs() {
     review: filteredReview ?? teamReview ?? info?.toReview, approved: listApproved ?? info?.proposed, ready: stepCounts?.ready, prepare: stepCounts?.tailored, 'ready-to-apply': stepCounts?.ready_to_apply, applied: stepCounts?.applied,
   };
 
-  const go = (next: Record<string, string>) => discard.guard(() => setParams(next));
+  const go = (next: Record<string, string>, then?: () => void) => discard.guard(() => { setParams(next); then?.(); });
   const dayMode = !listMode && !pending;
-  const goStep = (s: Step) => go({ step: s, day: scopeDay });
+  // A new step reads the days list again (its counts feed the review steps' pills; work may have moved since).
+  const goStep = (s: Step) => go({ step: s, day: scopeDay }, () => void mutate(['jobs-days']));
   async function approved() {
     try {
       if (reviewDay) await syncJobDay(reviewDay);
