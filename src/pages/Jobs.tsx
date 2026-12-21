@@ -1,9 +1,9 @@
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { ArrowLeft, ChevronDown, Plus, Settings } from 'lucide-react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import useSWR, { useSWRConfig } from 'swr';
 import {
-  type JobDay, type JobsStep, getJobsSettings, getScrapeDay, listAccounts, listJobDays, listJobAppliesResumeModels, syncJobDay, syncJobs,
+  type JobDay, type JobsStep, getJobsSettings, listDayJobs, getScrapeDay, listAccounts, listJobDays, listJobAppliesResumeModels, syncJobDay, syncJobs,
 } from '../api/endpoints';
 import ActionMenu from '../components/ActionMenu';
 import Button from '../components/Button';
@@ -25,7 +25,8 @@ import ApprovedList from '../components/jobs/ApprovedList';
 import StepTabs, { API_STEP, STEPS, type Step } from '../components/jobs/StepTabs';
 import { SKIP_SM } from '../components/jobScraper/reviewFacts';
 import { formatDate } from '../lib/dates';
-import { teamDay } from '../lib/jobScraperFilters';
+import { DAY_URL_DEFAULTS, dayJobsParams, teamDay } from '../lib/jobScraperFilters';
+import { useTeamFilters } from '../lib/useTeamFilters';
 import { friendlyMessage, notify } from '../lib/notify';
 
 const NO_REVALIDATE = { revalidateOnFocus: false, revalidateOnReconnect: false } as const;
@@ -75,7 +76,8 @@ export default function Jobs() {
   const pending = !rawStep && !!dayParam && !days && !daysError;
   // To review and Approved are the day's review steps (not run tables): without ?day= they take the newest day with work
   const reviewLike = step === 'review' || step === 'approved';
-  const reviewDay = (reviewLike && dayParam) || defaultReviewDay(days, !!daysError);
+  // a table step shows its own day (always in ?day=), so its To review / Approved pills are that day's too
+  const reviewDay = dayParam || defaultReviewDay(days, !!daysError);
   const filterDay = reviewLike ? '' : dayParam;
   // Several people review at once: while a day's To tailor (or a later step) is open, bring in what others approved
   // and edited on To review every 30 s and on focus (no AI; the server answers fast), and refresh when anything moved.
@@ -104,16 +106,27 @@ export default function Jobs() {
   }), { ready: 0, tailored: 0, ready_to_apply: 0, applied: 0 });
   const onTable = !reviewLike;
   const stepCounts = !onTable ? mine ?? table?.counts : table?.scope === scope ? table.counts : table?.counts ?? mine;
-  // On To review its pill follows the list's filters (DayReview reports it); elsewhere it is the day's to-review total.
+  // On To review its pill follows the list (DayReview reports it). Every other step counts the day's jobs to review
+  // under the team's filters (polled, like the list), so the number doesn't jump between steps; the day's total only
+  // until that answers, or when it fails.
   const [reviewCount, setReviewCount] = useState<{ day: string | null; n: number } | null>(null);
   const onReviewCount = useCallback((n: number | undefined) => setReviewCount(n === undefined ? null : { day: reviewDay, n }), [reviewDay]);
-  const filteredReview = !onTable && reviewCount?.day === reviewDay ? reviewCount.n : undefined;
+  const filteredReview = step === 'review' && reviewCount?.day === reviewDay ? reviewCount.n : undefined;
+  const team = useTeamFilters();
+  const teamCountParams = useMemo(
+    () => ({ ...dayJobsParams({ ...DAY_URL_DEFAULTS, ...team.values, review: 'new' }), page: '1', limit: '1' }), [team.values]);
+  const { data: teamList } = useSWR(step !== 'review' && reviewDay && !listMode && team.settled
+    ? ['jobs-review-pill', reviewDay, JSON.stringify(teamCountParams)] as const : null,
+  () => listDayJobs(reviewDay!, teamCountParams).then((r) => ({ day: reviewDay, n: r.reviewCounts?.new })),
+  { refreshInterval: 30_000, revalidateOnFocus: true, keepPreviousData: true, shouldRetryOnError: false });
+  // another day's count (kept while this one loads) is never shown for this day
+  const teamReview = step !== 'review' && teamList?.day === reviewDay ? teamList.n : undefined;
   // Approved: the list's total while it's open, else the day's count of approvals waiting for the check
   const [approvedCount, setApprovedCount] = useState<{ day: string | null; n: number } | null>(null);
   const onApprovedCount = useCallback((n: number) => setApprovedCount({ day: reviewDay, n }), [reviewDay]);
   const listApproved = step === 'approved' && approvedCount?.day === reviewDay ? approvedCount.n : undefined;
   const counts = {
-    review: filteredReview ?? info?.toReview, approved: listApproved ?? info?.proposed, ready: stepCounts?.ready, prepare: stepCounts?.tailored, 'ready-to-apply': stepCounts?.ready_to_apply, applied: stepCounts?.applied,
+    review: filteredReview ?? teamReview ?? info?.toReview, approved: listApproved ?? info?.proposed, ready: stepCounts?.ready, prepare: stepCounts?.tailored, 'ready-to-apply': stepCounts?.ready_to_apply, applied: stepCounts?.applied,
   };
 
   const go = (next: Record<string, string>) => discard.guard(() => setParams(next));
