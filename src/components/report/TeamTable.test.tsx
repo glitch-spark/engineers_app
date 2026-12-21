@@ -27,18 +27,18 @@ const wrap = (ui: React.ReactElement) => render(
 );
 const noop = () => {};
 const show = (users: TeamRow[], props: Partial<Parameters<typeof TeamTable>[0]> = {}) => {
-  api.getTeamReport.mockResolvedValue({ users });
+  api.getTeamReport.mockImplementation(async (weekStart: string) => ({ weekStart, users }));
   return wrap(<TeamTable week={WEEK} onOpenUser={noop} canEdit={false} onEdit={noop} {...props} />);
 };
 const cells = async (name: string) =>
   within((await screen.findByRole('rowheader', { name })).closest('tr') as HTMLElement).getAllByRole('cell');
 const texts = async (name: string) => (await cells(name)).map((c) => c.textContent);
 
-function Harness() {
+function Harness({ to = '2026-12-14' }: { to?: string }) {
   const [week, setWeek] = useState('2026-12-07');
   return (
     <>
-      <button onClick={() => setWeek('2026-12-14')}>next</button>
+      <button onClick={() => setWeek(to)}>next</button>
       <TeamTable week={week} onOpenUser={noop} canEdit={false} onEdit={noop} />
     </>
   );
@@ -53,7 +53,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
 describe('TeamTable', () => {
   it('a failed step to another week shows the error with Retry, not the previous week as this one', async () => {
     api.getTeamReport.mockImplementation((w: string) => (w === '2026-12-07'
-      ? Promise.resolve({ users: [alice()] })
+      ? Promise.resolve({ weekStart: w, users: [alice()] })
       : Promise.reject(new TypeError('Failed to fetch'))));
     wrap(<Harness />);
     expect(await screen.findByText('Alice')).toBeTruthy();
@@ -88,11 +88,21 @@ describe('TeamTable', () => {
     expect((await texts('Alice'))[4]).toBe('Not started');
   });
 
-  it('counts a standup posted before 6 PM as due', async () => {
+  it("counts the due standups of the week on screen, not of the one still loading", async () => {
+    api.getTeamReport.mockImplementation((w: string) => (w === '2026-12-07'
+      ? Promise.resolve({ weekStart: w, users: [alice()] })
+      : new Promise(() => {})));
+    wrap(<Harness to="2026-12-28" />);
+    expect((await texts('Alice'))[4]).toBe('1 of 6 posted');
+    fireEvent.click(screen.getByText('next'));
+    expect((await texts('Alice'))[4]).toBe('1 of 6 posted');
+  });
+
+  it('counts a standup posted before 6 PM as due, and says when none is due yet', async () => {
     vi.setSystemTime(new Date('2026-12-21T20:00:00Z')); // Monday, 2 PM in Chicago
     show([alice(), row('Bob')]);
     expect((await texts('Alice'))[4]).toBe('1 of 1 posted');
-    expect((await texts('Bob'))[4]).toBe('Not started');
+    expect((await texts('Bob'))[4]).toBe('None due yet');
   });
 
   it('adds up the team in the last row', async () => {

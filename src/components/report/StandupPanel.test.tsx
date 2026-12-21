@@ -161,6 +161,20 @@ describe('StandupPanel states', () => {
     await click('Retry');
     expect(await did()).toBeTruthy();
   });
+
+  it('a failed refresh says so, with Retry, above the standup it keeps', async () => {
+    stored[WED] = posted();
+    setup();
+    const kept = await screen.findByText('Login fails');
+    api.getDayPlan.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await act(async () => { await refresh().catch(() => {}); });
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain("Couldn't refresh this standup.");
+    expect(alert.compareDocumentPosition(kept) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await click('Retry');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Login fails')).toBeTruthy();
+  });
 });
 
 describe('StandupPanel posting', () => {
@@ -249,10 +263,10 @@ describe('StandupPanel posting', () => {
     expect(box(/^Any blockers/).value).toBe('• Login fails');
   });
 
-  it('refreshes every cached view of the day, week and team', async () => {
+  it('refreshes every cached view of the day, week and team after a post and after a delete', async () => {
     const seen: string[] = [];
     const cache = new Map();
-    const keys = [['week-plan', 'w', 'me'], ['team-day', WED], ['team-report', 'w'], ['home-day', WED]];
+    const keys = [['week-plan', 'w', 'me'], ['team-day', WED], ['team-report', 'w'], ['home-day', WED], ['home-week', WED]];
     function View({ k }: { k: string[] }) {
       useSWR(k, () => { seen.push(k[0]); return 1; });
       return null;
@@ -266,7 +280,12 @@ describe('StandupPanel posting', () => {
     type(await did(), 'one');
     seen.length = 0;
     await click('Post standup');
-    await waitFor(() => expect(seen.toSorted()).toEqual(keys.map((k) => k[0]).toSorted()));
+    const all = keys.map((k) => k[0]).toSorted();
+    await waitFor(() => expect(seen.toSorted()).toEqual(all));
+    seen.length = 0;
+    await click('Delete standup');
+    await act(async () => { fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete standup' })); });
+    await waitFor(() => expect(seen.toSorted()).toEqual(all));
   });
 });
 
@@ -312,6 +331,29 @@ describe('StandupPanel editing and deleting', () => {
     expect((await did()).value).toContain('mine');
     await click('Cancel');
     expect(screen.getByText('The standup opens at 6 PM Chicago time.')).toBeTruthy();
+  });
+
+  it('an untouched edit form closes when the standup is deleted elsewhere before 6 PM: there is nothing to post yet', async () => {
+    vi.setSystemTime(WED_2PM);
+    stored[WED] = posted();
+    setup();
+    await screen.findByText('Login fails');
+    await click('Edit standup');
+    delete stored[WED];
+    await act(async () => { await refresh(); });
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(screen.getByText('The standup opens at 6 PM Chicago time.')).toBeTruthy();
+  });
+
+  it('typing the stored answer back keeps the edit form open', async () => {
+    stored[WED] = posted({ notes: 'one' });
+    const { onDirtyChange } = setup();
+    await screen.findByText('Login fails');
+    await click('Edit standup');
+    type(await did(), 'two');
+    type(await did(), 'one');
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    expect(screen.getByRole('form')).toBeTruthy();
   });
 
   it('saving with nothing changed just closes the form', async () => {

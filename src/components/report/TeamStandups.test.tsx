@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { SWRConfig } from 'swr';
+import { SWRConfig, useSWRConfig } from 'swr';
 import type { TeamDay, TeamDayPerson } from '../../api/endpoints';
 
 const api = vi.hoisted(() => ({ getTeamDay: vi.fn() }));
@@ -28,11 +28,18 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.resetAllMocks(); });
 
+let refresh: () => Promise<unknown>;
+function Refresh() {
+  const { mutate } = useSWRConfig();
+  refresh = () => mutate(() => true);
+  return null;
+}
 const setup = (date = WED) => {
   const onSelectDay = vi.fn();
   const cache = new Map();
   const ui = (d: string) => (
     <SWRConfig value={{ provider: () => cache, dedupingInterval: 0, shouldRetryOnError: false }}>
+      <Refresh />
       <TeamStandups date={d} onSelectDay={onSelectDay} />
     </SWRConfig>
   );
@@ -123,6 +130,36 @@ describe('TeamStandups', () => {
     show(TUE);
     expect(await screen.findByText("Couldn't load the standups")).toBeTruthy();
     expect(screen.queryByText('Chloe')).toBeNull();
+  });
+
+  it('a step to another day keeps the last one, dimmed, and says it is loading', async () => {
+    const { show } = setup();
+    await names();
+    expect(screen.queryByText('Loading standups…')).toBeNull();
+    let land = () => {};
+    api.getTeamDay.mockImplementationOnce((d: string) => new Promise((ok) => { land = () => ok(day(d, team)); }));
+    show(TUE);
+    expect(screen.getByRole('heading', { name: 'Wed, Dec 23 standups' })).toBeTruthy();
+    expect(screen.getByText('Login fails').closest('[inert]')?.getAttribute('aria-busy')).toBe('true');
+    const status = screen.getByText('Loading standups…');
+    expect(status.closest('[role="status"]')).toBeTruthy();
+    expect(status.closest('[inert], [aria-busy]')).toBeNull();
+    await act(async () => land());
+    expect(screen.getByRole('heading', { name: 'Tue, Dec 22 standups' })).toBeTruthy();
+    expect(screen.queryByText('Loading standups…')).toBeNull();
+  });
+
+  it('a failed refresh says so, with Retry, above the standups it keeps', async () => {
+    setup();
+    await names();
+    api.getTeamDay.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await act(async () => { await refresh().catch(() => {}); });
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain("Couldn't refresh the standups.");
+    expect(alert.compareDocumentPosition(screen.getByText('Login fails')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(await names()).toHaveLength(4);
   });
 
   it('says when there is no team yet', async () => {

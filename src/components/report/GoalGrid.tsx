@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import type { TeamWeekRowIn, TeamWeekUser } from '../../api/endpoints';
 import { friendlyMessage, notify } from '../../lib/notify';
+import { PLAN_KEYS } from '../../lib/planView';
 import { addDays, dateParam, parseDateParam } from '../../lib/reportWeek';
 import { GOAL_COLS as COLS, goalTotals, type GoalField as Field } from '../../lib/weekSplit';
 import ActionMenu from '../ActionMenu';
@@ -67,6 +68,8 @@ export default function GoalGrid({ week, onDirtyChange, onCancel, onSaved }: {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingNow = useRef(false); // for the Undo toasts, which keep the render they were made in
+  const { mutate: mutateAll } = useSWRConfig();
   const [bulk, setBulk] = useState<{ col: (typeof COLS)[number]; value: string } | null>(null);
   const bulkId = useId();
   const titleId = useId();
@@ -145,12 +148,12 @@ export default function GoalGrid({ week, onDirtyChange, onCancel, onSaved }: {
   const withUndo = (msg: string, next: Rows) => {
     const before = rows;
     setRows(next);
-    undoToasts.current.push(notify.action(msg, 'Undo', () => setRows(before)));
+    undoToasts.current.push(notify.action(msg, 'Undo', () => { if (!savingNow.current) setRows(before); }));
   };
 
   const apply = (e: FormEvent) => {
     e.preventDefault();
-    if (!bulk) return;
+    if (!bulk || saving) return;
     const n = String(num(bulk.value));
     withUndo(`${bulk.col.label} set to ${fmt(Number(n))} for everyone`, Object.fromEntries(users.map((u) => [u.userId, { ...rowFor(u), [bulk.col.field]: n }])));
     setBulk(null);
@@ -164,11 +167,14 @@ export default function GoalGrid({ week, onDirtyChange, onCancel, onSaved }: {
 
   const save = async () => {
     if (saving) return;
+    savingNow.current = true;
     setSaving(true);
     setSaveError(null);
     const sent = sending.map((u) => toRow(u, rows[u.userId]));
     try {
       const res = await api.putTeamWeek(week, sent);
+      // Forget what was read before the save (nothing here shows it), so the old goals don't flash up afterwards.
+      void mutateAll((key) => Array.isArray(key) && PLAN_KEYS.includes(key[0]), undefined);
       const failed = Object.fromEntries(res.results.filter((r) => !r.ok).map((r) => [r.userId, r.error || "Couldn't save this row."]));
       const ok = new Map(sent.filter((r) => !failed[r.userId]).map((r) => [r.userId, r]));
       // Rows that saved are the saved state now, so a retry does not send them again.
@@ -186,6 +192,7 @@ export default function GoalGrid({ week, onDirtyChange, onCancel, onSaved }: {
     } catch (e) {
       setSaveError(friendlyMessage(e, 'Check your connection and try again.'));
     } finally {
+      savingNow.current = false;
       setSaving(false);
     }
   };
@@ -220,7 +227,7 @@ export default function GoalGrid({ week, onDirtyChange, onCancel, onSaved }: {
                 {COLS.map((c) => (
                   <th key={c.field} scope="col" className="px-3 py-2 text-right font-medium">
                     <ActionMenu label={`${c.label} column`} className="rounded px-1 hover:bg-zinc-100 focus-ring dark:hover:bg-zinc-800"
-                      items={[{ label: 'Set for everyone', onSelect: () => setBulk({ col: c, value: '' }) }]}>
+                      items={[{ label: 'Set for everyone', disabled: saving, onSelect: () => setBulk({ col: c, value: '' }) }]}>
                       {c.label} <span aria-hidden="true">▾</span>
                     </ActionMenu>
                   </th>

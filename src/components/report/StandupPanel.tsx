@@ -15,7 +15,7 @@ import BulletField, { BulletList } from '../BulletField';
 import Button from '../Button';
 import { useUnsavedGuard } from '../LeaveGuard';
 import { SkeletonText } from '../LoadingSpinner';
-import { ErrorState } from '../states';
+import { ErrorState, InlineError } from '../states';
 import { useConfirmDialog } from '../useConfirmDialog';
 
 const MAX_ANSWER = 2000;
@@ -99,6 +99,7 @@ interface Props {
   readOnly: boolean;
   /** After a post, an edit or a delete, also one that ends once the panel is gone. Cached views are already refreshed. */
   onSaved?: () => void;
+  /** Must be stable (a state setter): a new function on each render reports again each time, and can loop. */
   onDirtyChange?: (dirty: boolean) => void;
 }
 
@@ -127,8 +128,9 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
   const submitted = !!day?.submitted;
   const status = day ? dayStatus({ date, submitted, late: day.late }, clock) : null;
   const canPost = status === 'due' || status === 'missed';
-  // Typed text keeps its form, also when the standup is posted or deleted elsewhere (Slack) meanwhile.
-  const showForm = !readOnly && (editing || dirty || canPost);
+  // Typed text keeps its form, also when the standup is posted or deleted elsewhere (Slack) meanwhile. An edit form with
+  // nothing typed goes with its standup: it must not stay open to post before 6 PM.
+  const showForm = !readOnly && ((editing && submitted) || dirty || canPost);
 
   useUnsavedGuard(dirty);
   useEffect(() => {
@@ -219,6 +221,9 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
   } else {
     body = (
       <>
+        {error && (
+          <InlineError title="Couldn't refresh this standup" error={error} onRetry={() => void mutate()} retrying={isValidating} />
+        )}
         {status !== 'upcoming' && <Facts day={day} own={!readOnly} />}
         {showForm ? (
           <form ref={formRef} className="space-y-4" aria-label="Standup" noValidate onSubmit={submit}>

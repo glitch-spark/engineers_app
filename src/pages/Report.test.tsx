@@ -2,18 +2,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, Link, MemoryRouter, RouterProvider, useLocation } from 'react-router-dom';
+import type { ComponentProps } from 'react';
 import useSWR, { SWRConfig } from 'swr';
 import * as api from '../api/endpoints';
 import { LeaveGuardProvider } from '../components/LeaveGuard';
 import Report from './Report';
 
 const auth = vi.hoisted(() => ({ role: 'staff' }));
+const grid = vi.hoisted(() => ({ real: false }));
 vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'u', role: auth.role } }) }));
 vi.mock('../lib/useFirstTeamMember', () => ({ useTeamLookup: () => ({ data: undefined }) }));
-vi.mock('../components/report/GoalGrid', async () => {
+vi.mock('../components/report/GoalGrid', async (orig) => {
   const { useState } = await import('react');
+  const Real = (await orig<typeof import('../components/report/GoalGrid')>()).default;
   return {
-    default: function Grid({ week, onDirtyChange, onCancel }: { week: string; onDirtyChange?: (d: boolean) => void; onCancel: () => void }) {
+    default: (props: ComponentProps<typeof Real>) => (grid.real ? <Real {...props} /> : <Grid {...props} />),
+  };
+  function Grid({ week, onDirtyChange, onCancel }: { week: string; onDirtyChange?: (d: boolean) => void; onCancel: () => void }) {
       const [edited, setEdited] = useState(false);
       return (
         <div>
@@ -22,8 +27,7 @@ vi.mock('../components/report/GoalGrid', async () => {
           <button type="button" onClick={onCancel}>Cancel goals</button>
         </div>
       );
-    },
-  };
+  }
 });
 const toast = vi.hoisted(() => ({ error: vi.fn() }));
 vi.mock('../lib/notify', async (orig) => {
@@ -36,6 +40,8 @@ vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()),
   putWeekPlan: vi.fn(),
   getDayPlan: vi.fn(() => new Promise(() => {})),
   putDayPlan: vi.fn(),
+  getTeamWeek: vi.fn(),
+  putTeamWeek: vi.fn(),
   getTeamDay: vi.fn(() => new Promise(() => {})),
 }));
 const never = () => new Promise<never>(() => {});
@@ -51,6 +57,7 @@ afterEach(() => {
   vi.mocked(api.putWeekPlan).mockReset();
   vi.mocked(api.putDayPlan).mockReset();
   auth.role = 'staff';
+  grid.real = false;
 });
 
 const open = (url: string) =>
@@ -379,6 +386,42 @@ describe('Report view=setup', () => {
     expect(screen.queryByRole('button', { name: 'Set weekly goals' })).toBeNull();
     expect(isCurrent('Mine')).toBe(true);
     expect(isCurrent('Weekly')).toBe(true);
+  });
+});
+
+describe('Report saving the goals', () => {
+  it('goes back to the team table with the new goals, asking nothing, focus on "Set weekly goals"', async () => {
+    auth.role = 'admin';
+    grid.real = true;
+    serve();
+    let interviews = 4;
+    const report = vi.mocked(api.getTeamReport).getMockImplementation()!;
+    vi.mocked(api.getTeamReport).mockImplementation(async (w) => {
+      const { weekStart, users } = await report(w);
+      return { weekStart, users: users.map((u) => ({ ...u, goal: { ...counts, interviewsSelf: interviews } })) };
+    });
+    vi.mocked(api.getTeamWeek).mockImplementation(async (weekStart) => ({ weekStart, users: [
+      { userId: 'ana', name: 'Ana', plannedDays: 0, exists: true, goal: { bidsSelf: 0, bidsBidder: 0, interviewsSelf: interviews }, satGoal: null },
+    ] }));
+    vi.mocked(api.putTeamWeek).mockImplementation(async (_w, rows) => {
+      interviews = rows[0].goal.interviewsSelf;
+      return { results: rows.map((r) => ({ userId: r.userId, ok: true, error: null })) };
+    });
+    open('/plans');
+    const row = async () => (await screen.findByRole('button', { name: 'Ana' })).closest('tr')!.textContent;
+    expect(await row()).toContain('0 / 4');
+    await click(screen.getByRole('button', { name: 'Set weekly goals' }));
+    fireEvent.change(await screen.findByLabelText('Ana Interviews'), { target: { value: '9' } });
+    let land = () => {};
+    const read = vi.mocked(api.getTeamReport).getMockImplementation()!;
+    vi.mocked(api.getTeamReport).mockImplementationOnce((w) => new Promise((ok) => { land = () => ok(read(w)); }));
+    await click(screen.getByRole('button', { name: 'Save goals' }));
+    expect(query()).toEqual({ week: '2026-12-21' });
+    expect(question()).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Set weekly goals' }));
+    expect(screen.queryByText('/ 4', { exact: false })).toBeNull(); // the old goals do not flash back
+    await act(async () => land());
+    expect(await row()).toContain('0 / 9');
   });
 });
 

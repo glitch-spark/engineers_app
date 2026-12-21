@@ -5,9 +5,10 @@ import type { TeamDay, TeamDayPerson } from '../../api/endpoints';
 import { cleanNote } from '../../lib/bullets';
 import { inertWhile } from '../../lib/motion';
 import { dayStatus, isSunday, useStandupClock, type StandupClock } from '../../lib/standup';
+import { useDataFor } from '../../lib/useDataFor';
 import { addDays, dayLabel, mondayOf } from '../../lib/week';
 import { SkeletonText } from '../LoadingSpinner';
-import { EmptyState, ErrorState } from '../states';
+import { EmptyState, ErrorState, InlineError, RefreshSpinner } from '../states';
 import DayStrip from './DayStrip';
 import { StandupAnswers, StandupBadge } from './StandupPanel';
 
@@ -57,8 +58,9 @@ function People({ team: { day, people }, clock }: { team: TeamDay; clock: Standu
 export default function TeamStandups({ date, onSelectDay }: { date: string; onSelectDay: (date: string) => void }) {
   const clock = useStandupClock();
   // A step to another day keeps the shown one on screen (dimmed, under its own date) until the next is in.
-  const { data, error, isValidating, mutate } = useSWR(['team-day', date], () => api.getTeamDay(date), { keepPreviousData: true });
-  const stale = !!data && data.day !== date;
+  const key = ['team-day', date];
+  const { data, error, isValidating, mutate } = useSWR(key, () => api.getTeamDay(date), { keepPreviousData: true });
+  const stale = !useDataFor(key, data);
 
   const note = (d: string) => {
     if (isSunday(d)) { // not in the week's counts: only its own answer knows
@@ -85,12 +87,20 @@ export default function TeamStandups({ date, onSelectDay }: { date: string; onSe
     );
   } else {
     body = (
-      <section className="panel refresh-region" aria-labelledby="team-standups-title" aria-busy={stale || undefined} {...inertWhile(stale)}>
+      <section className="panel" aria-labelledby="team-standups-title">
         <div className="flex flex-wrap items-center justify-between gap-2 p-4">
-          <h2 id="team-standups-title" className="section-title">{dayLabel(data.day)} standups</h2>
+          <div className="flex items-center gap-2">
+            <h2 id="team-standups-title" className="section-title">{dayLabel(data.day)} standups</h2>
+            {stale && <RefreshSpinner label="Loading standups…" />}
+          </div>
           <Waiting team={data} clock={clock} />
         </div>
-        <People team={data} clock={clock} />
+        {error && (
+          <InlineError className="px-4 pb-4" title="Couldn't refresh the standups" error={error} onRetry={() => void mutate()} retrying={isValidating} />
+        )}
+        <div className="refresh-region" aria-busy={stale || undefined} {...inertWhile(stale)}>
+          <People team={data} clock={clock} />
+        </div>
       </section>
     );
   }

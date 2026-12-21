@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { SWRConfig } from 'swr';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import useSWR, { SWRConfig, unstable_serialize } from 'swr';
 import * as api from '../../api/endpoints';
 import type { TeamWeekUser } from '../../api/endpoints';
 import GoalGrid from './GoalGrid';
@@ -351,6 +351,55 @@ describe('GoalGrid', () => {
     land();
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
     expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('"Set for everyone" and Undo do nothing while a save runs', async () => {
+    let land = () => {};
+    putTeamWeek.mockImplementationOnce((_w, rows) => new Promise((done) => {
+      land = () => done({ results: rows.map((r) => ({ userId: r.userId, ok: false, error: 'Locked' })) });
+    }));
+    show();
+    await ready();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Copy last week' }) as HTMLButtonElement).disabled).toBe(false));
+    type('Ana Torres Interviews', '9');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy last week' }));
+    const undo = toast.action.mock.calls[0][2] as () => void;
+    type('Ana Torres Interviews', '7');
+    fireEvent.click(saveBtn());
+    act(() => undo());
+    expect(input('Ana Torres Interviews').value).toBe('7');
+    fireEvent.click(screen.getByRole('button', { name: /Bidder bids/ }));
+    const item = await screen.findByRole('menuitem', { name: 'Set for everyone' });
+    expect((item as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(item);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => land());
+    act(() => undo()); // the save is over
+    expect(input('Ana Torres Interviews').value).toBe('9');
+  });
+
+  it('forgets the cached team week before onSaved, so the table never shows the old goals', async () => {
+    let cached: unknown = 'not read';
+    const cache = new Map();
+    onSaved.mockImplementationOnce(() => { cached = cache.get(unstable_serialize(['team-report', WEEK]))?.data; });
+    function Table() {
+      useSWR(['team-report', WEEK], async () => ({ weekStart: WEEK, users: [] }));
+      return null;
+    }
+    const ui = (table: boolean) => (
+      <SWRConfig value={{ provider: () => cache }}>
+        {table ? <Table /> : <GoalGrid week={WEEK} onCancel={onCancel} onSaved={onSaved} />}
+      </SWRConfig>
+    );
+    const { rerender } = render(ui(true));
+    await act(async () => {});
+    rerender(ui(false));
+    await ready();
+    expect(cache.get(unstable_serialize(['team-report', WEEK]))?.data).toBeTruthy();
+    type('Ana Torres Interviews', '9');
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(cached).toBeUndefined();
   });
 
   it('leaves nothing behind when it closes: not dirty, and no Undo for a form that is gone', async () => {

@@ -31,9 +31,9 @@ function Progress({ done, goal }: { done: number; goal: number }) {
 }
 
 /** Standups posted of those due by now. One posted before 6 PM counts as due, so it never reads "1 of 0". */
-function Standups({ posted, due }: { posted: number; due: number }) {
+function Standups({ posted, due, started }: { posted: number; due: number; started: boolean }) {
   const of = Math.max(posted, due);
-  if (of === 0) return <span className="whitespace-nowrap text-muted">Not started</span>;
+  if (of === 0) return <span className="whitespace-nowrap text-muted">{started ? 'None due yet' : 'Not started'}</span>;
   return <span className={`whitespace-nowrap ${posted >= of ? 'badge-success' : 'badge-warning'}`}>{posted} of {of} posted</span>;
 }
 
@@ -68,7 +68,10 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
   } else if (!data.users.length) {
     body = <EmptyState title="No teammates yet" description="People show up here once an admin approves their account." />;
   } else {
-    const due = standupsDue(week, standupClock());
+    // The week of the rows on screen: `week` may still be loading.
+    const clock = standupClock();
+    const due = standupsDue(data.weekStart, clock);
+    const started = data.weekStart <= clock.today;
     const rows = data.users.map((user) => ({ user, done: doneOf(user), goals: weekGoals(user) }));
     body = (
       <div
@@ -95,7 +98,7 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
                   </button>
                 </th>
                 {GOAL_COLS.map(({ field }) => <td key={field} className={NUM}><Progress done={done[field]} goal={goals[field]} /></td>)}
-                <td className="px-3 py-2"><Standups posted={user.standupsPosted} due={due} /></td>
+                <td className="px-3 py-2"><Standups posted={user.standupsPosted} due={due} started={started} /></td>
                 <td className="w-72 px-3 py-2">{user.recapNotes.trim() ? <BulletList text={user.recapNotes} /> : <span className="text-muted">None</span>}</td>
               </tr>
             ))}
