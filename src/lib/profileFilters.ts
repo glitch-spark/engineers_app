@@ -5,7 +5,7 @@
  * date is a calendar date `YYYY-MM-DD`; nothing here reads the clock (`today` is passed in).
  *
  * List URL keys: `user` (admin), `status`, `region`, `q`, `range`, `from`, `to`.
- * Metrics tab keys (on /accounts/<id>?tab=metrics): `range`, `from`, `to`. They don't clash with the page's `tab`.
+ * Profile page's Overview keys (on /accounts/<id>): `range`, `from`, `to`. They don't clash with the page's `tab`.
  */
 import { customError, legacyPreset, presetOptions, rangeFor, toStatsParams, type DatePreset, type DateRange } from './dateRange';
 import { regionOptions } from './regions';
@@ -196,7 +196,7 @@ export function legacyRangePatch(
   return { range: mapped, from: undefined, to: undefined };
 }
 
-// ---- the profile's Metrics tab ----------------------------------------------
+// ---- the profile page's Overview --------------------------------------------
 
 export type PanelKey = 'range' | 'from' | 'to';
 export type PanelUrlValues = Record<PanelKey, string>;

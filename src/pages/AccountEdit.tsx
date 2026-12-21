@@ -192,6 +192,15 @@ function EditProfile({ id }: { id: string }) {
       return next;
     }, { replace: true, state });
 
+  // A link inside a tab that opens another one leaves with it: the newly opened tab takes the focus.
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const shownTab = useRef(tab);
+  useEffect(() => {
+    if (shownTab.current === tab) return;
+    shownTab.current = tab;
+    if (document.activeElement === document.body) tabsRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+  }, [tab]);
+
   const { data: account, error, isValidating, mutate } = useSWR(
     ['account', id] as const, () => api.getAccount(id) as Promise<ProfileDoc>, PROFILE_SWR_OPTIONS,
   );
@@ -230,27 +239,29 @@ function EditProfile({ id }: { id: string }) {
         <SetupStrip account={account} />
       </div>
 
-      <ProfileSaveProvider>
-        <Tabs tabs={PROFILE_TABS} value={tab} onChange={setTab} ariaLabel="Profile sections">
-          {tab === 'overview' && <ProfileMetricsPanel accountId={id} />}
-          {/* The editors stay mounted (hidden), so unsaved edits survive switching tabs. */}
-          <div className="space-y-6" hidden={tab !== 'resumes'}>
-            <p className="text-xs text-muted">
-              This profile's tailoring prompts. Empty screening / cover-letter prompts fall back to your{' '}
-              <Link to="/accounts/shared-prompts" className="link">Shared prompts</Link> (defaults for every profile).
-            </p>
-            <ProfilePrompts id={id} account={account} unitId={params.get('unit') ?? undefined} onSaved={(doc) => void savedInto(doc, PROMPT_FIELDS)}>
-              <ResumesSection accountId={id} initial={account.resumes} onSaved={(doc) => void savedInto(doc, RESUME_FIELDS)} />
-            </ProfilePrompts>
-          </div>
-          <div className="space-y-6" hidden={tab !== 'details'}>
-            <ProfileDetails id={id} account={account} onSaved={savedInto} />
-            <ExperienceEditor accountId={id} saved={account.experiences ?? EMPTY_LIST} onSaved={(experiences) => void savedInto({ experiences }, ['experiences'])} />
-            <StoriesEditor accountId={id} saved={account.stories ?? EMPTY_LIST} onSaved={(stories) => void savedInto({ stories }, ['stories'])} />
-            <ArchiveOrDelete id={id} name={account.name ?? ''} archived={!!account.archived} />
-          </div>
-        </Tabs>
-      </ProfileSaveProvider>
+      <div ref={tabsRef}>
+        <ProfileSaveProvider>
+          <Tabs tabs={PROFILE_TABS} value={tab} onChange={setTab} ariaLabel="Profile sections">
+            {tab === 'overview' && <ProfileMetricsPanel accountId={id} account={account} />}
+            {/* The editors stay mounted (hidden), so unsaved edits survive switching tabs. */}
+            <div className="space-y-6" hidden={tab !== 'resumes'}>
+              <p className="text-xs text-muted">
+                This profile's tailoring prompts. Empty screening / cover-letter prompts fall back to your{' '}
+                <Link to="/accounts/shared-prompts" className="link">Shared prompts</Link> (defaults for every profile).
+              </p>
+              <ProfilePrompts id={id} account={account} unitId={params.get('unit') ?? undefined} onSaved={(doc) => void savedInto(doc, PROMPT_FIELDS)}>
+                <ResumesSection accountId={id} initial={account.resumes} onSaved={(doc) => void savedInto(doc, RESUME_FIELDS)} />
+              </ProfilePrompts>
+            </div>
+            <div className="space-y-6" hidden={tab !== 'details'}>
+              <ProfileDetails id={id} account={account} onSaved={savedInto} />
+              <ExperienceEditor accountId={id} saved={account.experiences ?? EMPTY_LIST} onSaved={(experiences) => void savedInto({ experiences }, ['experiences'])} />
+              <StoriesEditor accountId={id} saved={account.stories ?? EMPTY_LIST} onSaved={(stories) => void savedInto({ stories }, ['stories'])} />
+              <ArchiveOrDelete id={id} name={account.name ?? ''} archived={!!account.archived} />
+            </div>
+          </Tabs>
+        </ProfileSaveProvider>
+      </div>
     </div>
   );
 }

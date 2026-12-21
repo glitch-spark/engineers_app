@@ -92,5 +92,7 @@ describe('the profile save bar', () => {
     await waitFor(() => expect(screen.queryByText(/Unsaved/)).toBeNull());
     expect((screen.getByLabelText('Details') as HTMLInputElement).value).toBe('');
     expect(saved).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement?.contains(screen.getByLabelText('Details'))).toBe(true));
+    expect(document.activeElement).not.toBe(document.body);
   });
 });

@@ -1,5 +1,4 @@
-// Profile → Metrics "Needs attention": up to three plain lines on what stands out, by fixed rules (spec
-// 2026-11-13-profile-metrics-ux-design.md). Type-only imports, so Node's test runner can load this file as is.
+// Profile → Overview → More numbers: up to three plain lines on what stands out, by fixed rules. Type-only imports, so Node's test runner can load this file as is.
 import type { CompareStats, ProfileCompare, RoundsSummary, RoundType } from '../api/endpoints';
 
 export type AttentionLine = { dir: 'up' | 'down'; text: string };
@@ -66,7 +65,7 @@ export function passVerdict(me: CompareStats, other: number): Verdict {
   return gap > 0 ? 'up' : 'down';
 }
 
-/** Tailor score 5+ whole points apart, once 5+ resumes are scored. */
+/** Resume score 5+ whole points apart, once 5+ resumes are scored. */
 export function tailorVerdict(me: CompareStats, other: number): Verdict {
   if (me.tailorScore.n < MIN_SCORED || me.tailorScore.avg == null) return null;
   const gap = Math.round(me.tailorScore.avg) - Math.round(other);
@@ -107,7 +106,7 @@ export function attentionLines(
     if (tailor && tailorDir && me.tailorScore.avg != null) {
       const mine = Math.round(me.tailorScore.avg);
       const theirs = Math.round(tailor.value);
-      push(tailorDir === 'up', `Tailor score ${mine}, ${tailorDir === 'up' ? 'above' : 'below'} ${tailor.who} (${theirs})`);
+      push(tailorDir === 'up', `Resume score ${mine}, ${tailorDir === 'up' ? 'above' : 'below'} ${tailor.who} (${theirs})`);
     }
     // Bid volume: half the owner's other profiles or less (owners run different numbers of bidders, so never "all").
     if (me.days >= MIN_DAYS && peers?.bidsPerWeek && me.bidsPerWeek != null && me.bidsPerWeek <= 0.5 * peers.bidsPerWeek + EPS) {

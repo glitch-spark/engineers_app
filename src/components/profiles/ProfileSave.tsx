@@ -32,6 +32,7 @@ export function ProfileSaveProvider({ children }: { children: ReactNode }) {
   const [confirm, confirmDialog] = useConfirmDialog();
   const busy = useRef(false);
   const page = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const set = useMemo<SetEntry>(() => (id, entry) => setEntries((prev) => {
     const next = new Map(prev);
     if (entry) next.set(id, entry);
@@ -43,6 +44,12 @@ export function ProfileSaveProvider({ children }: { children: ReactNode }) {
   const invalid = unsaved.find((e) => e.error)?.error;
   const problem = invalid ?? (unsaved.length ? failed : null);
   useUnsavedGuard(unsaved.length > 0);
+
+  /** The bar leaves with the button that had the focus (or that its dialog gives it back to): the page takes it. */
+  const keepFocus = () => setTimeout(() => {
+    const at = document.activeElement;
+    if (!at || at === document.body || bar.current?.contains(at)) page.current?.focus({ preventScroll: true });
+  }, 0);
 
   async function save() {
     if (busy.current || invalid) return;
@@ -63,7 +70,7 @@ export function ProfileSaveProvider({ children }: { children: ReactNode }) {
     if (problems.length) setFailed(problems.join(' '));
     else {
       notify.success('Changes saved');
-      page.current?.focus({ preventScroll: true }); // the button that had the focus goes away
+      keepFocus();
     }
   }
 
@@ -77,6 +84,7 @@ export function ProfileSaveProvider({ children }: { children: ReactNode }) {
     if (!ok) return;
     setFailed(null);
     for (const { latest } of unsaved) latest.current.discard();
+    keepFocus();
   }
 
   return (
@@ -84,18 +92,18 @@ export function ProfileSaveProvider({ children }: { children: ReactNode }) {
       <div ref={page} tabIndex={-1} className="outline-none">
         {children}
         {/* Always there, so a screen reader hears the text when it appears. */}
-        <div className={unsaved.length ? 'panel sticky bottom-3 z-20 mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 shadow-lg' : 'sr-only'}>
-          <div className="min-w-0 flex-1 basis-48 text-sm">
+        <div ref={bar} className={unsaved.length ? 'panel sticky bottom-3 z-20 mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 shadow-lg' : 'sr-only'}>
+          <div className="min-w-0 flex-1 basis-28 text-sm">
             <p role="status" className="break-words text-body">{unsaved.length > 0 && `Unsaved: ${unsaved.map((e) => e.label).join(', ')}`}</p>
             {problem && <p role="alert" className="break-words text-xs text-red-700 dark:text-red-400">{problem}</p>}
           </div>
           {unsaved.length > 0 && (
-            <>
+            <div className="ml-auto flex shrink-0 gap-2">
               <Button variant="outline" size="sm" disabled={saving} onClick={() => void discard()}>Discard</Button>
               <Button size="sm" busy={saving} busyLabel="Saving…" disabled={!!invalid} onClick={() => void save()} icon={<Save className="h-3.5 w-3.5" aria-hidden />}>
                 Save changes
               </Button>
-            </>
+            </div>
           )}
         </div>
       </div>

@@ -145,9 +145,9 @@ export function RoundsTable({ rounds, range, color }: { rounds: api.RoundsSummar
 const COMPARE_ROWS: { label: string; get: (s: api.CompareStats) => number | null; fmt: (n: number | null) => string }[] = [
   { label: 'Bids / week', get: (s) => s.bidsPerWeek, fmt: fmtPerWeek },
   { label: 'Interviews / week', get: (s) => s.interviewsPerWeek, fmt: fmtPerWeek },
-  { label: 'Interviews / bid', get: (s) => s.interviewsPerBid, fmt: fmtRate },
+  { label: 'Interview rate', get: (s) => s.interviewsPerBid, fmt: fmtRate },
   { label: 'Pass rate', get: (s) => s.passRate, fmt: fmtRate },
-  { label: 'Tailor score', get: (s) => s.tailorScore.avg, fmt: scoreText },
+  { label: 'Resume score', get: (s) => s.tailorScore.avg, fmt: scoreText },
   { label: 'Tailored resumes / week', get: (s) => s.tailoredResumesPerWeek, fmt: fmtPerWeek },
   { label: 'Match score', get: (s) => s.matchScore.avg, fmt: scoreText },
 ];

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProfileAlert, ProfileAlerts, SetupUnit } from '../api/endpoints';
-import { STEP_ORDER, needsWork, nextStep, type NextStepAccount } from './profileNextStep';
+import { STEP_ORDER, needsWork, nextStep, stepAccount, type NextStepAccount } from './profileNextStep';
 
 const TODAY = '2026-12-21';
 const unit = (id: string, o: Partial<SetupUnit> = {}): SetupUnit =>
@@ -95,4 +95,20 @@ it('needs work: only the steps with something to do, in the order to do them', (
   expect(kinds.filter((k) => needsWork({ kind: k, title: '', why: '', action: null })).toSorted())
     .toEqual(['few', 'idle', 'resume', 'score', 'tailor', 'unit']);
   expect(needsWork(null)).toBe(false);
+});
+
+describe('stepAccount: the full profile as the rules read it', () => {
+  const unit = (over = {}) => ({ id: 'u1', name: 'Backend', roles: ['backend' as const], body: 'x', templateHtml: '<p/>', updatedAt: '2026-12-20T10:00:00', ...over });
+  it('gives the same setup the list gets', () => {
+    expect(stepAccount({ _id: 'a1', resumePrompts: [unit(), unit({ id: 'u2', templateHtml: ' ', body: '' })], defaultPromptId: 'u1' })).toMatchObject({
+      setupDefaultId: 'u1',
+      setupUnits: [
+        { id: 'u1', name: 'Backend', roles: ['backend'], hasTemplate: true, hasPrompt: true, editedAt: '2026-12-20T10:00:00' },
+        { id: 'u2', hasTemplate: false, hasPrompt: false },
+      ],
+    });
+  });
+  it('the unit the server makes up for an older profile has no edit date', () => {
+    expect(stepAccount({ _id: 'a1', resumePrompts: [unit({ id: 'default' })] }).setupUnits?.[0].editedAt).toBeNull();
+  });
 });

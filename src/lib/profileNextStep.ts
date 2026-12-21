@@ -1,6 +1,7 @@
 // The one thing to do next for a profile, from what the Profiles page already loads. The first rule that matches wins.
 import type { ProfileAlert, ProfileAlerts, SetupUnit } from '../api/endpoints';
 import { idleText, setupText, shortDay } from './profileList';
+import { unitRoles, type ProfileDoc } from './profileSetup';
 
 export type NextStepKind = 'idle' | 'few' | 'unit' | 'waiting' | 'tailor' | 'score' | 'resume' | 'new' | 'ok';
 
@@ -16,6 +17,22 @@ export type NextStepAccount = {
   _id: string; createdAt?: string; archived?: boolean;
   setupUnits?: SetupUnit[]; setupDefaultId?: string | null; resumes?: unknown[] | null; resumePrompts?: unknown[] | null;
 };
+
+const filled = (s?: string | null) => !!s?.trim();
+
+/** The full profile (`GET /accounts/{id}`) as the rules read it: its units summed up as the list's `setupUnits`. */
+export function stepAccount(doc: ProfileDoc & { _id: string }): NextStepAccount {
+  const units = doc.resumePrompts ?? [];
+  // An older profile's one unit is made up by the server on every read, dated "now": it has no edit date.
+  const madeUp = units.length === 1 && units[0].id === 'default';
+  return {
+    _id: doc._id, createdAt: doc.createdAt, archived: !!doc.archived, resumes: doc.resumes, setupDefaultId: doc.defaultPromptId,
+    setupUnits: units.map((u) => ({
+      id: u.id, name: u.name, roles: unitRoles(u), hasTemplate: filled(u.templateHtml), hasPrompt: filled(u.body),
+      editedAt: madeUp ? null : u.updatedAt ?? null,
+    })),
+  };
+}
 
 /** Below this many bids in the last 2 weeks, no interview says nothing about the resume. */
 const MIN_BIDS = 30;

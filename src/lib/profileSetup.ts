@@ -7,6 +7,8 @@ export const MAX_PROMPT_NAME = 60;
 /** The profile as `GET /accounts/{id}` returns it, as far as the page reads it. */
 export type ProfileDoc = {
   _id?: string;
+  createdBy?: string | null;
+  createdAt?: string;
   name?: string | null;
   country?: string | null;
   region?: string | null;
