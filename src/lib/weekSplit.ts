@@ -92,17 +92,18 @@ export function openDays(week: WeekPlan, today: string): string[] {
 }
 
 /** Even split of what the other days leave over, for the open days only (the rest are left out of the result).
- *  Past and posted days count at their effective target. Mon-Fri share what is left of the weekday total, the
- *  remainder one each from the first open day; Saturday, when open, gets its own total.
+ *  Past and posted days count at what was assigned (`assignedTargets`): an unplanned one is 0, never its even share, so
+ *  splitting again changes nothing. Mon-Fri share what is left of the weekday total, the remainder one each from the
+ *  first open day; Saturday, when open, gets its own total.
  */
 export function evenSplitRest(week: WeekPlan, today: string): Split {
   const t = goalTotals(week.goal, week.satGoal);
-  const targets = effectiveTargets(week);
+  const assigned = assignedTargets(week);
   const days = openDays(week, today);
   const dates = weekDates(week.weekStart);
   const [weekdays, saturday] = [dates.slice(0, 5), dates[5]];
   const open = weekdays.filter((d) => days.includes(d));
-  const rest = Math.max(0, t.weekday - sum(weekdays.filter((d) => !open.includes(d)).map((d) => targets[d])));
+  const rest = Math.max(0, t.weekday - sum(weekdays.filter((d) => !open.includes(d)).map((d) => assigned[d])));
   const out: Split = {};
   open.forEach((d, i) => { out[d] = Math.floor(rest / open.length) + (i < rest % open.length ? 1 : 0); });
   if (days.includes(saturday)) out[saturday] = t.saturday;

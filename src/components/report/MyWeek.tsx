@@ -10,11 +10,10 @@ import { useUnsavedGuard } from '../LeaveGuard';
 import WeekTable, { bidsInputId, wholeBids } from './WeekTable';
 
 const MAX_NOTE = 4000;
-/** Seven digits, as the admin's goal inputs: any goal can be planned on one day. */
-const MAX_BIDS = 9_999_999;
+const MAX_BIDS = 99_999;
 const NOTE_ID = 'week-note';
 const NOTE_LABEL = "Notes on this week's goals";
-const BIDS_ERROR = `Enter a whole number from 0 to ${MAX_BIDS.toLocaleString('en-US')}.`;
+const BIDS_ERROR = `Enter whole numbers from 0 to ${MAX_BIDS.toLocaleString('en-US')}.`;
 
 /** What the person typed and has not saved: only the fields they touched, so new data still fills in the others. */
 interface Edits { bids: Record<string, string>; note?: string }

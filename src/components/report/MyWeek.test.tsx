@@ -125,7 +125,7 @@ describe('MyWeek saving', () => {
 });
 
 describe('MyWeek checks before a save', () => {
-  it.each(['1.5', '-1', 'abc', '10000000'])('blocks %s with a message at that input', async (value) => {
+  it.each(['1.5', '-1', 'abc', '100000'])('blocks %s with a message at that input', async (value) => {
     const { onSave } = setup();
     type(bid(WED), '10');
     type(bid(FRI), value);
@@ -133,12 +133,12 @@ describe('MyWeek checks before a save', () => {
     await save();
     expect(onSave).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(bid(FRI));
-    expect(document.getElementById(bid(FRI).getAttribute('aria-describedby')!)?.textContent).toBe('Enter a whole number from 0 to 9,999,999.');
+    expect(document.getElementById(bid(FRI).getAttribute('aria-describedby')!)?.textContent).toBe('Enter whole numbers from 0 to 99,999.');
     expect(bid(WED).getAttribute('aria-invalid')).toBe('false');
-    type(bid(FRI), '9999999');
+    type(bid(FRI), '99999');
     expect(screen.queryByRole('alert')).toBeNull();
     await save();
-    expect(onSave.mock.calls[0][0].dayBids).toEqual({ [WED]: 10, [FRI]: 9999999 });
+    expect(onSave.mock.calls[0][0].dayBids).toEqual({ [WED]: 10, [FRI]: 99999 });
   });
 
   it('blocks a note over 4,000 clean characters without cutting it', async () => {
@@ -168,6 +168,20 @@ describe('MyWeek days', () => {
     expect(onSave).not.toHaveBeenCalled();
     await save();
     expect(onSave.mock.calls[0][0].dayBids).toEqual({ [MON]: 220, [TUE]: 220, [WED]: 187, [THU]: 187, [FRI]: 186, [SAT]: 200 });
+  });
+});
+
+describe('MyWeek splitting twice', () => {
+  const shown = () => [WED, THU, FRI, SAT].map((d) => bid(d).value);
+  it.each(['', '900'])('splits from the bids on screen (today: "%s", unsaved), so a second click changes nothing', (today) => {
+    const { onSave } = setup();
+    type(bid(WED), today);
+    for (let click = 0; click < 2; click += 1) {
+      fireEvent.click(button('Split evenly'));
+      expect(shown()).toEqual(['334', '333', '333', '200']);
+      expect(screen.getByText('Mon to Fri bids all planned')).toBeTruthy();
+    }
+    expect(onSave).not.toHaveBeenCalled();
   });
 });
 
