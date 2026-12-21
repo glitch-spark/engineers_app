@@ -1,30 +1,51 @@
+import type { ReactNode } from 'react';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import type { TeamRow } from '../../api/endpoints';
 import { inertWhile } from '../../lib/motion';
+import { standupClock, standupsDue } from '../../lib/standup';
 import { useDataFor } from '../../lib/useDataFor';
-import { dateParam, isLogStale, mondayOf, parseDateParam } from '../../lib/reportWeek';
+import { GOAL_COLS, interviewsOf, weekGoals, type GoalField } from '../../lib/weekSplit';
+import { BulletList } from '../BulletField';
+import Button from '../Button';
 import { SkeletonTable } from '../LoadingSpinner';
 import { EmptyState, ErrorState } from '../states';
-import GoalDone from './GoalDone';
 
+const fmt = (n: number) => n.toLocaleString('en-US');
 /** The name column stays in view when the table scrolls sideways on a phone (opaque, over the scrolled cells). */
 const PIN = 'sticky left-0 z-10 bg-white dark:bg-zinc-950';
 const PIN_HEAD = 'sticky left-0 z-10 bg-zinc-50 dark:bg-zinc-900';
+const NUM = 'px-3 py-2 text-right';
 
-function lastLog(row: TeamRow, week: string): { text: string; stale: boolean } {
-  const isCurrentWeek = week === dateParam(mondayOf(new Date()));
-  const stale = isLogStale(row.lastLoggedDate, new Date(), isCurrentWeek);
-  const last = parseDateParam(row.lastLoggedDate);
-  if (!last) return { text: 'No log', stale };
-  const sameWeek = dateParam(mondayOf(last)) === week;
-  const text = last.toLocaleDateString('en-US', sameWeek ? { weekday: 'short' } : { month: 'short', day: 'numeric' });
-  return { text, stale };
+const doneOf = (r: TeamRow): Record<GoalField, number> => ({
+  weekday: r.bidsWeekday, sat: r.bidsSaturday, bidder: r.done.bidsBidder, interviews: interviewsOf(r.done),
+});
+
+/** "595 / 1,000"; just the number done when there is no goal. */
+function Progress({ done, goal }: { done: number; goal: number }) {
+  return (
+    <span className="whitespace-nowrap tabular-nums text-muted">
+      <span className="font-medium text-strong">{fmt(done)}</span>{goal > 0 && ` / ${fmt(goal)}`}
+    </span>
+  );
 }
 
-/** Team overview (every signed-in user): everyone's Goal vs Done for the week; a row opens that person's board. A week
- *  step keeps the shown week on screen (dimmed) until the next one is in. */
-export default function TeamTable({ week, onOpenUser }: { week: string; onOpenUser: (userId: string) => void }) {
+/** Standups posted of those due by now. One posted before 6 PM counts as due, so it never reads "1 of 0". */
+function Standups({ posted, due }: { posted: number; due: number }) {
+  const of = Math.max(posted, due);
+  if (of === 0) return <span className="whitespace-nowrap text-muted">Not started</span>;
+  return <span className={`whitespace-nowrap ${posted >= of ? 'badge-success' : 'badge-warning'}`}>{posted} of {of} posted</span>;
+}
+
+/** Everyone's week (every signed-in user): goals, standups and notes. A name opens that person's week. A week step keeps
+ *  the shown week on screen (dimmed) until the next one is in. */
+export default function TeamTable({ week, onOpenUser, canEdit, onEdit }: {
+  week: string;
+  onOpenUser: (userId: string) => void;
+  /** Shows "Set weekly goals", which calls `onEdit`. */
+  canEdit: boolean;
+  onEdit: () => void;
+}) {
   const { data, error, mutate, isLoading, isValidating } = useSWR(['team-report', week], () => api.getTeamReport(week), {
     keepPreviousData: true,
   });
@@ -32,89 +53,75 @@ export default function TeamTable({ week, onOpenUser }: { week: string; onOpenUs
   // After a failed week step SWR still holds the previous week: that is not this week's answer.
   const current = useDataFor(week, data);
 
+  let body: ReactNode;
   if (error && (!data || !current)) {
-    return <ErrorState title="Couldn't load the team" error={error} onRetry={() => void mutate()} retrying={isValidating} />;
-  }
-  if (!data) {
-    return (
+    body = <ErrorState title="Couldn't load the team" error={error} onRetry={() => void mutate()} retrying={isValidating} />;
+  } else if (!data) {
+    body = (
       <div className="table-wrap p-4" aria-busy="true">
         <span role="status" className="sr-only">Loading the team…</span>
         <SkeletonTable rows={5} />
       </div>
     );
-  }
-  if (!data.users.length) {
-    return <EmptyState title="No teammates yet" description="People show up here once an admin approves their account." />;
-  }
-
-  const sum = (pick: (r: TeamRow) => number) => data.users.reduce((n, r) => n + pick(r), 0);
-
-  return (
-    <section className="table-wrap refresh-region p-0" aria-label="Team progress" aria-busy={stale || undefined} {...inertWhile(stale)}>
-      <table className="w-full min-w-[560px] text-sm">
-        <thead className="table-head">
-          <tr>
-            <th scope="col" className={`px-4 py-2 font-medium ${PIN_HEAD}`}>Teammate</th>
-            <th scope="col" className="px-3 py-2 text-right font-medium">Bids</th>
-            <th scope="col" className="px-3 py-2 text-right font-medium">Interviews</th>
-            <th scope="col" className="px-3 py-2 text-right font-medium">Goals done</th>
-            <th scope="col" className="px-3 py-2 font-medium">Last follow-up</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.users.map((row) => {
-            const log = lastLog(row, week);
-            return (
-              <tr key={row.userId} className="table-row">
+  } else if (!data.users.length) {
+    body = <EmptyState title="No teammates yet" description="People show up here once an admin approves their account." />;
+  } else {
+    const due = standupsDue(week, standupClock());
+    const rows = data.users.map((user) => ({ user, done: doneOf(user), goals: weekGoals(user) }));
+    body = (
+      <div
+        className="table-wrap refresh-region p-0" role="region" aria-label="Team week, scrolls sideways" tabIndex={0}
+        aria-busy={stale || undefined} {...inertWhile(stale)}
+      >
+        <table aria-labelledby="team-week-title" className="w-full min-w-[960px] text-sm">
+          <thead className="table-head">
+            <tr>
+              <th scope="col" className={`px-4 py-2 font-medium ${PIN_HEAD}`}>Person</th>
+              {GOAL_COLS.map((c) => <th key={c.field} scope="col" className={`${NUM} font-medium`}>{c.label}</th>)}
+              <th scope="col" className="px-3 py-2 font-medium">Standups</th>
+              <th scope="col" className="px-3 py-2 font-medium">Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ user, done, goals }) => (
+              <tr key={user.userId} className="table-row">
                 {/* A real button opens the person; its ::after covers this pinned (sticky = positioned) cell only, so the row itself is not clickable. */}
                 <th scope="row" className={`px-4 py-2 text-left font-medium ${PIN}`}>
-                  <button type="button" onClick={() => onOpenUser(row.userId)}
+                  <button type="button" onClick={() => onOpenUser(user.userId)}
                     className="text-left text-strong underline-offset-2 hover:underline focus-visible:outline-0 after:absolute after:inset-0 after:content-[''] focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-sky-600 dark:focus-visible:after:outline-sky-400">
-                    {row.name || row.email}
+                    {user.name || user.email}
                   </button>
-                  {!row.hasWeeklyPlan && <span className="ml-2 text-xs font-normal text-muted">no week goals</span>}
                 </th>
-                <td className="px-3 py-2 text-right">
-                  <GoalDone done={row.done.bidsSelf + row.done.bidsBidder} goal={row.goal.bidsSelf + row.goal.bidsBidder} />
-                </td>
-                <td className="px-3 py-2 text-right">
-                  <GoalDone
-                    done={row.done.interviewsSelf + row.done.interviewsCaller}
-                    goal={row.goal.interviewsSelf + row.goal.interviewsCaller}
-                  />
-                </td>
-                <td className="px-3 py-2 text-right">
-                  {row.itemsTotal ? <GoalDone done={row.itemsDone} goal={row.itemsTotal} /> : <span className="text-muted">—</span>}
-                </td>
-                <td className="px-3 py-2 whitespace-nowrap">
-                  {log.text}
-                  {log.stale && (
-                    <span className="ml-1 text-amber-700 dark:text-amber-300" title="No follow-up for over a working day">
-                      ⚠<span className="sr-only"> no recent follow-up</span>
-                    </span>
-                  )}
-                </td>
+                {GOAL_COLS.map(({ field }) => <td key={field} className={NUM}><Progress done={done[field]} goal={goals[field]} /></td>)}
+                <td className="px-3 py-2"><Standups posted={user.standupsPosted} due={due} /></td>
+                <td className="w-72 px-3 py-2">{user.recapNotes.trim() ? <BulletList text={user.recapNotes} /> : <span className="text-muted">None</span>}</td>
               </tr>
-            );
-          })}
-        </tbody>
-        <tfoot>
-          <tr className="border-t border-zinc-200 font-medium dark:border-zinc-800">
-            <th scope="row" className={`px-4 py-2 text-left text-strong ${PIN}`}>Team</th>
-            <td className="px-3 py-2 text-right">
-              <GoalDone done={sum((r) => r.done.bidsSelf + r.done.bidsBidder)} goal={sum((r) => r.goal.bidsSelf + r.goal.bidsBidder)} />
-            </td>
-            <td className="px-3 py-2 text-right">
-              <GoalDone
-                done={sum((r) => r.done.interviewsSelf + r.done.interviewsCaller)}
-                goal={sum((r) => r.goal.interviewsSelf + r.goal.interviewsCaller)}
-              />
-            </td>
-            <td className="px-3 py-2" />
-            <td className="px-3 py-2" />
-          </tr>
-        </tfoot>
-      </table>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t border-zinc-200 font-medium dark:border-zinc-800">
+              <th scope="row" className={`px-4 py-2 text-left text-strong ${PIN}`}>Team</th>
+              {GOAL_COLS.map(({ field }) => (
+                <td key={field} className={NUM}>
+                  <Progress done={rows.reduce((n, r) => n + r.done[field], 0)} goal={rows.reduce((n, r) => n + r.goals[field], 0)} />
+                </td>
+              ))}
+              <td className="px-3 py-2" />
+              <td className="px-3 py-2" />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    );
+  }
+
+  return (
+    <section className="space-y-3" aria-labelledby="team-week-title">
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
+        <h2 id="team-week-title" className="section-title">Team week</h2>
+        {canEdit && <Button onClick={onEdit}>Set weekly goals</Button>}
+      </div>
+      {body}
     </section>
   );
 }

@@ -127,8 +127,6 @@ export default function ReportPage() {
           >
             ← Team
           </Link>
-        ) : isAdmin && teamView ? (
-          <Link to={`/plans?week=${week}&view=setup`} className="btn ml-auto text-sm">Set the week's goals</Link>
         ) : viewUser ? (
           <span className="ml-auto flex items-center gap-2 text-sm">
             <Link to={teamLink} className="link">← Team</Link>
@@ -156,10 +154,21 @@ export default function ReportPage() {
       </div>
 
       {setup ? (
-        <GoalGrid key={week} week={week} onDirtyChange={setGridDirty} />
+        <GoalGrid
+          key={week}
+          week={week}
+          onDirtyChange={setGridDirty}
+          onCancel={() => void mayLeave().then((ok) => ok && setParam({ view: null }))}
+          onSaved={() => setParam({ view: null })}
+        />
       ) : !showBoard ? (
         // A row opens that person's board (read-only); the viewer's own row opens their own, editable one.
-        <TeamTable week={week} onOpenUser={(id) => setParam({ user: id === user?.id ? null : id, view: null })} />
+        <TeamTable
+          week={week}
+          onOpenUser={(id) => setParam({ user: id === user?.id ? null : id, view: null })}
+          canEdit={isAdmin}
+          onEdit={() => setParam({ view: 'setup' })}
+        />
       ) : (
         <>
           {weekQuery.error && (!weekQuery.data || !weekCurrent) ? (

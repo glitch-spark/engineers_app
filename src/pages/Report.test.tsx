@@ -12,12 +12,13 @@ vi.mock('../lib/useFirstTeamMember', () => ({ useTeamLookup: () => ({ data: unde
 vi.mock('../components/report/GoalGrid', async () => {
   const { useState } = await import('react');
   return {
-    default: function Grid({ week, onDirtyChange }: { week: string; onDirtyChange?: (d: boolean) => void }) {
+    default: function Grid({ week, onDirtyChange, onCancel }: { week: string; onDirtyChange?: (d: boolean) => void; onCancel: () => void }) {
       const [edited, setEdited] = useState(false);
       return (
         <div>
           <span>grid {week}{edited ? ' edited' : ''}</span>
           <button type="button" onClick={() => { setEdited(true); onDirtyChange?.(true); }}>edit</button>
+          <button type="button" onClick={onCancel}>Cancel goals</button>
         </div>
       );
     },
@@ -59,23 +60,25 @@ describe('Report ?day=', () => {
 });
 
 describe('Report view=setup', () => {
-  it('an admin sees the goals link on the team table and view=setup renders the grid; staff with view=setup get their own board', () => {
+  it('an admin opens the grid from the team table and Cancel goes back; view=setup renders the grid; staff with view=setup get their own board', async () => {
     auth.role = 'admin';
     open('/plans?week=2026-11-23');
-    const link = screen.getByRole('link', { name: "Set the week's goals" });
-    expect(link.getAttribute('href')).toBe('/plans?week=2026-11-23&view=setup');
+    fireEvent.click(screen.getByRole('button', { name: 'Set weekly goals' }));
+    expect(screen.getByText('grid 2026-11-23')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel goals' }));
+    expect(await screen.findByRole('button', { name: 'Set weekly goals' })).toBeTruthy();
     cleanup();
 
     open('/plans?week=2026-11-23&view=setup');
     expect(screen.getByText('grid 2026-11-23')).toBeTruthy();
     expect(screen.getByRole('link', { name: '← Team' }).getAttribute('href')).toBe('/plans?week=2026-11-23');
-    expect(screen.queryByRole('link', { name: "Set the week's goals" })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set weekly goals' })).toBeNull();
     cleanup();
 
     auth.role = 'staff';
     open('/plans?week=2026-11-23&view=setup');
     expect(screen.queryByText(/^grid/)).toBeNull();
-    expect(screen.queryByRole('link', { name: "Set the week's goals" })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set weekly goals' })).toBeNull();
     expect(screen.getByRole('link', { name: 'My plan' }).getAttribute('aria-current')).toBe('page');
   });
 });
@@ -103,6 +106,9 @@ describe('Report setup grid with unsaved edits', () => {
       await answer('Cancel');
       expect(screen.getByText('grid 2026-11-09 edited')).toBeTruthy();
     }
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel goals' }));
+    await answer('Cancel');
+    expect(screen.getByText('grid 2026-11-09 edited')).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: '← Team' }));
     await answer('Cancel');
     expect(screen.getByText('grid 2026-11-09 edited')).toBeTruthy();
@@ -133,7 +139,7 @@ describe('Report person page', () => {
   it('shows the goal, the week table and the to-dos for a person, in that order', async () => {
     vi.mocked(api.getWeekPlan).mockResolvedValue(plan as never);
     open('/plans?week=2026-12-14');
-    const goal = await screen.findByRole('heading', { name: "The week's goal" });
+    const goal = await screen.findByRole('heading', { name: 'Weekly goals' });
     const table = screen.getByRole('table', { name: 'Week plan and progress' });
     const todos = screen.getByRole('heading', { name: 'To-dos' });
     const before = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);

@@ -1,7 +1,7 @@
 // Week split arithmetic, week of Mon 2026-12-14. Run: npm run test:node
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assignedTargets, effectiveTargets, evenSplit, evenSplitRest, goalTotals, leftToPlan, paceShare, weekDates } from '../src/lib/weekSplit.ts';
+import { assignedTargets, effectiveTargets, evenSplit, evenSplitRest, goalTotals, leftToPlan, weekDates } from '../src/lib/weekSplit.ts';
 
 const WEEK = '2026-12-14';
 const week = (over) => ({ weekStart: WEEK, goal: { bidsSelf: 1200 }, satGoal: { bidsSelf: 200 }, dayBids: {}, days: [], ...over });
@@ -87,28 +87,6 @@ test('with no Saturday share the whole total spreads Mon-Fri', () => {
   const s = evenSplit({ bidsSelf: 1200 }, { bidsSelf: 0 }, WEEK);
   assert.equal(s['2026-12-19'], 0);
   assert.equal(s['2026-12-14'], 240);
-});
-
-const plan = { '2026-12-14': 250, '2026-12-15': 250, '2026-12-16': 200, '2026-12-17': 150, '2026-12-18': 150, '2026-12-19': 200 };
-
-test('pace is the planned share due by tonight', () => {
-  assert.equal(Math.round(paceShare(week({ dayBids: plan }), '2026-12-16') * 100), 58);
-});
-
-test('pace counts a posted day at its frozen target', () => {
-  const w = week({ dayBids: plan, days: [posted('2026-12-14', 450)] }); // 450+250+200 of 1400
-  assert.equal(Math.round(paceShare(w, '2026-12-16') * 100), 64);
-});
-
-test('pace counts a posted day on an otherwise unplanned week', () => {
-  const w = week({ dayBids: {}, days: [posted('2026-12-14', 300)] }); // 300 posted + even 200 x 5 = 1300
-  assert.equal(Math.round(paceShare(w, '2026-12-14') * 100), 23);
-});
-
-test('pace is null when nothing is planned, and 0 when nothing is due yet', () => {
-  assert.equal(paceShare(week({ dayBids: {} }), '2026-12-16'), null);
-  assert.equal(paceShare(week({ dayBids: undefined }), '2026-12-16'), null);
-  assert.equal(paceShare(week({ dayBids: { ...plan, '2026-12-14': 0 } }), '2026-12-14'), 0);
 });
 
 test('week dates are the six working days', () => {

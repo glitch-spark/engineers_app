@@ -1,11 +1,9 @@
-/** Week math and Goal vs Done comparisons for the Report week board.
+/** Week math for the Report week board.
  *  Weeks start on Monday; Monday–Saturday are working days and Sunday
  *  belongs to the week that just ended.
  */
 import type { Bids, Counts, PlanProfile } from '../api/endpoints';
 import { mondayOfWeek, toDateInputValue } from './dateRangePresets.ts';
-
-export type CompareState = 'met' | 'short' | 'over' | 'none';
 
 /** Monday 00:00 of the week holding `d` (Sunday → the Monday before). */
 export function mondayOf(d: Date): Date {
@@ -77,13 +75,6 @@ export function weekLabel(monday: Date): string {
 /** "Thu, Oct 1" */
 export function dayLabel(d: Date): string {
   return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-}
-
-/** Done against Goal: met/short/over, or none when neither is set. */
-export function compare(done: number, goal: number): { state: CompareState; diff: number } {
-  if (!goal && !done) return { state: 'none', diff: 0 };
-  if (done === goal) return { state: 'met', diff: 0 };
-  return done < goal ? { state: 'short', diff: goal - done } : { state: 'over', diff: done - goal };
 }
 
 export function emptyCounts(): Counts {
@@ -165,22 +156,6 @@ export function bidsOf(c: Bids, profiles?: PlanProfile[]): Bids {
     bidsSelfLatam: c.bidsSelfLatam ?? 0,
     bidsBidder: c.bidsBidder,
   };
-}
-
-/** Working days (Mon–Sat) strictly between two dates. */
-function workingDaysBetween(from: Date, to: Date): number {
-  let n = 0;
-  for (let d = addDays(from, 1); dateParam(d) < dateParam(to); d = addDays(d, 1)) if (d.getDay() !== 0) n++;
-  return n;
-}
-
-/** True when someone missed at least one working day since their last log
- *  (only meaningful while viewing the current week). */
-export function isLogStale(lastLogged: string | null, today: Date, isCurrentWeek: boolean): boolean {
-  if (!isCurrentWeek) return false;
-  const last = parseDateParam(lastLogged);
-  if (!last) return true;
-  return workingDaysBetween(last, today) >= 1;
 }
 
 export type DayState = 'none' | 'planned' | 'follow-up' | 'done' | 'missed';

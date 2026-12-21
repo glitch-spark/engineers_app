@@ -1,10 +1,10 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import type { TeamWeekRowIn, TeamWeekUser } from '../../api/endpoints';
 import { friendlyMessage, notify } from '../../lib/notify';
 import { addDays, dateParam, parseDateParam } from '../../lib/reportWeek';
-import { goalTotals } from '../../lib/weekSplit';
+import { GOAL_COLS as COLS, goalTotals, type GoalField as Field } from '../../lib/weekSplit';
 import ActionMenu from '../ActionMenu';
 import Button from '../Button';
 import { SkeletonTable } from '../LoadingSpinner';
@@ -14,16 +14,9 @@ import { useUnsavedGuard } from '../LeaveGuard';
 import { NUMBER_FIELD } from './WeekTable';
 
 /** What the admin types per person, as text so a half-typed number stays on screen. */
-type Field = 'weekday' | 'sat' | 'bidder' | 'interviews';
 type Row = Record<Field, string>;
 type Rows = Record<string, Row>;
 
-const COLS: { field: Field; label: string }[] = [
-  { field: 'weekday', label: 'Bids Mon–Fri' },
-  { field: 'sat', label: 'Bids Saturday' },
-  { field: 'bidder', label: 'Bidder bids' },
-  { field: 'interviews', label: 'Interviews' },
-];
 const fmt = (n: number) => n.toLocaleString('en-US');
 const num = (s: string) => Math.max(0, Math.floor(Number(s)) || 0);
 /** The first run of digits, at most seven: "1.5" is 1, never 15. */
@@ -59,8 +52,15 @@ const TD = 'px-3 py-2 align-middle';
 const PIN = 'sticky left-0 z-10 bg-white dark:bg-zinc-950';
 const PIN_HEAD = 'sticky left-0 z-10 bg-zinc-50 dark:bg-zinc-900';
 
-/** Admin: the week's three numbers per person (bids Mon–Fri and Saturday, bidder bids, interviews), saved in one go. */
-export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirtyChange?: (dirty: boolean) => void }) {
+/** Admin: the week's four goals per person, saved in one go. */
+export default function GoalGrid({ week, onDirtyChange, onCancel, onSaved }: {
+  week: string;
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Cancel was pressed; typed numbers may be unsaved (see `onDirtyChange`), so the parent asks before closing. */
+  onCancel: () => void;
+  /** Every row saved. */
+  onSaved: () => void;
+}) {
   const prevWeek = dateParam(addDays(parseDateParam(week) ?? new Date(), -7));
   const [base, setBase] = useState<TeamWeekUser[] | null>(null);
   const [rows, setRows] = useState<Rows>({});
@@ -69,6 +69,9 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
   const [saving, setSaving] = useState(false);
   const [bulk, setBulk] = useState<{ col: (typeof COLS)[number]; value: string } | null>(null);
   const bulkId = useId();
+  const titleId = useId();
+  const firstInput = useRef<HTMLInputElement>(null);
+  const undoToasts = useRef<string[]>([]);
 
   const users = base ?? [];
   const sending = users.filter((u) => rows[u.userId] && toSend(u, rows[u.userId]));
@@ -85,23 +88,48 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
     setRows((r) => (dirty ? r : Object.fromEntries(fresh.map((u) => [u.userId, rowOf(u)]))));
   }, [cur.data]);
 
-  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      // An Undo toast stays until used: one for a closed form would do nothing.
+      undoToasts.current.forEach((id) => notify.dismiss(id));
+    };
+  }, []);
+
+  // The button that opened the form is gone, and focus with it: start on the first number.
+  const ready = !!base?.length;
+  useEffect(() => {
+    if (ready && document.activeElement === document.body) firstInput.current?.focus();
+  }, [ready]);
 
   useUnsavedGuard(dirty);
 
-  if (cur.error && !cur.data) {
-    return <ErrorState title="Couldn't load the team" error={cur.error} onRetry={() => void cur.mutate()} retrying={cur.isValidating} />;
-  }
-  if (!base || !cur.data) {
+  const title = <h2 id={titleId} className="section-title mr-auto">Set weekly goals</h2>;
+  const cancel = <Button variant="outline" disabled={saving} onClick={onCancel}>Cancel</Button>;
+
+  if (!cur.data || !base || !users.length) {
     return (
-      <div className="table-wrap p-4" aria-busy="true">
-        <span role="status" className="sr-only">Loading the week's goals…</span>
-        <SkeletonTable rows={5} />
-      </div>
+      <section className="space-y-3" aria-labelledby={titleId}>
+        <div className="flex flex-wrap items-center gap-3">{title}{cancel}</div>
+        {cur.error && !cur.data ? (
+          <ErrorState title="Couldn't load the team" error={cur.error} onRetry={() => void cur.mutate()} retrying={cur.isValidating} />
+        ) : !cur.data || !base ? (
+          <div className="table-wrap p-4" aria-busy="true">
+            <span role="status" className="sr-only">Loading the week's goals…</span>
+            <SkeletonTable rows={5} />
+          </div>
+        ) : (
+          <EmptyState title="No teammates yet" description="People show up here once an admin approves their account." />
+        )}
+      </section>
     );
-  }
-  if (!users.length) {
-    return <EmptyState title="No teammates yet" description="People show up here once an admin approves their account." />;
   }
 
   const rowFor = (u: TeamWeekUser) => rows[u.userId] ?? rowOf(u);
@@ -117,7 +145,7 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
   const withUndo = (msg: string, next: Rows) => {
     const before = rows;
     setRows(next);
-    notify.action(msg, 'Undo', () => setRows(before));
+    undoToasts.current.push(notify.action(msg, 'Undo', () => setRows(before)));
   };
 
   const apply = (e: FormEvent) => {
@@ -151,8 +179,10 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
       setErrors(failed);
       const names = users.filter((u) => failed[u.userId]).map(nameOf);
       if (names.length) notify.warn(`Saved, except ${names.join(', ')}`);
-      else notify.success('Goals saved');
+      else notify.success('Weekly goals saved');
       void cur.mutate();
+      // Closed while saving (another week, say): there is nothing left to close.
+      if (!Object.keys(failed).length && mounted.current) onSaved();
     } catch (e) {
       setSaveError(friendlyMessage(e, 'Check your connection and try again.'));
     } finally {
@@ -163,11 +193,13 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
   const failedNames = users.filter((u) => errors[u.userId]).map(nameOf);
 
   return (
-    <section className="space-y-3" aria-label="The week's goals">
+    <section className="space-y-3" aria-labelledby={titleId}>
       <div className="flex flex-wrap items-center gap-3">
+        {title}
         <span className={dirty ? 'badge-warning' : 'badge-success'}>{dirty ? 'Unsaved changes' : 'Saved'}</span>
-        {prev.error && <span className="ml-auto text-xs text-muted">Last week couldn't be loaded.</span>}
-        <Button variant="outline" className={prev.error ? '' : 'ml-auto'} disabled={saving || !prevUsers} title={prev.error ? "Last week couldn't be loaded." : undefined} onClick={copyLast}>Copy last week</Button>
+        {prev.error && <span className="text-xs text-muted">Last week couldn't be loaded.</span>}
+        <Button variant="outline" disabled={saving || !prevUsers} title={prev.error ? "Last week couldn't be loaded." : undefined} onClick={copyLast}>Copy last week</Button>
+        {cancel}
         <Button disabled={sending.length === 0} busy={saving} busyLabel="Saving…" onClick={() => void save()}>Save goals</Button>
       </div>
 
@@ -193,12 +225,12 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
                     </ActionMenu>
                   </th>
                 ))}
-                <th scope="col" className="px-3 py-2 text-right font-medium">Bids total</th>
+                <th scope="col" className="px-3 py-2 text-right font-medium">All own bids</th>
                 <th scope="col" className="px-3 py-2 text-left font-medium">Their plan</th>
               </tr>
             </thead>
             <tbody>
-              {users.map((u) => {
+              {users.map((u, i) => {
                 const r = rowFor(u);
                 const p = lastWeek(u);
                 const was = p ? rowOf(p) : null;
@@ -216,6 +248,7 @@ export default function GoalGrid({ week, onDirtyChange }: { week: string; onDirt
                       return (
                         <td key={c.field} className={`${TD} text-right ${changed ? 'bg-amber-50/70 dark:bg-amber-900/10' : ''}`} title={changed ? `Last week: ${num(was[c.field])}` : undefined}>
                           <input
+                            ref={i === 0 && c === COLS[0] ? firstInput : undefined}
                             type="number" inputMode="numeric" min={0} step={1} autoComplete="off"
                             aria-label={`${nameOf(u)} ${c.label}`} aria-describedby={hint}
                             className={`input py-1 ${NUMBER_FIELD}`}
