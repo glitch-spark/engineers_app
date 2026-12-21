@@ -12,23 +12,67 @@ export function BulletList({ text }: { text: string }) {
   );
 }
 
+/** A line's bullet as it is typed, with the spaces around it. */
+const BULLET = /^(?:\s|•|[-*] )*/;
+const lineStartOf = (text: string, at: number) => text.slice(0, at).lastIndexOf('\n') + 1;
+/** Where the text of the line holding `at` starts, when `at` is before it; else `at`. */
+function pastBullet(text: string, at: number) {
+  const start = lineStartOf(text, at);
+  const line = text.slice(start).split('\n', 1)[0];
+  return Math.max(at, start + BULLET.exec(line)![0].length);
+}
+
 /**
- * Enter starts the next bullet, or splits the line at the cursor; before a line's text (an empty bullet) it adds
- * nothing. Shift, Ctrl, Cmd or Alt + Enter and an IME's Enter are left alone (keyCode 229: Safari, which doesn't set
- * isComposing on that keydown).
+ * Enter starts the next bullet, or splits the line at the cursor; before a line's text it adds a bullet above, and on
+ * an empty bullet nothing. Shift, Ctrl, Cmd or Alt + Enter and an IME's Enter are left alone (keyCode 229: Safari,
+ * which doesn't set isComposing on that keydown).
  */
 function onEnter(e: KeyboardEvent<HTMLTextAreaElement>) {
   if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
   e.preventDefault();
   const box = e.currentTarget;
-  const { value, selectionStart: from, selectionEnd: to } = box;
-  const lineStart = value.slice(0, from).lastIndexOf('\n') + 1;
+  const { value, selectionStart: from, selectionEnd: end } = box;
+  const lineStart = lineStartOf(value, from);
+  const to = pastBullet(value, end); // the bullet a selection ends in goes with it: the new one takes its place
   if (noteLines(value.slice(lineStart, from)).length) box.setRangeText('\n• ', from, to, 'end');
-  else if (from !== to) box.setRangeText('• ', lineStart, to, 'end');
-  else return;
+  else if (from !== end) box.setRangeText('• ', lineStart, to, 'end');
+  else if (noteLines(value.slice(lineStart).split('\n', 1)[0]).length) {
+    box.setRangeText('• \n', lineStart, lineStart);
+    box.setSelectionRange(to + 3, to + 3);
+  } else return;
   // setRangeText fires no event: this one runs React's onChange, with the cursor already in place.
   box.dispatchEvent(new Event('input', { bubbles: true }));
+  scrollToCursor(box);
+}
+
+/** Browsers scroll to the cursor for typed text only, not after `setRangeText`. A copy of the box measures how far down it is. */
+function scrollToCursor(box: HTMLTextAreaElement) {
+  const copy = box.cloneNode() as HTMLTextAreaElement;
+  copy.removeAttribute('id');
+  copy.setAttribute('aria-hidden', 'true');
+  copy.style.cssText = `position:absolute;visibility:hidden;height:0;min-height:0;width:${box.offsetWidth}px`;
+  copy.value = box.value.slice(0, box.selectionStart);
+  box.after(copy);
+  const bottom = copy.scrollHeight;
+  copy.remove();
+  if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
+}
+
+/**
+ * Text typed before a line's bullet, or a line joined to the one above, leaves that bullet inside the text: "x• one".
+ * Gives the text with it dropped, and the cursor's place; null when no bullet moved. A "•" the person typed stays.
+ */
+function dropMovedBullet(prev: string, next: string): { text: string; cursor: number } | null {
+  let same = 0; // how much of the end is unchanged
+  while (same < Math.min(prev.length, next.length) && prev.at(-1 - same) === next.at(-1 - same)) same += 1;
+  const [was, at] = [prev.length - same, next.length - same];
+  if (next[at] !== '•' || lineStartOf(prev, was) !== was) return null;
+  const start = lineStartOf(next, at);
+  const before = next.slice(start, at);
+  if (!before.replace(/[\s•]/g, '')) return null;
+  const head = next.slice(0, start) + (/^\s*•/.test(before) ? before : `• ${before}`);
+  return { text: head + next.slice(at).replace(/^• ?/, ''), cursor: head.length };
 }
 
 /**
@@ -87,6 +131,11 @@ export default function BulletField({ id, label, value, onChange, maxLength, hin
         onBlur={() => setTyped(toBullets(shown))}
         onKeyDown={onEnter}
         onChange={(e) => {
+          const moved = dropMovedBullet(shown, e.target.value);
+          if (moved) {
+            e.target.value = moved.text;
+            e.target.setSelectionRange(moved.cursor, moved.cursor);
+          }
           const next = cleanNote(e.target.value);
           setTyped(e.target.value);
           if (next !== clean) onChange(next);

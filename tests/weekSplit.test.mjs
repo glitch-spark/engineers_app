@@ -1,7 +1,7 @@
 // Week split arithmetic, week of Mon 2026-12-14. Run: npm run test:node
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assignedTargets, effectiveTargets, evenSplit, evenSplitRest, goalTotals, leftToPlan, weekDates } from '../src/lib/weekSplit.ts';
+import { assignedTargets, effectiveTargets, evenSplit, evenSplitRest, goalTotals, leftToPlan, openDays, weekDates } from '../src/lib/weekSplit.ts';
 
 const WEEK = '2026-12-14';
 const week = (over) => ({ weekStart: WEEK, goal: { bidsSelf: 1200 }, satGoal: { bidsSelf: 200 }, dayBids: {}, days: [], ...over });
@@ -46,13 +46,31 @@ test('an empty split is the even fallback in the targets but leaves the whole go
 
 test('split evenly after a posted day spreads what is left over the unposted days only', () => {
   const w = week({ days: [posted('2026-12-14', 150)] });
-  const s = evenSplitRest(w);
-  assert.deepEqual(s, { '2026-12-15': 212, '2026-12-16': 212, '2026-12-17': 212, '2026-12-18': 214, '2026-12-19': 200 });
+  const s = evenSplitRest(w, WEEK);
+  // 850 over four days: the 2 left over go to the first open days, one each
+  assert.deepEqual(s, { '2026-12-15': 213, '2026-12-16': 213, '2026-12-17': 212, '2026-12-18': 212, '2026-12-19': 200 });
   assert.deepEqual(leftToPlan({ ...w, dayBids: s }), { weekday: 0, saturday: 0 });
 });
 
 test('split evenly with nothing posted matches evenSplit', () => {
-  assert.deepEqual(evenSplitRest(week({})), evenSplit({ bidsSelf: 1200 }, { bidsSelf: 200 }, WEEK));
+  assert.deepEqual(evenSplitRest(week({}), WEEK), evenSplit({ bidsSelf: 1200 }, { bidsSelf: 200 }, WEEK));
+});
+
+test('split evenly leaves days before today at their planned value', () => {
+  const w = week({ dayBids: { '2026-12-14': 220, '2026-12-15': 220 } });
+  assert.deepEqual(evenSplitRest(w, '2026-12-16'), { '2026-12-16': 187, '2026-12-17': 187, '2026-12-18': 186, '2026-12-19': 200 });
+  assert.deepEqual(evenSplitRest(w, '2026-12-19'), { '2026-12-19': 200 });
+  assert.deepEqual(evenSplitRest(w, '2026-12-20'), {});
+});
+
+test('split evenly plans 0 when the past days already reach the goal', () => {
+  const w = week({ dayBids: { '2026-12-14': 1100 } });
+  assert.equal(evenSplitRest(w, '2026-12-18')['2026-12-18'], 0);
+});
+
+test('a day is open from today on until its standup is posted', () => {
+  const w = week({ days: [posted('2026-12-17', 100), unposted('2026-12-18', 100)] });
+  assert.deepEqual(openDays(w, '2026-12-16'), ['2026-12-16', '2026-12-18', '2026-12-19']);
 });
 
 test('a null Saturday share is the even share through the targets and left to plan', () => {

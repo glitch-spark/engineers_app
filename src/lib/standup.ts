@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { zonedDateKey, zonedParts } from './interviewTimezone';
 import { addDays } from './week';
 
@@ -12,12 +13,23 @@ export function standupClock(now: Date = new Date()): StandupClock {
   return { today: zonedDateKey(now, STANDUP_TZ), open: zonedParts(now, STANDUP_TZ).h >= OPENS_AT };
 }
 
+/** The clock, read again every minute: a page left open follows 6 PM and midnight in Chicago. */
+export function useStandupClock(): StandupClock {
+  const [clock, setClock] = useState(() => standupClock());
+  useEffect(() => {
+    const timer = setInterval(() => setClock(standupClock()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return clock;
+}
+
 export type StandupStatus = 'posted' | 'late' | 'due' | 'later' | 'missed' | 'upcoming';
 
 export const STATUS_LABEL: Record<StandupStatus, string> = {
   posted: 'Posted', late: 'Posted late', due: 'Due now', later: 'Due 6 PM', missed: 'Missed', upcoming: 'Upcoming',
 };
 
+/** The status of a Monday to Saturday standup. There is no Sunday case: a Sunday has no standup, so don't ask for one. */
 export function standupStatus(a: { date: string; submitted: boolean; late: boolean }, clock: StandupClock): StandupStatus {
   if (a.submitted) return a.late ? 'late' : 'posted';
   if (a.date === clock.today) return clock.open ? 'due' : 'later';

@@ -86,21 +86,26 @@ export function assignedTargets(week: WeekPlan): Split {
   return out;
 }
 
-/** Even split of what posted days leave over: unposted days only (posted dates are left out of the result).
- *  Mon-Fri share the weekday total minus posted weekdays' frozen targets, remainder on the last unposted weekday;
- *  Saturday, when unposted, gets its own total.
+/** The Mon-Sat days whose planned bids can still change: `today` and later, until the day's standup is posted. */
+export function openDays(week: WeekPlan, today: string): string[] {
+  return weekDates(week.weekStart).filter((d) => d >= today && !week.days.some((x) => x.date === d && x.submitted));
+}
+
+/** Even split of what the other days leave over, for the open days only (the rest are left out of the result).
+ *  Past and posted days count at their effective target. Mon-Fri share what is left of the weekday total, the
+ *  remainder one each from the first open day; Saturday, when open, gets its own total.
  */
-export function evenSplitRest(week: WeekPlan): Split {
+export function evenSplitRest(week: WeekPlan, today: string): Split {
   const t = goalTotals(week.goal, week.satGoal);
-  const frozen = effectiveTargets(week);
-  const posted = (d: string) => week.days.some((x) => x.date === d && x.submitted);
+  const targets = effectiveTargets(week);
+  const days = openDays(week, today);
   const dates = weekDates(week.weekStart);
-  const open = dates.slice(0, 5).filter((d) => !posted(d));
-  const rest = Math.max(0, t.weekday - dates.slice(0, 5).filter(posted).reduce((a, d) => a + frozen[d], 0));
-  const share = open.length ? Math.floor(rest / open.length) : 0;
+  const [weekdays, saturday] = [dates.slice(0, 5), dates[5]];
+  const open = weekdays.filter((d) => days.includes(d));
+  const rest = Math.max(0, t.weekday - sum(weekdays.filter((d) => !open.includes(d)).map((d) => targets[d])));
   const out: Split = {};
-  open.forEach((d, i) => { out[d] = i < open.length - 1 ? share : rest - (open.length - 1) * share; });
-  if (!posted(dates[5])) out[dates[5]] = t.saturday;
+  open.forEach((d, i) => { out[d] = Math.floor(rest / open.length) + (i < rest % open.length ? 1 : 0); });
+  if (days.includes(saturday)) out[saturday] = t.saturday;
   return out;
 }
 

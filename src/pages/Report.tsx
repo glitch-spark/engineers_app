@@ -4,10 +4,10 @@ import useSWR, { useSWRConfig } from 'swr';
 import PageHeader from '../components/PageHeader';
 import DayPanel from '../components/report/DayPanel';
 import GoalGrid from '../components/report/GoalGrid';
+import MyWeek from '../components/report/MyWeek';
 import TeamTable from '../components/report/TeamTable';
 import WeekPanel from '../components/report/WeekPanel';
 import WeekGoalStrip from '../components/report/WeekGoalStrip';
-import WeekTable from '../components/report/WeekTable';
 import WeekTodos from '../components/report/WeekTodos';
 import WeekStepper from '../components/WeekStepper';
 import { ErrorState } from '../components/states';
@@ -90,11 +90,8 @@ export default function ReportPage() {
     mutate(daysKey);
   };
 
-  // `dayBids` replaces the stored map: send the person's whole map (never padded with zeros) and keep every other list.
-  const saveSplit = async (dayBids: Record<string, number>) => {
-    const w = weekQuery.data;
-    if (!w) return;
-    await api.putWeekPlan(week, { goal: w.goal, routines: w.routines, weeklyGoals: w.weeklyGoals, recapNotes: w.recapNotes, dayBids });
+  const saveWeek = async (body: api.MyWeekInput) => {
+    await api.putWeekPlan(week, body);
     refresh();
   };
 
@@ -186,7 +183,7 @@ export default function ReportPage() {
           ) : (
             <div className="refresh-region space-y-4" aria-busy={weekStale || undefined} {...inertWhile(weekStale)}>
               <WeekGoalStrip week={weekQuery.data} today={today} />
-              <WeekTable week={weekQuery.data} today={today} readOnly={readOnly} onSaveSplit={saveSplit} onOpenDay={setOpenDay} />
+              <MyWeek week={weekQuery.data} readOnly={readOnly} onSave={saveWeek} onOpenDay={setOpenDay} />
               <WeekTodos week={weekQuery.data} readOnly={readOnly} onOpen={() => setWeekOpen(true)} />
             </div>
           )}

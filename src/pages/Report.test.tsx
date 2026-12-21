@@ -150,11 +150,11 @@ describe('Report person page', () => {
   const typeTuesday = async (value = '150') => {
     const input = (await screen.findByLabelText('Bids planned for Tue, Dec 15')) as HTMLInputElement;
     fireEvent.change(input, { target: { value } });
-    fireEvent.blur(input);
+    fireEvent.click(screen.getByRole('button', { name: 'Save my week' }));
     return input;
   };
 
-  it('saves a changed day target through the week plan endpoint, sending the whole day map', async () => {
+  it('saves the bids and the note through the week plan endpoint, sending the whole day map and no goals', async () => {
     vi.mocked(api.getWeekPlan).mockResolvedValue({ ...plan, dayBids: { '2026-12-14': 100 } } as never);
     vi.mocked(api.putWeekPlan).mockResolvedValue(plan as never);
     open('/plans?week=2026-12-14');
@@ -162,8 +162,7 @@ describe('Report person page', () => {
     await waitFor(() => expect(api.putWeekPlan).toHaveBeenCalled());
     const [week, body] = vi.mocked(api.putWeekPlan).mock.calls[0];
     expect(week).toBe('2026-12-14');
-    expect(body).toMatchObject({ recapNotes: '', routines: plan.routines, goal: plan.goal });
-    expect(body.dayBids).toEqual({ '2026-12-14': 100, '2026-12-15': 150 }); // replaces, so both keys; no padded zeros
+    expect(body).toEqual({ dayBids: { '2026-12-14': 100, '2026-12-15': 150 }, recapNotes: '' }); // both days; no padded zeros
   });
 
   it('keeps what was typed when the save fails', async () => {
@@ -179,9 +178,8 @@ describe('Report person page', () => {
     vi.mocked(api.getWeekPlan).mockResolvedValue(plan as never);
     open('/plans?week=2026-12-14&user=other');
     await screen.findByRole('table', { name: 'Week plan and progress' });
-    expect(screen.queryByRole('spinbutton')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Split evenly' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /write update|edit update/i })).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /split evenly|save|write/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Mon, Dec 14/ }));
     expect(screen.getByText('panel 2026-12-14')).toBeTruthy();
   });

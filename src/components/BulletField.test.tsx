@@ -29,7 +29,11 @@ const enter = (at = box().value.length, to = at, init = {}) => {
 };
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  for (const size of ['scrollHeight', 'clientHeight']) Reflect.deleteProperty(HTMLTextAreaElement.prototype, size); // the scroll test's
+});
 
 describe('BulletField typing', () => {
   it('starts a bullet on focus, and an untouched field stays empty without a change', () => {
@@ -82,13 +86,62 @@ describe('BulletField typing', () => {
     expect(onChange).toHaveBeenLastCalledWith('');
   });
 
-  it('Enter on an empty bullet, or before a line\'s text, adds nothing', () => {
+  it('Enter on an empty bullet adds nothing', () => {
     render(<Host start="one" />);
     enter();
-    expect(enter()).toBe(false);
+    for (const at of [6, 7, 8]) expect(enter(at)).toBe(false);
     expect(box().value).toBe('• one\n• ');
-    for (const at of [0, 1, 2]) enter(at);
-    expect(box().value).toBe('• one\n• ');
+  });
+
+  it.each([6, 7, 8])('Enter before the text of a filled line (at %i) adds a bullet above it', (at) => {
+    render(<Host start={'one\ntwo'} />);
+    enter(at);
+    expect(box().value).toBe('• one\n• \n• two');
+    expect([box().selectionStart, box().selectionEnd]).toEqual([11, 11]); // still before "two"
+    expect(onChange).not.toHaveBeenCalled(); // the empty bullet is not stored
+  });
+
+  it.each([6, 7, 8])('Enter over a selection ending in the next bullet (at %i) leaves one bullet', (to) => {
+    render(<Host start={'one\ntwo'} />);
+    enter('• o'.length, to);
+    expect(box().value).toBe('• o\n• two');
+    expect(box().selectionStart).toBe('• o\n• '.length);
+    cleanup();
+    render(<Host start={'one\ntwo'} />);
+    enter(2, to);
+    expect(box().value).toBe('• two');
+  });
+
+  it('Enter in a long note scrolls down to the cursor, and only when it is out of view', () => {
+    // jsdom has no layout: 20 px a line, 100 px in view.
+    const proto = HTMLTextAreaElement.prototype;
+    Object.defineProperty(proto, 'scrollHeight', { configurable: true, get() { return this.value.split('\n').length * 20; } });
+    Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => 100 });
+    render(<Host start={Array(10).fill('one').join('\n')} />);
+    enter('• one'.length);
+    expect(box().scrollTop).toBe(0);
+    enter();
+    expect(box().scrollTop).toBe(12 * 20 - 100);
+    expect(document.querySelectorAll('textarea').length).toBe(1);
+  });
+
+  it.each([
+    ['before a bullet', 'one', 'x• one', '• xone', 3, 'xone'],
+    ['before a later bullet', 'one\ntwo', '• one\nx• two', '• one\n• xtwo', 9, 'one\nxtwo'],
+    ['a dash before a bullet', 'one', '-• one', '• -one', 3, '-one'],
+    ['Backspace joining two lines', 'one\ntwo', '• one• two', '• onetwo', 5, 'onetwo'],
+  ])('typing %s stores no stray bullet', (_, start, typed, shown, cursor, stored) => {
+    render(<Host start={start} />);
+    type(typed);
+    expect(box().value).toBe(shown);
+    expect(box().selectionStart).toBe(cursor);
+    expect(onChange).toHaveBeenLastCalledWith(stored);
+  });
+
+  it('keeps a "•" that is part of the text', () => {
+    render(<Host start="a • b" />);
+    type('• ax • b');
+    expect(onChange).toHaveBeenLastCalledWith('ax • b');
   });
 
   it('typing back to the text from before Enter is still reported', () => {
