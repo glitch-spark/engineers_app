@@ -37,4 +37,4 @@ export function planView(a: {
 }
 
 /** The first part of every cached read that shows a plan, a goal or a standup: Plans' own and Home's. */
-export const PLAN_KEYS = ['week-plan', 'day-plan', 'team-day', 'team-report', 'home-day', 'home-week'];
+export const PLAN_KEYS = ['week-plan', 'day-plan', 'team-day', 'team-report', 'home-day', 'home-week', 'team-today'];

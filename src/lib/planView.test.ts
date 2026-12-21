@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planView } from './planView';
+import { PLAN_KEYS, planView } from './planView';
 
 type Rest = { tab?: string | null; day?: string | null };
 const staff = (user: string | null, view: string | null = null, { tab = null, day = null }: Rest = {}) =>
@@ -36,4 +36,8 @@ describe('planView (Plans)', () => {
     expect(admin(null, 'setup', { tab: 'daily' }).tab).toBe('weekly');
     expect(staff(null, 'setup', { tab: 'daily' })).toEqual({ viewUser: undefined, readOnly: false, teamView: false, tab: 'daily' });
   });
+});
+
+it("a saved goal or standup also refreshes the admin's team list on Home", () => {
+  expect(PLAN_KEYS).toContain('team-today');
 });

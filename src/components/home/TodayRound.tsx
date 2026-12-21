@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import type { NeedsInputItem, TodayInterview } from '../../api/endpoints';
 import { formatInZone, parseServerTime } from '../../lib/interviewTimezone';
 import { stageLabel } from '../../lib/stageBadge';
@@ -76,7 +77,7 @@ export default function TodayRound({ iv, now, tz, children }: { iv: TodayIntervi
     <li className="py-2 pl-3 text-sm">
       <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
         <span className="min-w-0">
-          <span className="font-medium text-strong">{clock(iv.scheduledAt)} · {iv.companyName || 'Untitled company'}</span>
+          <span className="font-medium text-strong">{clock(iv.scheduledAt)} · <Link to={`/interviews?panel=${iv.interviewId}`} className="hover:underline">{iv.companyName || 'Untitled company'}</Link></span>
           <span className="text-xs text-muted">{iv.profileName ? ` · ${iv.profileName}` : ''} · {who}</span>
         </span>
         <span className="text-xs">{status()}</span>

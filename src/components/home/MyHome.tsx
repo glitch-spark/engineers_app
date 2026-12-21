@@ -7,13 +7,15 @@ import { notify } from '../../lib/notify';
 import { stageLabel } from '../../lib/stageBadge';
 import Button from '../Button';
 import { ErrorState, InlineError } from '../states';
+import { appToday } from '../../lib/timezone';
 import { inertWhile } from '../../lib/motion';
 import { useInterviewTimezone } from '../../lib/useInterviewTimezone';
-import { addDays, dayDate, dayLabel, mondayOf, monthDay, todayInputValue } from '../../lib/week';
+import { addDays, dayDate, dayLabel, mondayOf, monthDay } from '../../lib/week';
 import { daysWithoutResult, needsInputKey, useNeedsInputActions } from '../interview/useNeedsInputActions';
 import ItemRow, { kept } from '../report/ItemRow';
 import type { RowResult } from '../report/ItemRow';
 import { cleanEntries } from '../report/LogEntries';
+import HomeNotes from './HomeNotes';
 import PendingItems, { usePending } from './PendingItems';
 import PipelineTable, { PIPELINE_GROUPS } from './PipelineTable';
 import TodayRound, { asNeedsInput, roundKey, roundState, useNow } from './TodayRound';
@@ -60,21 +62,21 @@ const AMOUNT = 'min-w-0 flex-1 basis-52 tabular-nums';
 const WEEK = 'whitespace-nowrap text-xs text-muted';
 
 /**
- * A person's own Home (user, 2026-11-21): what waits on them (folded), today's to-do list (every row has a box;
+ * A person's own Home (user, 2026-11-21): what waits on them, today's to-do list (every row has a box;
  * all ticked = good to go), then the week as a read-only table with the weekly goals under it. Fed by the day read,
  * the week read and the pending read; after any save the page reads them again.
  *
- * With `userId` it is the admin's view of that person (`name`): the same page, read for them, with Pending items
- * open. Their to-dos, goals and follow-ups are theirs to tick, so those boxes are disabled. `day` (admin only;
- * default today) is the day the first block shows and whose week the table shows: a past day lists what was done,
- * with no follow-ups and no result buttons (those are about now, and stay in Pending items).
+ * With `userId` it is the admin's view of that person: the same page, read for them. Their to-dos, goals and
+ * follow-ups are theirs to tick, so those boxes are disabled. `day` (admin only; default today) is the day the first
+ * block shows and whose week the table shows: a past day lists what was done, with no follow-ups and no result
+ * buttons (those are about now, and stay in Pending items).
  *
  * `readOnly` (a teammate reading someone's Home, user 2026-11-24): the same view with no answer buttons at all,
  * neither on today's rounds nor in Pending items.
  */
-export default function MyHome({ userId, name, day: picked, readOnly = false }: { userId?: string; name?: string; day?: string; readOnly?: boolean }) {
+export default function MyHome({ userId, day: picked, readOnly = false }: { userId?: string; day?: string; readOnly?: boolean }) {
   const who = userId ? [userId] : []; // own Home keeps its keys, so nothing it shares a cache with changes
-  const today = todayInputValue();
+  const today = appToday();
   const day = picked ?? today;
   const isToday = day === today;
   const thisWeek = mondayOf(day) === mondayOf(today);
@@ -98,9 +100,9 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
   const [pipelineOpen, setPipelineOpen] = useState(false); // reference, not a to-do: one line until opened
   const rounds = plan?.todayInterviews ?? [];
   const nowRounds = isToday ? rounds : []; // what the day block answers for Pending items: only today's
-  const { followUps, loading: pendingLoading } = usePending(mode, userId, nowRounds, isToday);
+  const { followUps, total: older, loading: pendingLoading } = usePending(mode, userId, nowRounds, isToday);
   // What the page shows besides the day: the week and the pending items (follow-ups included).
-  const refreshRest = () => globalMutate((key) => Array.isArray(key) && ['home-week', 'home-pending', 'interviews-needs-input', 'person-pipeline'].includes(key[0]));
+  const refreshRest = () => globalMutate((key) => Array.isArray(key) && ['home-week', 'home-pending', 'interviews-needs-input', 'person-pipeline', 'team-today'].includes(key[0]));
   const refresh = () => Promise.all([mutate(), refreshRest()]);
   const { dialog, outcomeButtons, followUp, isSaving } = useNeedsInputActions(refresh);
   const [local, setLocal] = useState<Record<string, Result>>({}); // optimistic, until saved
@@ -198,11 +200,12 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
     self: plan.done.bidsSelf, selfTarget: t.bidsSelf || null, bidder: plan.bidsBidderAuto, bidderTarget: t.bidsBidder || null,
     total: plan.done.bidsSelf + plan.bidsBidderAuto, target: t.bidsSelf + t.bidsBidder || null,
   };
-  const bidsOk = !bids.target || bids.total >= bids.target; // no target counts as ticked
+  const bidsOk = !bids.target || bids.total >= bids.target;
   const intTarget = t.interviewsSelf + t.interviewsCaller;
   const marked = plan.interviewsMarked; // missing from an older server: the row then shows the plain count, with no box
   const toCome = rounds.some((r) => ['upcoming', 'now'].includes(roundState(r, now)));
-  const interviewsOk = !!marked && marked.marked >= marked.total && !toCome; // no round today counts as ticked
+  const interviewsOk = !!marked && marked.marked >= marked.total && !toCome;
+  const hasRounds = !!marked && (marked.total > 0 || rounds.length > 0);
   const w = week.data;
   const weekBids = w && (w.bids.week ?? w.bids);
   const monday = w?.week.start.slice(0, 10) ?? mondayOf(today);
@@ -223,8 +226,9 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
   };
   const isDone = (i: DayItem) => (unticking[i.id] ? false : resultOf(i).done);
   const count = (list: DayItem[]) => `${list.filter(isDone).length} of ${list.length} done`;
-  // Every row of Today with a box, and whether it is ticked (a follow-up leaves the list once it is done).
-  const boxes = [bidsOk, ...(marked ? [interviewsOk] : []), ...followUps.map(() => false), ...daily.map(isDone)];
+  // Every row of Today with a box, and whether it is ticked (a follow-up leaves the list once it is done). Bids with
+  // no target and a day with no round have nothing to reach: no box, so an empty day never reads as "all done".
+  const boxes = [...(bids.target ? [bidsOk] : []), ...(hasRounds ? [interviewsOk] : []), ...followUps.map(() => false), ...daily.map(isDone)];
   const toGo = boxes.filter((b) => !b).length;
   const open = pipeline.data?.items ?? [];
   const pipelineLine = PIPELINE_GROUPS.map(([key, , short]) => [open.filter((p) => p.status === key).length, short] as const)
@@ -276,27 +280,30 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
   return (
     <>
       {dialog}
-      <PendingItems mode={mode} userId={userId} name={name} today={nowRounds} apart={isToday} onSaved={refresh} readOnly={readOnly} />
+      <PendingItems mode={mode} userId={userId} today={nowRounds} apart={isToday} onSaved={refresh} readOnly={readOnly} />
       {/* A day step keeps this day on screen, dimmed and out of reach, until the next one is in. */}
       <section className="panel refresh-region p-4" aria-busy={dayStale || undefined} {...inertWhile(dayStale)}>
         <header className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-base font-semibold text-heading">{isToday ? `Today · ${dayLabel(day)}` : dayLabel(day)}</h2>
-          <span className="text-xs text-muted">
-            <b className="font-semibold text-body">{boxes.length - toGo} of {boxes.length} done</b>{toGo > 0 && ` · ${toGo} to go`}
-          </span>
+          {plan.weekSaved && boxes.length > 0 && (
+            <span className="text-xs text-muted">
+              <b className="font-semibold text-body">{boxes.length - toGo} of {boxes.length} done</b>{toGo > 0 && ` · ${toGo} to go`}
+            </span>
+          )}
         </header>
         {/* The autosave line: always on the page (empty at first), so each change of its text is announced. */}
         <p role="status" className={`min-h-[1rem] text-right text-xs ${autosave === 'failed' ? 'text-red-700 dark:text-red-400' : 'text-muted'}`}>
           {autosave ? AUTOSAVE_TEXT[autosave] : ''}
         </p>
-        {!plan.weekSaved && !userId && (
+        {!plan.weekSaved ? (
           <p className="mt-2 text-sm text-muted">
-            No plan for this week yet — <Link to="/plans" className="link underline">Set this week's plan</Link>
+            {!thisWeek ? 'No goal was set for this week.' : !userId ? 'No goal for this week yet. Your admin sets it.' : 'No goal for this week yet.'}
+            {thisWeek && userId && !readOnly && <>{' '}<Link to="/plans?view=setup" className="link underline">Set weekly goals</Link></>}
           </p>
-        )}
+        ) : !boxes.length && <p className="mt-2 text-sm text-muted">No bid target or interviews for this day.</p>}
         <ul aria-label="Daily" className="mt-2 divide-y divide-zinc-100 dark:divide-zinc-800">
           <li className={LINE}>
-            {autoBox('Bids target reached', bidsOk)}
+            {bids.target ? autoBox('Bids target reached', bidsOk) : <span className="w-4 shrink-0" />}
             <span className={NAME}>Bids</span>
             <div className={AMOUNT}>
               <b className={bids.target ? (bidsOk ? REACHED : UNDER) : 'font-semibold text-strong'}>{num(bids.total)}</b>
@@ -350,7 +357,7 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
             </div></li>
           )}
           <li className={LINE}>
-            {marked ? autoBox("Today's interviews all marked", interviewsOk) : <span className="w-4 shrink-0" />}
+            {hasRounds ? autoBox("Today's interviews all marked", interviewsOk) : <span className="w-4 shrink-0" />}
             <span className={NAME}>Interviews</span>
             <div className={AMOUNT}>
               {!marked ? `${plan.interviews.self + plan.interviews.caller}${intTarget > 0 ? ` of ${intTarget}` : ''}` : (
@@ -398,7 +405,7 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
                   <span className={NAME}>Follow up</span>
                 </label>
                 <span className="min-w-0 flex-1 basis-52">
-                  <b className="font-medium text-strong">{row.companyName || 'Untitled company'}</b> · {stageLabel(row.stage)}
+                  <Link to={`/interviews?panel=${row.interviewId}`} className="font-medium text-strong hover:underline">{row.companyName || 'Untitled company'}</Link> · {stageLabel(row.stage)}
                   <span className="text-muted"> · {days === null ? 'no result yet' : `no result for ${days} days`}</span>
                 </span>
                 {i === 0 && <span className="rounded-full border border-zinc-200 px-2 py-0.5 text-micro text-muted dark:border-zinc-700">{userId ? 'theirs to tick' : 'tick when you have followed up'}</span>}
@@ -406,10 +413,13 @@ export default function MyHome({ userId, name, day: picked, readOnly = false }: 
             );
           })}
           {daily.map(row)}
+          <HomeNotes userId={userId} day={day} today={today} />
         </ul>
-        {toGo === 0 && (
+        {plan.weekSaved && boxes.length > 0 && toGo === 0 && (
           <p role="status" className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
-            <span aria-hidden>✓ </span>{userId ? 'All done for the day.' : "All done for today. You're good to go."}
+            <span aria-hidden>✓ </span>{userId ? 'All done for the day.'
+              : older > 0 ? `All done for today. ${older} older item${older === 1 ? '' : 's'} still waiting.`
+                : "All done for today. You're good to go."}
           </p>
         )}
       </section>

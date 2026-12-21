@@ -8,7 +8,7 @@ import { notify } from '../../lib/notify';
 import MyHome from './MyHome';
 
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()),
-  getDayPlan: vi.fn(), putDayProgress: vi.fn(), getDashboardWeek: vi.fn(), getInterviewPipeline: vi.fn(), getNeedsInput: vi.fn(), getDashboardPending: vi.fn(), followUpInterviewStage: vi.fn(), updateInterviewStage: vi.fn(),
+  getDayPlan: vi.fn(), getWeekPlan: vi.fn(), putDayProgress: vi.fn(), getDashboardWeek: vi.fn(), getInterviewPipeline: vi.fn(), getNeedsInput: vi.fn(), getDashboardPending: vi.fn(), followUpInterviewStage: vi.fn(), updateInterviewStage: vi.fn(),
 }));
 const auth = vi.hoisted(() => ({ role: 'staff' }));
 vi.mock('../../lib/useInterviewTimezone', () => ({ useInterviewTimezone: () => ({ tz: 'America/Chicago' }) }));
@@ -19,6 +19,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-11-18T19:00:00-06:00'));
   auth.role = 'staff';
   vi.mocked(api.getNeedsInput).mockResolvedValue({ items: [], counts: {} } as never);
+  vi.mocked(api.getWeekPlan).mockResolvedValue({ weekStart: '2026-11-16', recapNotes: '', days: [] } as never);
   vi.mocked(api.getInterviewPipeline).mockResolvedValue({ items: [] } as never);
   vi.mocked(api.getDashboardWeek).mockResolvedValue(week() as never);
   vi.mocked(api.getDashboardPending).mockResolvedValue({ interviews: [], profiles: [], bidders: [], counts: {} } as never);
@@ -110,7 +111,7 @@ describe('MyHome', () => {
   it('read-only without a saved week', async () => {
     setup(plan({ weekSaved: false }));
     expect(((await screen.findByLabelText('Bidder Management')) as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByRole('link', { name: "Set this week's plan" }).getAttribute('href')).toBe('/plans');
+    expect(screen.getByText('No goal for this week yet. Your admin sets it.')).toBeTruthy(); // the same words as on Plans
   });
 
   it('keeps archived routines only with a result, and disables them', async () => {
@@ -469,7 +470,7 @@ describe("MyHome seen by an admin (the person's view)", () => {
     } as never);
     cache = new Map();
     vi.mocked(api.getDayPlan).mockResolvedValue(plan() as never);
-    render(<SWRConfig value={{ provider: () => cache as never }}><MemoryRouter><MyHome userId="u2" name="Puma" /></MemoryRouter></SWRConfig>);
+    render(<SWRConfig value={{ provider: () => cache as never }}><MemoryRouter><MyHome userId="u2" /></MemoryRouter></SWRConfig>);
     const routine = (await screen.findByLabelText('Bidder Management')) as HTMLInputElement;
     expect(routine.disabled).toBe(true);
     expect(api.getDayPlan).toHaveBeenCalledWith('2026-11-18', 'u2');
@@ -537,7 +538,7 @@ describe("MyHome read-only: a teammate reading someone's Home", () => {
         scheduledAt: '2026-11-18T14:30:00Z', endsAt: '2026-11-18T14:55:00Z', steps: [{ stage: 'intro', state: 'today' }] })],
       interviewsMarked: { marked: 0, total: 1 },
     }) as never);
-    render(<SWRConfig value={{ provider: () => new Map() }}><MemoryRouter><MyHome userId="u2" name="Puma" readOnly /></MemoryRouter></SWRConfig>);
+    render(<SWRConfig value={{ provider: () => new Map() }}><MemoryRouter><MyHome userId="u2" readOnly /></MemoryRouter></SWRConfig>);
     const [round] = within(await screen.findByRole('list', { name: "Today's interviews" })).getAllByRole('listitem');
     expect(round.textContent).toContain('Globex');
     expect(within(round).queryByRole('button')).toBeNull(); // the round is theirs to answer
@@ -556,17 +557,17 @@ describe("MyHome as the admin's view of a person", () => {
     auth.role = 'admin';
     vi.mocked(api.getDashboardPending).mockResolvedValue({ interviews: [followUp], profiles: [], bidders: [], counts: {} } as never);
     vi.mocked(api.getDayPlan).mockResolvedValue(p as never);
-    render(<SWRConfig value={{ provider: () => new Map() }}><MemoryRouter><MyHome userId="u2" name="Puma" day={day} /></MemoryRouter></SWRConfig>);
+    render(<SWRConfig value={{ provider: () => new Map() }}><MemoryRouter><MyHome userId="u2" day={day} /></MemoryRouter></SWRConfig>);
   };
 
-  it('today: Pending items is open, and the follow-up is a row of the day block, not of Pending', async () => {
+  it('today: the follow-up is a row of the day block, not of Pending', async () => {
     show(undefined, plan({ todayInterviews: [], interviewsMarked: { marked: 0, total: 0 } }));
     expect(await screen.findByRole('heading', { name: 'Today · Wed, Nov 18' })).toBeTruthy();
     expect(await screen.findByRole('checkbox', { name: 'I followed up with Acme' })).toBeTruthy();
     expect(screen.queryByText(/Pending items/)).toBeNull(); // the follow-up was its only row
   });
 
-  it('a past day: read for that day and its week, read-only, with the follow-up back in an open Pending items and no result buttons', async () => {
+  it('a past day: read for that day and its week, read-only, with the follow-up back in Pending items and no result buttons', async () => {
     const ended = iv({ roundId: 'r-old', state: 'unmarked', status: 'scheduled', scheduledAt: '2026-11-10T16:00:00Z', endsAt: '2026-11-10T16:45:00Z' });
     show('2026-11-10', plan({ date: '2026-11-10', todayInterviews: [ended], interviewsMarked: { marked: 0, total: 1 } }));
     expect(await screen.findByRole('heading', { name: 'Tue, Nov 10' })).toBeTruthy();
@@ -577,9 +578,8 @@ describe("MyHome as the admin's view of a person", () => {
     expect(within(daily).queryByRole('checkbox', { name: /I followed up/ })).toBeNull();
     expect(within(daily).queryByRole('button', { name: 'Passed' })).toBeNull(); // the old round is listed, not answered here
     expect(within(daily).getByText(/Acme/)).toBeTruthy();
-    const pending = await screen.findByRole('group', { name: /Pending items \(1\)/ });
+    const pending = await screen.findByRole('group', { name: /Pending items/ });
     expect(within(pending).getByText('Follow-up due')).toBeTruthy();
-    expect(within(pending).getByText(/Things waiting on Puma/)).toBeTruthy();
     expect(screen.getByRole('heading', { name: /^Week · / })).toBeTruthy();
   });
 });
@@ -611,14 +611,12 @@ describe('MyHome: Bids and Interviews rows', () => {
     expect((within(row).getByRole('checkbox', { name: AUTO_BIDS }) as HTMLInputElement).checked).toBe(true);
   });
 
-  it('Bids without a target: the counts alone, and the box counts as ticked', async () => {
+  it('Bids without a target: the counts alone, no box: nothing to reach', async () => {
     setup(plan({ targets: { ...c } }));
     const row = await rowOf('Bids');
     expect(row.textContent).toContain('138 · self 52 · bidder 86');
     expect(row.textContent).not.toContain(' of 0');
-    const box = within(row).getByRole('checkbox', { name: AUTO_BIDS }) as HTMLInputElement;
-    expect(box.checked).toBe(true);
-    expect(box.disabled).toBe(true);
+    expect(within(row).queryByRole('checkbox')).toBeNull();
     expect(within(row).queryByRole('progressbar')).toBeNull();
   });
 
@@ -679,11 +677,11 @@ describe('MyHome: Bids and Interviews rows', () => {
     expect(screen.queryByRole('table', { name: 'Bids by location' })).toBeNull();
   });
 
-  it('Interviews with none today: says so, counts as ticked, with the week against what is planned', async () => {
+  it('Interviews with none today: says so, with no box, and the week against what is planned', async () => {
     setup(plan({ todayInterviews: [], interviewsMarked: { marked: 0, total: 0 } }));
     const row = await rowOf('Interviews');
     expect(row.textContent).toContain('none today · self 0 · caller 0');
-    expect((within(row).getByRole('checkbox', { name: AUTO_INTERVIEWS }) as HTMLInputElement).checked).toBe(true);
+    expect(within(row).queryByRole('checkbox')).toBeNull();
     expect(await within(row).findByText('this week 3 of 4 planned')).toBeTruthy();
   });
 
@@ -726,10 +724,10 @@ describe('MyHome: Bids and Interviews rows', () => {
     expect(screen.queryByText(DONE)).toBeNull();
   });
 
-  it('no bids target and no round today both count as ticked', async () => {
+  it('no bids target and no round today are left out of the count', async () => {
     setup(plan({ targets: { ...c }, todayInterviews: [], interviewsMarked: { marked: 0, total: 0 } }));
     await daily();
-    expect(head(/^Today/)).toBe('Today · Wed, Nov 182 of 4 done · 2 to go');
+    expect(head(/^Today/)).toBe('Today · Wed, Nov 180 of 2 done · 2 to go');
   });
 
   it('every box ticked: all done, good to go', async () => {
@@ -741,6 +739,65 @@ describe('MyHome: Bids and Interviews rows', () => {
     await daily();
     expect(head(/^Today/)).toBe('Today · Wed, Nov 183 of 3 done');
     expect(screen.getAllByRole('status').map((s) => s.textContent)).toContain(`✓ ${DONE}`);
+  });
+
+  const nothing = { targets: { ...c }, items: [], todayInterviews: [], interviewsMarked: { marked: 0, total: 0 } };
+
+  it('no plan for the week: never "good to go" and no count, only that the admin sets the goal', async () => {
+    setup(plan({ ...nothing, weekSaved: false }));
+    expect(await screen.findByText('No goal for this week yet. Your admin sets it.')).toBeTruthy();
+    expect(head(/^Today/)).toBe('Today · Wed, Nov 18');
+    expect(screen.queryByText(/All done/)).toBeNull();
+  });
+
+  it("no plan for the week, on someone else's Home: an admin gets the link that sets goals, a teammate and a past week do not", async () => {
+    vi.mocked(api.getDayPlan).mockResolvedValue(plan({ ...nothing, weekSaved: false }) as never);
+    const open = (props: { readOnly?: boolean; day?: string }) => render(
+      <SWRConfig value={{ provider: () => new Map() }}><MemoryRouter><MyHome userId="u2" {...props} /></MemoryRouter></SWRConfig>,
+    );
+    open({});
+    expect((await screen.findByRole('link', { name: 'Set weekly goals' })).getAttribute('href')).toBe('/plans?view=setup');
+    cleanup();
+    open({ readOnly: true });
+    expect(await screen.findByText('No goal for this week yet.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Set weekly goals' })).toBeNull();
+    cleanup();
+    vi.mocked(api.getDayPlan).mockResolvedValue(plan({ ...nothing, weekSaved: false, date: '2026-11-11' }) as never);
+    open({ day: '2026-11-11' });
+    expect(await screen.findByText('No goal was set for this week.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Set weekly goals' })).toBeNull();
+  });
+
+  it("the week's notes are the last row of the day list, with no box and not counted", async () => {
+    vi.mocked(api.getWeekPlan).mockResolvedValue({ weekStart: '2026-11-16', recapNotes: 'US roles first', days: [] } as never);
+    setup(plan({ items: [] }));
+    const note = await screen.findByText('US roles first');
+    const daily = screen.getByRole('list', { name: 'Daily' });
+    expect(daily.lastElementChild?.contains(note)).toBe(true);
+    expect(within(daily.lastElementChild as HTMLElement).queryByRole('checkbox')).toBeNull();
+    expect(head(/^Today/)).toBe('Today · Wed, Nov 180 of 1 done · 1 to go'); // the bids
+  });
+
+  it('a planned week with nothing on this day says so instead of "all done"', async () => {
+    setup(plan(nothing));
+    expect(await screen.findByText('No bid target or interviews for this day.')).toBeTruthy();
+    expect(screen.queryByText(/All done/)).toBeNull();
+  });
+
+  it('all ticked with older items waiting: done, but not "good to go"', async () => {
+    vi.mocked(api.getDashboardPending).mockResolvedValue({
+      interviews: [], profiles: [{ accountId: 'a2', name: 'Theo', kind: 'no_bids', idleDays: 21, capped: false, bids: null, tailorScore: null }], bidders: [], counts: {},
+    } as never);
+    setup(plan({ ...nothing, items: [item({ id: 'r1', text: 'A', result: { done: true, value: null, target: null } })] }));
+    expect(await screen.findByText(/All done for today\. 1 older item still waiting\./)).toBeTruthy();
+    expect(screen.queryByText(DONE)).toBeNull();
+  });
+
+  it("saves on New York's day when the browser is already on the next one", async () => {
+    vi.setSystemTime(new Date('2026-11-19T04:30:00Z')); // 11:30 PM on Nov 18 in New York
+    setup(plan());
+    await daily();
+    expect(api.getDayPlan).toHaveBeenCalledWith('2026-11-18', undefined);
   });
 
   it('an old response without the interviews fields still shows the count it has, with no box', async () => {
@@ -914,7 +971,7 @@ describe('MyHome: Pending items and Follow up', () => {
     expect(screen.queryByText(/Pending items|Follow up/)).toBeNull();
   });
 
-  it('Pending items is its own block above Today, folded; the follow-ups are rows of Today with a box', async () => {
+  it('Pending items is its own block above Today, open; the follow-ups are rows of Today with a box', async () => {
     waiting([round(), round({ interviewId: 'iv2', roundId: 'r2', companyName: 'Initech', stage: 'final' }), outcome(1)], {
       profiles: [{ accountId: 'a2', name: 'Theo Deng', kind: 'no_bids', idleDays: 21, capped: false, bids: null, tailorScore: null }],
       bidders: [{ bidderId: 'b1', name: 'Ali', kind: 'not_bidding', days: 2, recent: null, before: null }],
@@ -924,10 +981,8 @@ describe('MyHome: Pending items and Follow up', () => {
     const today = screen.getByRole('heading', { name: /^Today/ });
     expect(today.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     expect(box.contains(today) || today.closest('section')?.contains(box)).toBe(false);
-    const fold = within(box).getByRole('button', { name: 'Pending items 3' });
-    expect(fold.getAttribute('aria-expanded')).toBe('false');
-    expect(within(box).queryByRole('list')).toBeNull();
-    fireEvent.click(fold);
+    const fold = within(box).getByRole('button', { name: 'Pending items 1 not marked' });
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
     expect(within(box).getAllByRole('list').map((l) => l.getAttribute('aria-label'))).toEqual(['Interviews', 'Profiles', 'Bidders']);
     expect(box.textContent).not.toContain('Acme');
 
@@ -950,7 +1005,6 @@ describe('MyHome: Pending items and Follow up', () => {
       interviewsMarked: { marked: 0, total: 1 },
     }));
     const box = await block();
-    fireEvent.click(within(box).getByRole('button', { name: 'Pending items 1' }));
     expect(box.textContent).toContain('Out 2');
     expect(box.textContent).not.toContain('Out 1');
   });
@@ -1000,7 +1054,6 @@ describe('MyHome: Pending items and Follow up', () => {
     vi.mocked(api.updateInterviewStage).mockResolvedValue({} as never);
     setup(plan());
     const box = await block();
-    fireEvent.click(within(box).getByRole('button', { name: 'Pending items 1' }));
     fireEvent.click(within(box).getByRole('button', { name: 'Rejected' }));
     const dialog = await screen.findByRole('dialog', { name: /Reject round · Acme/ });
     const save = within(dialog).getByRole('button', { name: 'Save as Rejected' }) as HTMLButtonElement;
