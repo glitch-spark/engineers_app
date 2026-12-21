@@ -1,17 +1,11 @@
-/** The sizes suggested in the company-size box. `value` is the text the server stores (the bands the scraper writes). */
-export interface SizeChoice { value: string; label: string }
+import type { SizeBand } from '../api/endpoints';
 
-export const SIZE_CHOICES: SizeChoice[] = [
-  { value: '2-10 employees', label: '2–10' },
-  { value: '11-50 employees', label: '11–50' },
-  { value: '51-200 employees', label: '51–200' },
-  { value: '201-500 employees', label: '201–500' },
-  { value: '501-1000 employees', label: '501–1,000' },
-  { value: '1001-5000 employees', label: '1,001–5,000' },
-  { value: '5001-10000 employees', label: '5,001–10,000' },
-  { value: '10001+ employees', label: '10,001+' },
-  { value: 'Cannot be verified', label: 'Cannot be verified' },
-];
+/** A band picked with no exact size is saved as its range (its smallest headcount keeps it in the band). */
+export const BAND_SIZE: Record<'le1k' | '1k_5k' | 'gt5k', string> = {
+  le1k: '1-1000 employees',
+  '1k_5k': '1001-5000 employees',
+  gt5k: '5001+ employees',
+};
 
 /** A person checked and found no size: stored as this text, with no headcount (the server's `UNVERIFIED`). */
 export const UNVERIFIED_SIZE = 'Cannot be verified';
@@ -50,4 +44,23 @@ export function normalizeSize(text: string | null | undefined): string | null {
 /** A stored size as the box shows it: in its clean form, or as it is when it cannot be read; '' when there is none. */
 export function displaySize(text: string | null | undefined): string {
   return normalizeSize(text) ?? text ?? '';
+}
+
+/** The Size filter's band of a size text, by its smallest headcount (the server's `size_band`); 'unknown' when it has
+ * none or cannot be read. */
+export function sizeBandOf(text: string | null | undefined): SizeBand {
+  const size = normalizeSize(text);
+  if (size === UNVERIFIED_SIZE) return 'unverified';
+  if (!size) return 'unknown';
+  const low = parseInt(size, 10);
+  return low <= 1000 ? 'le1k' : low <= 5000 ? '1k_5k' : 'gt5k';
+}
+
+/** The exact size the box shows for a stored size: its number or range, '' for a band saved alone, for Cannot be
+ * verified and for none, and the text itself when it cannot be read. */
+export function exactSize(text: string | null | undefined): string {
+  const size = normalizeSize(text);
+  if (size === UNVERIFIED_SIZE || !text) return '';
+  if (!size) return text;
+  return Object.values(BAND_SIZE).includes(size) ? '' : size.replace(/ employees$/, '');
 }
