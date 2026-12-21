@@ -190,7 +190,8 @@ export default function GoalGrid({ week, onDirtyChange, onCancel, onSaved }: {
       // Closed while saving (another week, say): there is nothing left to close.
       if (!Object.keys(failed).length && mounted.current) onSaved();
     } catch (e) {
-      setSaveError(friendlyMessage(e, 'Check your connection and try again.'));
+      if (mounted.current) setSaveError(friendlyMessage(e, 'Check your connection and try again.'));
+      else notify.error(e, "Couldn't save the goals. Try again.");
     } finally {
       savingNow.current = false;
       setSaving(false);

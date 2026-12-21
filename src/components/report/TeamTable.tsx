@@ -9,7 +9,7 @@ import { GOAL_COLS, interviewsOf, weekGoals, type GoalField } from '../../lib/we
 import { BulletList } from '../BulletField';
 import Button from '../Button';
 import { SkeletonTable } from '../LoadingSpinner';
-import { EmptyState, ErrorState } from '../states';
+import { EmptyState, ErrorState, InlineError } from '../states';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 /** The name column stays in view when the table scrolls sideways on a phone (opaque, over the scrolled cells). */
@@ -126,6 +126,9 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
         <h2 id="team-week-title" className="section-title">Team week</h2>
         {canEdit && <Button ref={editRef} onClick={onEdit}>Set weekly goals</Button>}
       </div>
+      {error && data && current && (
+        <InlineError title="Couldn't refresh the team" error={error} onRetry={() => void mutate()} retrying={isValidating} />
+      )}
       {body}
     </section>
   );

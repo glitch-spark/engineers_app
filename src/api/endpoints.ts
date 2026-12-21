@@ -820,8 +820,6 @@ export const getWeekPlan = (weekStart: string, userId?: string, today?: string) 
 export const putWeekPlan = (weekStart: string, body: MyWeekInput) =>
   putJSON<WeekPlan>(`/weekly-plans/${weekStart}`, body);
 
-export const deleteWeekPlan = (weekStart: string) => del<{ message: string }>(`/weekly-plans/${weekStart}`);
-
 export interface TeamGoal { bidsSelf: number; bidsBidder: number; interviewsSelf: number }
 export interface TeamWeekUser {
   userId: string;

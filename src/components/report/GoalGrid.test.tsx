@@ -7,7 +7,7 @@ import type { TeamWeekUser } from '../../api/endpoints';
 import GoalGrid from './GoalGrid';
 
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), getTeamWeek: vi.fn(), putTeamWeek: vi.fn() }));
-const toast = vi.hoisted(() => ({ action: vi.fn(), success: vi.fn(), warn: vi.fn(), dismiss: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), action: vi.fn(), success: vi.fn(), warn: vi.fn(), dismiss: vi.fn() }));
 vi.mock('../../lib/notify', async (orig) => {
   const real = await orig<typeof import('../../lib/notify')>();
   return { ...real, notify: { ...real.notify, ...toast } };
@@ -351,6 +351,18 @@ describe('GoalGrid', () => {
     land();
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
     expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('a save that fails after the grid closed says so in a toast', async () => {
+    let fail = () => {};
+    putTeamWeek.mockImplementationOnce(() => new Promise((_ok, no) => { fail = () => no(new Error('boom')); }));
+    const { rerender } = show();
+    await ready();
+    type('Ana Torres Interviews', '9');
+    fireEvent.click(saveBtn());
+    rerender(<SWRConfig value={{}}>closed</SWRConfig>);
+    await act(async () => fail());
+    expect(toast.error).toHaveBeenCalledWith(expect.any(Error), "Couldn't save the goals. Try again.");
   });
 
   it('"Set for everyone" and Undo do nothing while a save runs', async () => {

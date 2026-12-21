@@ -19,14 +19,14 @@ vi.mock('../components/report/GoalGrid', async (orig) => {
     default: (props: ComponentProps<typeof Real>) => (grid.real ? <Real {...props} /> : <Grid {...props} />),
   };
   function Grid({ week, onDirtyChange, onCancel }: { week: string; onDirtyChange?: (d: boolean) => void; onCancel: () => void }) {
-      const [edited, setEdited] = useState(false);
-      return (
-        <div>
-          <span>grid {week}{edited ? ' edited' : ''}</span>
-          <button type="button" onClick={() => { setEdited(true); onDirtyChange?.(true); }}>edit</button>
-          <button type="button" onClick={onCancel}>Cancel goals</button>
-        </div>
-      );
+    const [edited, setEdited] = useState(false);
+    return (
+      <div>
+        <span>grid {week}{edited ? ' edited' : ''}</span>
+        <button type="button" onClick={() => { setEdited(true); onDirtyChange?.(true); }}>edit</button>
+        <button type="button" onClick={onCancel}>Cancel goals</button>
+      </div>
+    );
   }
 });
 const toast = vi.hoisted(() => ({ error: vi.fn() }));
@@ -399,6 +399,71 @@ describe('Report unsaved text', () => {
     await waitFor(() => expect(screen.getByText('Week Dec 28, 2026 – Jan 2, 2027')).toBeTruthy());
   });
 
+  it('Discard clears the form also when the new URL shows the same week, day or goals', async () => {
+    serve();
+    open('/plans?week=2026-12-21');
+    const note = () => screen.findByLabelText("Notes on this week's goals") as Promise<HTMLTextAreaElement>;
+    fireEvent.change(await note(), { target: { value: 'my note' } });
+    fireEvent.click(link('Plans'));
+    await answer('Discard changes');
+    expect((await note()).value).not.toContain('my note');
+    await click(link('Daily'));
+    expect(question()).toBeNull();
+    expect(isCurrent('Daily')).toBe(true);
+    cleanup();
+
+    const daily = open('/plans?tab=daily');
+    await typeStandup();
+    await act(async () => { void daily.navigate('/plans?day=2026-12-23'); });
+    await answer('Discard changes');
+    await screen.findByLabelText(/^What did you do today/);
+    expect(standup()).not.toContain('my text');
+    cleanup();
+
+    auth.role = 'admin';
+    const goals = open('/plans?view=setup');
+    fireEvent.click(screen.getByRole('button', { name: 'edit' }));
+    await act(async () => { void goals.navigate('/plans?view=setup&week=2026-12-21'); });
+    await answer('Discard changes');
+    expect(screen.getByText('grid 2026-12-21')).toBeTruthy();
+  });
+
+  it('a standup post that lands behind the question closes it', async () => {
+    serve();
+    open('/plans?tab=daily');
+    await typeStandup();
+    let land = () => {};
+    vi.mocked(api.putDayPlan).mockImplementation((d, body) => new Promise((ok) => {
+      land = () => ok(dayOf(d, { ...body, submitted: true }) as never);
+    }));
+    await click(screen.getByRole('button', { name: 'Post standup' }));
+    fireEvent.click(link('Weekly'));
+    await screen.findByRole('dialog', { name: 'Leave without saving?' });
+    await act(async () => land());
+    await waitFor(() => expect(question()).toBeNull());
+    expect(screen.getByRole('button', { name: 'Edit standup' })).toBeTruthy();
+    await click(link('Weekly'));
+    expect(question()).toBeNull();
+    expect(isCurrent('Weekly')).toBe(true);
+  });
+
+  it.each([['lands', true], ['fails', false]])('a week save that %s after its form was discarded still shows its result', async (_name, ok) => {
+    serve();
+    open('/plans?week=2026-12-21');
+    const note = () => screen.findByLabelText("Notes on this week's goals") as Promise<HTMLTextAreaElement>;
+    fireEvent.change(await note(), { target: { value: 'my note' } });
+    let end = () => {};
+    vi.mocked(api.putWeekPlan).mockImplementation(() => new Promise((yes, no) => { end = () => (ok ? yes(weekOf('2026-12-21') as never) : no(new Error('boom'))); }));
+    await click(screen.getByRole('button', { name: 'Save my week' }));
+    fireEvent.click(link('Plans'));
+    await answer('Discard changes');
+    toast.error.mockClear();
+    if (ok) vi.mocked(api.getWeekPlan).mockImplementation(async (w) => weekOf(w, { recapNotes: 'my note' }) as never);
+    await act(async () => end());
+    if (ok) await waitFor(async () => expect((await note()).value).toContain('my note'));
+    else expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
   it('after a post the page asks nothing and the day reads Posted', async () => {
     serve();
     open('/plans?tab=daily');
@@ -596,6 +661,19 @@ describe('Report person page', () => {
     fireEvent.click(screen.getByRole('button', { name: /Mon, Dec 14/ }));
     expect(await screen.findByRole('heading', { name: 'Mon, Dec 14 standup' })).toBeTruthy();
     expect(query()).toEqual({ tab: 'daily', week: '2026-12-14', user: 'other', day: '2026-12-14' });
+  });
+
+  it('a failed refresh says so, with Retry, above the week it keeps', async () => {
+    vi.mocked(api.getWeekPlan).mockResolvedValueOnce(plan as never).mockRejectedValueOnce(new Error('boom')).mockResolvedValue(plan as never);
+    vi.mocked(api.putWeekPlan).mockResolvedValue(plan as never);
+    open('/plans?week=2026-12-14');
+    await typeTuesday(); // a save reads the week again
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("Couldn't refresh this week.");
+    const table = screen.getByRole('table', { name: 'Week plan and progress' });
+    expect(alert.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 
   it('shows the error state with Retry when the week fails to load', async () => {

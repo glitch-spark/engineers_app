@@ -121,13 +121,15 @@ export default function ReportPage() {
     });
   };
 
+  // The forms are keyed on the query, as that is what the leave question guards: what was given up is gone at once, also
+  // when the new URL shows the same week or day.
   const daily = () => (teamView ? <TeamStandups date={day} onSelectDay={openDay} /> : (
     <>
       <DayStrip days={personDays()} selected={day} onSelect={openDay} />
       {weekQuery.error && (!weekQuery.data || !weekCurrent) && (
         <InlineError title="Couldn't load this week's standups" error={weekQuery.error} onRetry={() => void weekQuery.mutate()} retrying={weekQuery.isValidating} />
       )}
-      <StandupPanel date={day} userId={viewUser} readOnly={readOnly} onDirtyChange={setDirty} />
+      <StandupPanel key={query} date={day} userId={viewUser} readOnly={readOnly} onDirtyChange={setDirty} />
     </>
   ));
 
@@ -135,7 +137,7 @@ export default function ReportPage() {
     if (setup) {
       return (
         <GoalGrid
-          key={week}
+          key={`${week} ${query}`}
           week={week}
           onDirtyChange={setDirty}
           onCancel={() => go({ view: null })}
@@ -172,9 +174,11 @@ export default function ReportPage() {
     }
     return (
       <div className="refresh-region space-y-4" aria-busy={weekStale || undefined} {...inertWhile(weekStale)}>
+        {weekQuery.error && (
+          <InlineError title="Couldn't refresh this week" error={weekQuery.error} onRetry={() => void weekQuery.mutate()} retrying={weekQuery.isValidating} />
+        )}
         <WeekGoalStrip week={weekQuery.data} today={clock.today} />
-        {/* Keyed on the asked week and person: what was given up on leaving is gone at once, not when the next is in. */}
-        <MyWeek key={`${who} ${week}`} week={weekQuery.data} readOnly={readOnly} onSave={saveWeek} onOpenDay={openDay} onDirtyChange={setDirty} />
+        <MyWeek key={query} week={weekQuery.data} readOnly={readOnly} onSave={saveWeek} onOpenDay={openDay} onDirtyChange={setDirty} />
       </div>
     );
   };

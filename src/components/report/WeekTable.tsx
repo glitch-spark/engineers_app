@@ -1,7 +1,7 @@
 import type { WeekPlan } from '../../api/endpoints';
 import { standupStatus, STATUS_LABEL, type StandupClock } from '../../lib/standup';
 import { dayLabel } from '../../lib/week';
-import { assignedTargets, evenSplit, evenSplitRest, interviewsOf, leftToPlan, openDays, weekDates } from '../../lib/weekSplit';
+import { assignedTargets, evenSplitRest, interviewsOf, leftToPlan, openDays, weekDates } from '../../lib/weekSplit';
 import Button from '../Button';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -57,7 +57,7 @@ export default function WeekTable({ week, clock, readOnly, bids, onBids, errors 
   const plan = { ...week, dayBids: planned };
   const assigned = assignedTargets(plan);
   const left = leftToPlan(plan);
-  const even = evenSplit(week.goal, week.satGoal, week.weekStart);
+  const even = evenSplitRest(plan, clock.today); // what "Split evenly" fills in; also the hint of an unplanned open day
   const open = readOnly ? [] : openDays(week, clock.today);
   const hasGoal = week.goal.bidsSelf > 0;
   // A Sunday comes only with an entry of its own; it has no plan and no standup.
@@ -67,7 +67,7 @@ export default function WeekTable({ week, clock, readOnly, bids, onBids, errors 
   const bidsDone = (d: string) => doneOn(d)?.bidsSelf ?? 0;
   const interviews = (d: string) => { const done = doneOn(d); return done ? interviewsOf(done) : 0; };
 
-  const split = () => onBids(Object.fromEntries(Object.entries(evenSplitRest(plan, clock.today)).map(([d, n]) => [d, String(n)])));
+  const split = () => onBids(Object.fromEntries(Object.entries(even).map(([d, n]) => [d, String(n)])));
 
   return (
     <section className="space-y-3" aria-labelledby="week-days-title">

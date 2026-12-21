@@ -49,12 +49,14 @@ function RouteBlocker({ active, query }: { active: boolean; query: boolean }) {
   });
   const [confirm, dialog, dismiss] = useConfirmDialog();
   const asking = useRef(false);
+  const askedForQuery = useRef(false); // the open question is about a page that guards its query
   const latest = useRef(blocker);
   latest.current = blocker;
 
   useEffect(() => {
     if (blocker.state !== 'blocked' || asking.current) return;
     asking.current = true;
+    askedForQuery.current = query;
     void confirm({
       title: 'Leave without saving?',
       body: 'Your unsaved changes on this page will be lost.',
@@ -67,14 +69,15 @@ function RouteBlocker({ active, query }: { active: boolean; query: boolean }) {
       if (leave) waiting.proceed();
       else waiting.reset();
     });
-  }, [blocker, confirm]);
+  }, [blocker, confirm, query]);
 
-  // Another move went through while the question was open (a save that closed its form): nothing is left to ask.
+  // Nothing is left to ask: another move went through while the question was open (a save that closed its form), or the
+  // work was saved behind it. Closing answers "Cancel": the waiting move is dropped, and passes when made again.
   useEffect(() => {
-    if (blocker.state !== 'blocked' && asking.current) dismiss();
-  }, [blocker, dismiss]);
+    if (asking.current && (blocker.state !== 'blocked' || (!active && askedForQuery.current))) dismiss();
+  }, [blocker, active, dismiss]);
 
-  // The work was saved (or discarded) while a navigation waited: let it through.
+  // The work was saved (or discarded) while a move waited and no question was open: the move is dropped too.
   useEffect(() => {
     if (blocker.state === 'blocked' && !active && !asking.current) blocker.reset();
   }, [blocker, active]);

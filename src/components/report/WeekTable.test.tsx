@@ -44,12 +44,22 @@ describe('WeekTable planned bids', () => {
     expect(screen.getAllByRole('textbox').length).toBe(4);
   });
 
-  it('reports the typed text of one day and shows the even share as the placeholder', () => {
+  it('reports the typed text of one day', () => {
     const { onBids } = setup(week(1200));
     expect(input('Tue, Dec 15')!.value).toBe('');
-    expect(input('Tue, Dec 15')!.placeholder).toBe('200');
     fireEvent.change(input('Tue, Dec 15')!, { target: { value: '120' } });
     expect(onBids.mock.calls).toEqual([[{ [TUE]: '120' }]]);
+  });
+
+  it('hints at what "Split evenly" would give for the bids on screen, so hint, chip and button agree', () => {
+    const { onBids } = setup(week(1200, { days: [
+      day(TUE, { submitted: true, goal: { ...counts, bidsSelf: 220 } }), day(WED, { submitted: true, goal: { ...counts, bidsSelf: 200 } }),
+    ] }), { [MON]: '220' });
+    const hints = () => ['Thu, Dec 17', 'Fri, Dec 18', 'Sat, Dec 19'].map((d) => input(d)!.placeholder);
+    expect(screen.getByText('360 Mon to Fri bids left to plan')).toBeTruthy();
+    expect(hints()).toEqual(['180', '180', '200']);
+    fireEvent.click(screen.getByRole('button', { name: 'Split evenly' }));
+    expect(Object.values(onBids.mock.calls[0][0])).toEqual(hints());
   });
 
   it('says how many Mon to Fri bids are left to plan', () => {

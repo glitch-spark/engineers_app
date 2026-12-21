@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
-import { SWRConfig } from 'swr';
+import { SWRConfig, useSWRConfig } from 'swr';
 import type { TeamRow } from '../../api/endpoints';
 
 const api = vi.hoisted(() => ({ getTeamReport: vi.fn() }));
@@ -61,6 +61,26 @@ describe('TeamTable', () => {
     expect(await screen.findByText("Couldn't load the team")).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
     expect(screen.queryByText('Alice')).toBeNull();
+  });
+
+  it('a failed refresh says so, with Retry, above the table it keeps', async () => {
+    let refresh: () => Promise<unknown> = async () => {};
+    function Refresh() {
+      const { mutate } = useSWRConfig();
+      refresh = () => mutate(() => true);
+      return null;
+    }
+    api.getTeamReport.mockImplementation(async (weekStart: string) => ({ weekStart, users: [alice()] }));
+    wrap(<><Refresh /><TeamTable week={WEEK} onOpenUser={noop} canEdit={false} onEdit={noop} /></>);
+    await cells('Alice');
+    api.getTeamReport.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await act(async () => { await refresh().catch(() => {}); });
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain("Couldn't refresh the team.");
+    expect(alert.compareDocumentPosition(screen.getByText('Alice')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Alice')).toBeTruthy();
   });
 
   it('shows the four goals as done / goal, the standups and the notes', async () => {

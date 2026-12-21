@@ -157,4 +157,17 @@ describe('useUnsavedGuard with query: true', () => {
     await waitFor(() => expect(dialogs()).toHaveLength(0));
     expect(router.state.location.search).toBe('?tab=b');
   });
+
+  it('a save that ends behind the question closes it: the move is dropped, and works when made again', async () => {
+    const router = await setup();
+    type();
+    await go(router, -1);
+    expect(dialogs()).toHaveLength(1);
+    await act(async () => { fireEvent.click(screen.getByText('Save')); }); // the post that was running lands
+    await waitFor(() => expect(dialogs()).toHaveLength(0));
+    expect(router.state.location.search).toBe('?tab=a');
+    await go(router, -1);
+    expect(dialogs()).toHaveLength(0);
+    expect(router.state.location.search).toBe('');
+  });
 });
