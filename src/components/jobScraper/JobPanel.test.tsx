@@ -432,6 +432,15 @@ describe('JobPanel on the Approved step', () => {
     },
   );
 
+  it('a sent-back job reloads as new without breaking the panel', async () => {
+    api.finalReview.mockImplementation(async () => { api.getScrapedJob.mockResolvedValue({ ...DETAIL, review: 'new' }); return { updated: 1 }; });
+    renderStep(true);
+    await screen.findByText('Backend Engineer');
+    fireEvent.click(screen.getByRole('button', { name: 'Send back' }));
+    expect(await screen.findByText('Sent back to To review')).toBeTruthy();
+    await waitFor(() => expect(onAdvance).toHaveBeenCalledTimes(1));
+  });
+
   it('for a manager, A moves it to To tailor and S skips it', async () => {
     renderStep(true);
     await screen.findByText('Backend Engineer');
