@@ -243,7 +243,9 @@ export type ProfileMetricsRow = {
 };
 
 /** A tailoring unit on the Profiles list: as the Profile tab reads it, without its draft and prompt text. */
-export type SetupUnit = { id: string; name: string; roles: PromptRole[]; hasTemplate: boolean; hasPrompt: boolean };
+export type SetupUnit = { id: string; name: string; roles: PromptRole[]; hasTemplate: boolean; hasPrompt: boolean;
+  /** Last saved change; null for an older profile without saved units, absent from an older server. */
+  editedAt?: string | null };
 
 /** Profiles list regions with top profiles (Account.region values); "Latam" is shown "LATAM". */
 export type TopRegion = 'US' | 'EU' | 'Latam';
