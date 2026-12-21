@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { STATUS_LABEL, standupClock, standupStatus, standupsDue } from './standup';
+import { dayStatus, STATUS_LABEL, standupClock, standupStatus, standupsDue } from './standup';
 
 const clock = { today: '2026-12-23', open: true };
 const closed = { ...clock, open: false };
@@ -68,5 +68,15 @@ describe('standupStatus', () => {
     expect(STATUS_LABEL).toEqual({
       posted: 'Posted', late: 'Posted late', due: 'Due now', later: 'Due 6 PM', missed: 'Missed', upcoming: 'Upcoming',
     });
+  });
+});
+
+describe('dayStatus', () => {
+  it('gives a Sunday no status unless a standup was posted', () => {
+    expect(dayStatus(day('2026-12-20'), clock)).toBeNull();
+    expect(dayStatus(day('2026-12-27'), clock)).toBeNull();
+    expect(dayStatus(day('2026-12-20', true), clock)).toBe('posted');
+    expect(dayStatus(day('2026-12-20', true, true), clock)).toBe('late');
+    expect(dayStatus(day('2026-12-22'), clock)).toBe('missed');
   });
 });
