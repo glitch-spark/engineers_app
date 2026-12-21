@@ -15,7 +15,7 @@ function coverageLine(c: ProfileReport['coverage']) {
   const base = c.headerBids == null ? `Job-level numbers cover ${c.rows} applications.`
     : c.rows > c.headerBids
       ? `Job-level numbers cover ${c.rows} applications; you counted ${c.headerBids} bids this period.`
-      : `Job-level numbers cover ${c.rows} of ${c.headerBids} bids (${c.headerBids ? `${Math.round((100 * c.rows) / c.headerBids)}%` : '—'}); typed self bids aren't tied to jobs.`;
+      : `Job-level numbers cover ${c.rows} of ${c.headerBids} bids (${c.headerBids ? `${Math.round((100 * c.rows) / c.headerBids)}%` : '—'}).`;
   const n = c.unmatchedInterviews ?? 0;
   return n > 0 ? `${base} ${n} interview${n === 1 ? '' : 's'} couldn't be tied to a job.` : base;
 }

@@ -10,6 +10,7 @@ import { EmptyState, ErrorState } from '../states';
 
 type Person = TeamToday['people'][number];
 const num = (n: number) => n.toLocaleString('en-US');
+const ofTarget = (done: number, target?: number | null) => (target == null ? num(done) : `${num(done)} of ${num(target)}`);
 const BADGE = { red: 'badge-danger', amber: 'badge-warning', green: 'badge-success' } as const;
 /** Person, status, bids, (to-dos,) pending; stacked on a phone. */
 const COLS = 'md:grid-cols-[minmax(7rem,1fr)_14rem_minmax(9rem,1.3fr)_6rem]';
@@ -101,6 +102,11 @@ export default function TeamList({ day, team, to }: { day: string; team: ReturnT
                   {!!target && (
                     <span aria-hidden="true" className="mt-1 block h-1.5 overflow-hidden rounded bg-zinc-100 dark:bg-zinc-800">
                       <span className={`block h-full ${bar}`} style={{ width: `${Math.min(100, (done / target) * 100)}%` }} />
+                    </span>
+                  )}
+                  {p.bids.self !== undefined && p.bids.bidder !== undefined && (
+                    <span className="mt-1 block text-xs text-muted">
+                      {' '}Self {ofTarget(p.bids.self, p.bids.selfTarget)} · Bidder {ofTarget(p.bids.bidder, p.bids.bidderTarget)}
                     </span>
                   )}
                 </span>

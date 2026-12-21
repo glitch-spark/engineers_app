@@ -167,6 +167,21 @@ describe('Home', () => {
     expect(api.getTeamToday).toHaveBeenCalledWith('2026-11-20');
   });
 
+  it('bids are the total, with own and bidder bids apart under it', async () => {
+    vi.mocked(api.getTeamToday).mockResolvedValue({ day: '2026-11-20', people: [
+      { ...people[0], bids: { done: 208, target: 220, self: 138, selfTarget: 150, bidder: 70, bidderTarget: 70 } },
+      { ...people[1], bids: { done: 46, target: 40, self: 6, selfTarget: null, bidder: 40, bidderTarget: 40 } },
+    ] } as never);
+    renderIt();
+    expect((await row(/Yuari/)).textContent).toMatch(/208 of 220.*Self 138 of 150.*Bidder 70 of 70/);
+    expect((await row(/Puma/)).textContent).toMatch(/46 of 40.*Self 6 · Bidder 40 of 40/);
+  });
+
+  it('a server that does not split the bids yet: only the total', async () => {
+    renderIt();
+    expect((await row(/Yuari/)).textContent).not.toMatch(/Self|Bidder/);
+  });
+
   it('with no to-dos on the team there is no To-dos column', async () => {
     vi.mocked(api.getTeamToday).mockResolvedValue({ day: '2026-11-20', people: people.map((p) => ({ ...p, todos: { done: 0, total: 0 } })) } as never);
     renderIt();

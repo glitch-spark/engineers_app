@@ -1541,7 +1541,8 @@ export interface TeamToday {
   people: {
     userId: string;
     name: string;
-    bids: { done: number; target: number | null };
+    /** `done`/`target` = own and bidder bids together; the parts are missing on an older server. */
+    bids: { done: number; target: number | null; self?: number; selfTarget?: number | null; bidder?: number; bidderTarget?: number | null };
     todos: { done: number; total: number };
     pending: number;
     /** red = something overdue, amber = behind on bids or to-dos for the day, green = otherwise. */
@@ -1597,7 +1598,7 @@ export interface InterviewRateRow {
   userId: string;
   name: string;
   image: string | null;
-  /** Self applies typed in followed-up daily plans + bidder bids from Bid Track (approved + pending). */
+  /** Self bids and bidder bids (approved + pending), both from Bid Track. */
   bids: number;
   selfBids: number;
   bidderBids: number;
