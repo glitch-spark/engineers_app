@@ -10,11 +10,11 @@ import Jobs, { defaultReviewDay } from './Jobs';
 const api = vi.hoisted(() => ({
   listJobDays: vi.fn(), syncJobs: vi.fn(), syncJobDay: vi.fn(), getScrapeDay: vi.fn(), getJobsSettings: vi.fn(), listAccounts: vi.fn(),
   listJobAppliesResumeModels: vi.fn(), previewJobSheet: vi.fn(), importJobSheet: vi.fn(), previewManualImport: vi.fn(), importManualJobs: vi.fn(),
-  getTeamFilters: vi.fn(), listDayJobs: vi.fn(), getBadSites: vi.fn(),
+  getTeamFilters: vi.fn(), listDayJobs: vi.fn(), getBadSites: vi.fn(), getReviewPlan: vi.fn(),
 }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const auth = vi.hoisted(() => ({ role: 'staff' }));
-vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }));
+vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1', role: auth.role } }) }));
 vi.mock('../components/jobScraper/ScraperControls', () => ({
   default: () => <p>scraper panel</p>,
 }));
@@ -86,6 +86,7 @@ beforeEach(() => {
   api.getJobsSettings.mockResolvedValue({ accountIds: ['a1'], minMatch: 80 });
   api.listAccounts.mockResolvedValue({ accounts: [{ _id: 'a1', name: 'Ana' }, { _id: 'a2', name: 'Raj' }] });
   api.listJobAppliesResumeModels.mockResolvedValue({ defaultId: 'haiku', models: [{ id: 'luna', label: 'GPT-6 Luna' }, { id: 'haiku', label: 'Claude Haiku 5.5' }] });
+  api.getReviewPlan.mockResolvedValue({ plan: null, available: 0 });
   api.getBadSites.mockResolvedValue({ sites: [{ site: 'dice.com', on: true }, { site: 'talent.com', on: false }] });
   api.getTeamFilters.mockResolvedValue({ filters: { band: 'unknown', workMode: 'remote' }, by: 'Puma', at: null, canEdit: true });
   // the To review count under the team's filters: 4 on the 7th, 1 on the 6th
@@ -185,6 +186,22 @@ describe('Jobs pipeline', () => {
     fireEvent.click(screen.getByRole('tab', { name: /^To review/ }));
     await screen.findByText('review body 2026-12-07');
     expect(screen.queryByRole('group', { name: 'Team filters' })).toBeNull();
+  });
+
+  it("the other steps' To review pill counts your own links while you have some left, like To review", async () => {
+    const plan = (left: number) => ({ plan: { startedBy: 'Puma', startedAt: null, unassigned: 3,
+      people: [{ id: 'u1', name: 'Me', number: 5, assigned: 5, done: 5 - left, left }] }, available: 8 });
+    api.getReviewPlan.mockResolvedValue(plan(2));
+    renderAt('/jobs?step=ready&day=2026-12-07');
+    await screen.findByText('table ready');
+    await waitFor(() => expect(api.listDayJobs.mock.calls.at(-1)![1]).toMatchObject({ assignee: 'me', review: 'new' }));
+    cleanup();
+    api.listDayJobs.mockClear();
+    api.getReviewPlan.mockResolvedValue(plan(0));
+    renderAt('/jobs?step=ready&day=2026-12-07');
+    await screen.findByText('table ready');
+    await waitFor(() => expect(api.listDayJobs).toHaveBeenCalled());
+    expect(api.listDayJobs.mock.calls.at(-1)![1].assignee).toBeUndefined();
   });
 
   it("a table step's To review pill is the day on screen, not the newest day with work", async () => {
