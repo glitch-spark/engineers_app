@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { Link, RouterProvider, createMemoryRouter, useSearchParams } from 'react-router-dom';
-import { LeaveGuardProvider, useUnsavedGuard } from './LeaveGuard';
+import { LeaveGuardProvider, SAVED, useUnsavedGuard } from './LeaveGuard';
 
 afterEach(cleanup);
 
@@ -17,10 +17,10 @@ globalThis.Request = class extends NodeRequest {
   }
 } as typeof Request;
 
-function Editor() {
+function Editor({ query = false }: { query?: boolean }) {
   const [text, setText] = useState('');
   const [, setParams] = useSearchParams();
-  useUnsavedGuard(text !== '');
+  useUnsavedGuard(text !== '', { query });
   return (
     <>
       <label htmlFor="t">Prompt</label>
@@ -28,6 +28,8 @@ function Editor() {
       <button type="button" onClick={() => setText('')}>Save</button>
       <button type="button" onClick={() => setParams({ tab: 'b' })}>Other tab</button>
       <Link to="/other">Other page</Link>
+      <Link to="/edit?tab=a">Same place</Link>
+      <Link to="/edit?tab=b" state={SAVED}>After a save</Link>
     </>
   );
 }
@@ -80,5 +82,79 @@ describe('LeaveGuardProvider + useUnsavedGuard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(screen.getByRole('link', { name: 'Other page' }));
     expect(router.state.location.pathname).toBe('/other');
+  });
+});
+
+describe('useUnsavedGuard with query: true', () => {
+  const setup = async () => {
+    const router = createMemoryRouter(
+      [{ path: '*', element: <LeaveGuardProvider><Editor query /></LeaveGuardProvider> }],
+      { initialEntries: ['/edit', '/edit?tab=a', '/edit?tab=c'], initialIndex: 1 },
+    );
+    render(<RouterProvider router={router} />);
+    return router;
+  };
+  const type = () => fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'draft' } });
+  const dialogs = () => screen.queryAllByRole('dialog', { name: 'Leave without saving?' });
+  const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+  const go = (router: { navigate: (n: number) => Promise<void> }, n: number) => act(async () => { void router.navigate(n); });
+
+  it.each([[-1, ''], [1, '?tab=c']])('asks before history moves by %i; Cancel keeps text and URL, Discard goes', async (n, search) => {
+    const router = await setup();
+    type();
+    await go(router, n);
+    expect(dialogs()).toHaveLength(1);
+    await press('Cancel');
+    expect(router.state.location.search).toBe('?tab=a');
+    expect((screen.getByLabelText('Prompt') as HTMLInputElement).value).toBe('draft');
+    await waitFor(() => expect(dialogs()).toHaveLength(0));
+    await go(router, n);
+    await press('Discard changes');
+    expect(router.state.location.search).toBe(search);
+  });
+
+  it('several Back presses show one dialog, and one answer ends it', async () => {
+    const router = await setup();
+    type();
+    await go(router, -1);
+    await go(router, -1);
+    expect(dialogs()).toHaveLength(1);
+    await press('Cancel');
+    await waitFor(() => expect(dialogs()).toHaveLength(0));
+    expect(router.state.location.search).toBe('?tab=a');
+  });
+
+  it('asks nothing when nothing is typed, or the URL stays the same', async () => {
+    const router = await setup();
+    await go(router, -1);
+    expect(router.state.location.search).toBe('');
+    await go(router, 1);
+    type();
+    await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Same place' })); });
+    expect(dialogs()).toHaveLength(0);
+  });
+
+  it('a move after a save passes, but Back to it later asks', async () => {
+    const router = await setup();
+    type();
+    await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'After a save' })); });
+    expect(dialogs()).toHaveLength(0);
+    expect(router.state.location.search).toBe('?tab=b');
+    await press('Save');
+    await press('Other tab');
+    await act(async () => { void router.navigate('/edit?tab=d'); });
+    type();
+    await go(router, -2);
+    expect(dialogs()).toHaveLength(1);
+  });
+
+  it('a save that moves on while the question is open closes it', async () => {
+    const router = await setup();
+    type();
+    await go(router, -1);
+    expect(dialogs()).toHaveLength(1);
+    await act(async () => { void router.navigate('/edit?tab=b', { state: SAVED }); });
+    await waitFor(() => expect(dialogs()).toHaveLength(0));
+    expect(router.state.location.search).toBe('?tab=b');
   });
 });

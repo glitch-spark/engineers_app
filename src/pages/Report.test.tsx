@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createMemoryRouter, Link, MemoryRouter, RouterProvider, useLocation } from 'react-router-dom';
+import { createMemoryRouter, Link, RouterProvider, useLocation } from 'react-router-dom';
 import type { ComponentProps } from 'react';
 import useSWR, { SWRConfig } from 'swr';
 import * as api from '../api/endpoints';
@@ -60,12 +60,24 @@ afterEach(() => {
   grid.real = false;
 });
 
-const open = (url: string) =>
-  render(
-    <SWRConfig value={{ provider: () => new Map() }}>
-      <MemoryRouter initialEntries={[url]}><Report /><Url /></MemoryRouter>
-    </SWRConfig>,
-  );
+// As in LeaveGuard.test: a data router makes a Request per move, and Node's takes no jsdom AbortSignal.
+const NodeRequest = globalThis.Request;
+globalThis.Request = class extends NodeRequest {
+  constructor(input: RequestInfo | URL, { signal: _signal, ...init }: RequestInit = {}) { super(input, init); }
+} as typeof Request;
+
+/** The page as the app mounts it: a data router, and the guard that asks before unsaved work is lost. */
+const app = (router: ReturnType<typeof createMemoryRouter>) => <RouterProvider router={router} />;
+const routerAt = (...urls: string[]) => createMemoryRouter([
+  { path: '/plans', element: <LeaveGuardProvider><Report /><Url /><Link to="/plans">Plans</Link><Link to="/home">Home</Link></LeaveGuardProvider> },
+  { path: '/home', element: <p>home page</p> },
+], { initialEntries: urls });
+/** Opens the last url; the others are behind it. */
+const open = (...urls: string[]) => {
+  const router = routerAt(...urls);
+  render(<SWRConfig value={{ provider: () => new Map() }}>{app(router)}</SWRConfig>);
+  return router;
+};
 function Url() {
   const { search } = useLocation();
   return <output data-testid="url">{search}</output>;
@@ -76,9 +88,9 @@ const isCurrent = (name: string) => link(name).getAttribute('aria-current') === 
 const click = (el: HTMLElement) => act(async () => { fireEvent.click(el); });
 
 const question = () => screen.queryByRole('dialog', { name: 'Leave without saving?' });
-const answer = async (choice: 'Cancel' | 'Leave', text = 'Your changes to this week will be lost.') => {
+const answer = async (choice: 'Cancel' | 'Discard changes') => {
   const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' });
-  expect(dialog.textContent).toContain(text);
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
   fireEvent.click(within(dialog).getByRole('button', { name: choice }));
   await waitFor(() => expect(question()).toBeNull());
 };
@@ -259,8 +271,6 @@ describe('Report days', () => {
 });
 
 describe('Report unsaved text', () => {
-  const LOST = 'What you typed in this standup will be lost.';
-
   it('on Daily: tab, day, week and Mine / Team ask once; Cancel keeps the text', async () => {
     serve();
     open('/plans?tab=daily');
@@ -268,12 +278,12 @@ describe('Report unsaved text', () => {
     const before = query();
     for (const el of [link('Weekly'), day('Tue'), screen.getByRole('button', { name: 'Previous week' }), link('Team')]) {
       fireEvent.click(el);
-      await answer('Cancel', LOST);
+      await answer('Cancel');
       expect(standup()).toContain('my text');
       expect(query()).toEqual(before);
     }
     fireEvent.click(day('Tue'));
-    await answer('Leave', LOST);
+    await answer('Discard changes');
     expect(await screen.findByRole('heading', { name: 'Tue, Dec 22 standup' })).toBeTruthy();
     await click(link('Weekly')); // nothing typed here
     expect(question()).toBeNull();
@@ -317,7 +327,7 @@ describe('Report unsaved text', () => {
     open('/plans');
     fireEvent.change(await screen.findByLabelText('Bids planned for Thu, Dec 24'), { target: { value: '77' } });
     fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
-    await answer('Leave');
+    await answer('Discard changes');
     expect(screen.getByText('Week Dec 28, 2026 – Jan 2, 2027')).toBeTruthy();
     expect((screen.getByLabelText('Bids planned for Thu, Dec 24') as HTMLInputElement).value).toBe('');
     await click(link('Daily'));
@@ -325,16 +335,8 @@ describe('Report unsaved text', () => {
   });
 
   it('leaving for another page asks once, and staying keeps the text', async () => {
-    const NodeRequest = globalThis.Request; // as in LeaveGuard.test: jsdom's AbortSignal is not the one Node's Request takes
-    vi.stubGlobal('Request', class extends NodeRequest {
-      constructor(input: RequestInfo | URL, { signal: _signal, ...init }: RequestInit = {}) { super(input, init); }
-    });
     serve();
-    const router = createMemoryRouter([
-      { path: '/plans', element: <LeaveGuardProvider><Report /><Link to="/home">Home</Link></LeaveGuardProvider> },
-      { path: '/home', element: <p>home page</p> },
-    ], { initialEntries: ['/home', '/plans?tab=daily'] });
-    render(<SWRConfig value={{ provider: () => new Map() }}><RouterProvider router={router} /></SWRConfig>);
+    const router = open('/home', '/plans?tab=daily');
     await typeStandup();
     for (const leave of [() => fireEvent.click(link('Home')), () => void router.navigate(-1)]) {
       await act(async () => leave());
@@ -344,10 +346,57 @@ describe('Report unsaved text', () => {
       expect(standup()).toContain('my text');
     }
     fireEvent.click(link('Weekly'));
-    await answer('Leave', LOST);
+    await answer('Discard changes');
     await waitFor(() => expect(router.state.location.search).toBe('?week=2026-12-21'));
     expect(question()).toBeNull();
-    vi.unstubAllGlobals();
+  });
+
+  it('Back, Forward and the "Plans" link ask once; Cancel keeps text and URL, Discard goes', async () => {
+    serve();
+    const router = open('/plans?day=2026-12-21');
+    await click(day('Tue'));
+    await click(day('Wed'));
+    await act(async () => { void router.navigate(-1); });
+    expect(picked()).toMatch(/^Tue/); // nothing typed: nothing asked
+    expect(question()).toBeNull();
+    await typeStandup();
+    const before = query();
+    const moves = [() => void router.navigate(-1), () => void router.navigate(1), () => fireEvent.click(link('Plans'))];
+    for (const leave of moves) {
+      await act(async () => leave());
+      await answer('Cancel');
+      expect(standup()).toContain('my text');
+      expect(query()).toEqual(before);
+    }
+    await act(async () => { void router.navigate(-1); });
+    await answer('Discard changes');
+    await waitFor(() => expect(picked()).toMatch(/^Mon/));
+    await typeStandup();
+    await act(async () => { void router.navigate(1); });
+    await answer('Discard changes');
+    await waitFor(() => expect(picked()).toMatch(/^Tue/));
+    await typeStandup();
+    fireEvent.click(link('Plans'));
+    await answer('Discard changes');
+    await waitFor(() => expect(isCurrent('Weekly')).toBe(true));
+    expect(question()).toBeNull();
+  });
+
+  it('the "Plans" link to the URL already shown keeps typed bids, also after a week has ended', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(new Date('2026-12-28T05:59:30Z')); // Sunday, just before midnight in Chicago
+    serve();
+    open('/plans');
+    const note = () => screen.findByLabelText("Notes on this week's goals") as Promise<HTMLTextAreaElement>;
+    fireEvent.change(await note(), { target: { value: 'my note' } });
+    act(() => { vi.advanceTimersByTime(60_000); });
+    await click(link('Plans'));
+    expect(question()).toBeNull();
+    expect((await note()).value).toContain('my note');
+    fireEvent.click(screen.getByRole('button', { name: 'This week' }));
+    await answer('Discard changes');
+    await waitFor(() => expect(screen.getByText('Week Dec 28, 2026 – Jan 2, 2027')).toBeTruthy());
   });
 
   it('after a post the page asks nothing and the day reads Posted', async () => {
@@ -449,14 +498,14 @@ describe('Report setup grid with unsaved edits', () => {
     expect(native).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
-    await answer('Leave');
+    await answer('Discard changes');
     expect(await screen.findByText('grid 2026-11-16')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'edit' }));
     const cancel = screen.getByRole('button', { name: 'Cancel goals' });
     cancel.focus(); // as a real click does
     fireEvent.click(cancel);
-    await answer('Leave');
+    await answer('Discard changes');
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Set weekly goals' })));
   });
 
@@ -466,7 +515,7 @@ describe('Report setup grid with unsaved edits', () => {
     open('/plans?view=setup');
     fireEvent.click(screen.getByRole('button', { name: 'edit' }));
     fireEvent.click(link('Daily'));
-    await answer('Leave');
+    await answer('Discard changes');
     expect(query()).toEqual({ tab: 'daily', week: '2026-12-21' });
     expect(await screen.findByRole('heading', { name: 'Wed, Dec 23 standups' })).toBeTruthy();
   });
@@ -520,7 +569,7 @@ describe('Report person page', () => {
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
         {keys.map((k) => <View key={k} k={k} />)}
-        <MemoryRouter initialEntries={['/plans']}><Report /></MemoryRouter>
+        {app(routerAt('/plans'))}
       </SWRConfig>,
     );
     await screen.findByLabelText('Bids planned for Tue, Dec 15');

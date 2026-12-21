@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import useSWR, { useSWRConfig } from 'swr';
 import PageHeader from '../components/PageHeader';
@@ -10,8 +10,8 @@ import TeamStandups from '../components/report/TeamStandups';
 import TeamTable from '../components/report/TeamTable';
 import WeekGoalStrip from '../components/report/WeekGoalStrip';
 import WeekStepper from '../components/WeekStepper';
+import { SAVED, useUnsavedGuard } from '../components/LeaveGuard';
 import { ErrorState, InlineError } from '../components/states';
-import { useConfirmDialog } from '../components/useConfirmDialog';
 import { inertWhile } from '../lib/motion';
 import { useAuth } from '../auth/useAuth';
 import * as api from '../api/endpoints';
@@ -31,16 +31,19 @@ export default function ReportPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const [params] = useSearchParams();
-  const { key } = useLocation();
+  const { key, search: query } = useLocation();
   const navigate = useNavigate();
   const { mutate } = useSWRConfig();
-  const [confirm, confirmDialog] = useConfirmDialog();
   const clock = useStandupClock();
 
-  // The date a URL without a week or day stands for. Read when the URL changes, never at midnight: that would switch
-  // the day or week under someone typing.
-  const [start, setStart] = useState({ key, today: clock.today });
-  if (start.key !== key) setStart({ key, today: standupClock().today });
+  // Whichever form is open reports here: every change of the URL then asks first, Back and links included.
+  const [dirty, setDirty] = useState(false);
+  useUnsavedGuard(dirty, { query: true });
+
+  // The date a URL without a week or day stands for. Read on every move, never at midnight, nor when a link leads to the
+  // URL already shown (which asks nothing): that would switch the day or week under someone typing.
+  const [start, setStart] = useState({ key, query, today: clock.today });
+  if (start.key !== key) setStart({ key, query, today: dirty && start.query === query ? start.today : standupClock().today });
 
   const dateOf = (name: string) => (parseDateParam(params.get(name)) ? params.get(name) : null);
   const dayParam = dateOf('day');
@@ -54,9 +57,6 @@ export default function ReportPage() {
   });
   const setup = isAdmin && teamView && view === 'setup';
 
-  // Whichever form is open reports here; every move inside the page goes through `go`, which asks before it is lost.
-  // Leaving for another page is guarded by the forms themselves (useUnsavedGuard).
-  const [dirty, setDirty] = useState(false);
   const search = (patch: Patch) => {
     const next = new URLSearchParams(params);
     // The shown tab and week are written out: a move must not fall back on another week once midnight has passed.
@@ -66,28 +66,13 @@ export default function ReportPage() {
     }
     return `?${next}`;
   };
-  const move = (patch: Patch) => navigate({ search: search(patch) });
-  const go = (patch: Patch) => {
-    if (!dirty) return move(patch);
-    void confirm({
-      title: 'Leave without saving?',
-      body: tab === 'daily' ? 'What you typed in this standup will be lost.' : 'Your changes to this week will be lost.',
-      confirmLabel: 'Leave',
-      tone: 'danger',
-    }).then((ok) => { if (ok) move(patch); });
-  };
-  /** A link to another part of the page. The part already shown goes nowhere: nothing is lost, so nothing is asked. */
+  const go = (patch: Patch, state?: typeof SAVED) => navigate({ search: search(patch) }, { state });
+  /** A link to another part of the page; the part already shown keeps its URL, so nothing is lost or asked. */
   const linkTo = (patch: Patch, current = false) => ({
-    to: { search: search(current ? {} : patch) },
+    to: { search: current ? query : search(patch) },
     'aria-current': current ? 'page' as const : undefined,
-    onClick: (e: MouseEvent) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // opens elsewhere: this page stays
-      if (!current && !dirty) return;
-      e.preventDefault();
-      if (!current) go(patch);
-    },
   });
-  const goWeek = (to: string | null) => go({ week: to, day: null });
+  const goWeek = (to: string) => go({ week: to, day: null });
   const openDay = (date: string) => go({ tab: 'daily', day: date });
   // Switching tabs keeps the week, the person and Mine / Team, but not the goal inputs.
   const tabLink = (to: 'weekly' | 'daily') =>
@@ -154,7 +139,7 @@ export default function ReportPage() {
           week={week}
           onDirtyChange={setDirty}
           onCancel={() => go({ view: null })}
-          onSaved={() => move({ view: null })}
+          onSaved={() => go({ view: null }, SAVED)}
         />
       );
     }
@@ -212,7 +197,7 @@ export default function ReportPage() {
           onPrev={() => goWeek(addDays(week, -7))}
           onNext={() => goWeek(addDays(week, 7))}
           canNext={week <= thisWeek}
-          onThisWeek={week !== thisWeek ? () => goWeek(null) : undefined}
+          onThisWeek={week !== thisWeek ? () => goWeek(thisWeek) : undefined}
           loading={!teamView && weekStale}
         />
         {setup || viewUser ? (
@@ -230,7 +215,6 @@ export default function ReportPage() {
       </div>
 
       {tab === 'daily' ? daily() : weekly()}
-      {confirmDialog}
     </div>
   );
 }
