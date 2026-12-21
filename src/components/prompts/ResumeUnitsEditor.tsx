@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Plus, Star, Trash2, X } from 'lucide-react';
 import type { PromptRole, ResumePrompt } from '../../api/endpoints';
 import Button from '../Button';
@@ -46,6 +46,7 @@ export default function ResumeUnitsEditor({
   onChange,
   dirtyIds,
   errors,
+  initialUnitId,
 }: {
   prompts: ResumePrompt[];
   defaultId: string;
@@ -54,6 +55,8 @@ export default function ResumeUnitsEditor({
   dirtyIds: Set<string>;
   /** What's wrong with each unit's name (id → message). */
   errors: Record<string, string>;
+  /** The unit to open (from a link); one that isn't there leaves the first one open. */
+  initialUnitId?: string;
 }) {
   const [selectedId, setSelectedId] = useState(prompts[0]?.id ?? '');
   const [lastIndex, setLastIndex] = useState(0);
@@ -71,6 +74,15 @@ export default function ResumeUnitsEditor({
       setFocusName(false);
     }
   }, [focusName, current?.id]);
+
+  // Also when it changes: the editor stays mounted while a link on another tab points at a unit.
+  useLayoutEffect(() => {
+    const i = prompts.findIndex((p) => p.id === initialUnitId);
+    if (i < 0) return;
+    setSelectedId(prompts[i].id);
+    setLastIndex(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialUnitId]);
 
   if (!current) return null;
   const isDefault = current.id === defaultId;

@@ -2,24 +2,22 @@ import { useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import type { Experience, Project } from '../../api/endpoints';
-import { notify } from '../../lib/notify';
 import {
   MAX_COMPANIES, MAX_PROJECTS_PER_COMPANY, emptyExperience, emptyProject, experienceLimitError, experienceMissingKeyError, moveItem, recordsDirty,
 } from '../../lib/profileRecords';
 import { EmptyState } from '../states';
-import { ROW_FOCUS, RowActions, SaveBar, TagsField, TextField, useFocusAfterRemove, useFollowSaved, useUnsavedGuard } from './recordFields';
+import { ROW_FOCUS, RowActions, TagsField, TextField, useFocusAfterRemove, useFollowSaved } from './recordFields';
+import { useSaveSection } from './ProfileSave';
 
-/** The profile's work history for interview prep: companies, each with projects. Saved as one list. */
+/** The profile's work history for interview prep: companies, each with projects. Saved as one list by the page's save bar. */
 export default function ExperienceEditor({ accountId, saved, onSaved }: {
   accountId: string; saved: Experience[]; onSaved: (list: Experience[]) => void;
 }) {
   const [draft, setDraft] = useState<Experience[]>(saved);
-  const [saving, setSaving] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   const focusAfterRemove = useFocusAfterRemove(sectionRef);
   const dirty = useMemo(() => recordsDirty(saved, draft), [saved, draft]);
   const limitError = experienceLimitError(draft) ?? experienceMissingKeyError(draft);
-  useUnsavedGuard(dirty);
   useFollowSaved(saved, dirty, setDraft);
 
   const patch = (i: number, change: Partial<Experience>) =>
@@ -27,29 +25,23 @@ export default function ExperienceEditor({ accountId, saved, onSaved }: {
   const patchProject = (i: number, k: number, change: Partial<Project>) =>
     patch(i, { projects: draft[i].projects.map((p, j) => (j === k ? { ...p, ...change } : p)) });
 
-  async function save() {
-    if (limitError || saving) return;
-    setSaving(true);
-    try {
+  useSaveSection('experience', {
+    label: 'Experience',
+    dirty,
+    error: limitError,
+    discard: () => setDraft(saved),
+    save: async () => {
       const res = await api.saveExperience(accountId, draft);
-      setDraft(res.experiences);
+      setDraft((now) => (now === draft ? res.experiences : now)); // what was typed while it saved stays
       onSaved(res.experiences);
-      notify.success('Experience saved');
-    } catch (err) {
-      notify.error(err, "Couldn't save the experience");
-    } finally {
-      setSaving(false);
-    }
-  }
+    },
+  });
 
   return (
     <section ref={sectionRef} className="panel space-y-4 p-6" aria-labelledby="experience-title">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 id="experience-title" className="card-title">Experience</h2>
-          <p className="text-xs text-muted">Companies and projects used to prepare interview answers (up to {MAX_COMPANIES} companies).</p>
-        </div>
-        <SaveBar dirty={dirty} saving={saving} onSave={() => void save()} error={limitError} />
+      <div>
+        <h2 id="experience-title" className="card-title">Experience</h2>
+        <p className="text-xs text-muted">Companies and projects used to prepare interview answers (up to {MAX_COMPANIES} companies).</p>
       </div>
 
       {draft.length === 0 && (

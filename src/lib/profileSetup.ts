@@ -1,16 +1,19 @@
-// Profile page → Profile tab: what a profile has set up (fixed resumes, tailoring units) and whether its prompts
+// Profile page: what a profile has set up (fixed resumes, tailoring units) and whether its prompts
 // have unsaved edits. Type-only imports, so Node's test runner loads this file as is (tests/profileSetup.test.mjs).
 import type { Experience, PromptRole, ResumePrompt, Story } from '../api/endpoints';
 
 export const MAX_PROMPT_NAME = 60;
 
-/** The profile as `GET /accounts/{id}` returns it, as far as the Profile tab reads it. */
+/** The profile as `GET /accounts/{id}` returns it, as far as the page reads it. */
 export type ProfileDoc = {
   _id?: string;
+  createdBy?: string | null;
+  createdAt?: string;
   name?: string | null;
   country?: string | null;
   region?: string | null;
   archived?: boolean | null;
+  showInGenerate?: boolean | null;
   resumes?: unknown[] | null;
   resumePromptBody?: string | null;
   styleTemplate?: string | null;

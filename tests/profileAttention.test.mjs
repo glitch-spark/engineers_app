@@ -58,9 +58,9 @@ test('pass rate 15 points apart with 5 decided rounds', () => {
 
 test('tailor score 5 points apart with 5 scored resumes', () => {
   const up = attentionLines(undefined, { this: stats({ tailorScore: { avg: 80, n: 5 } }), peers: null }, stats());
-  assert.deepEqual(texts(up), ['up Tailor score 80, above all profiles (75)']);
+  assert.deepEqual(texts(up), ['up Resume score 80, above all profiles (75)']);
   const peersOnly = attentionLines(undefined, { this: stats({ tailorScore: { avg: 70, n: 9 } }), peers: stats() }, null);
-  assert.deepEqual(texts(peersOnly), ['down Tailor score 70, below your other profiles (75)']);
+  assert.deepEqual(texts(peersOnly), ['down Resume score 70, below your other profiles (75)']);
   assert.deepEqual(attentionLines(undefined, { this: stats({ tailorScore: { avg: 99, n: 4 } }), peers: null }, stats()), []);
 });
 

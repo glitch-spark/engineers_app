@@ -55,6 +55,12 @@ describe('presetOptions', () => {
     expect(opts[1].label).toBe('Next week');
   });
 
+  it('offers Last 30 days only when asked: 30 days ending today', () => {
+    expect(rangeFor('last_30_days', '2026-12-21')).toEqual({ from: '2026-11-22', to: '2026-12-21' });
+    expect(presetOptions().map((o) => o.value)).not.toContain('last_30_days');
+    expect(presetOptions({ before: ['last_30_days'] })[1]).toEqual({ value: 'last_30_days', label: 'Last 30 days' });
+  });
+
   it('puts `after` items after This year and before Custom', () => {
     const opts = presetOptions({ after: ['today', 'yesterday'] });
     expect(opts.map((o) => o.value)).toEqual([

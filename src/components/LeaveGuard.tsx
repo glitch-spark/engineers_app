@@ -5,7 +5,7 @@ import { useConfirmDialog } from './useConfirmDialog';
 /** `query`: also ask about query-string changes; undefined: nothing unsaved. */
 type Register = (id: string, query: boolean | undefined) => void;
 
-/** Navigation state for a move that follows a successful save: the form may still count as unsaved for a moment. */
+/** Navigation state for a move that follows a successful save (or delete): the form may still count as unsaved for a moment. */
 export const SAVED = { saved: true };
 
 const LeaveGuardContext = createContext<Register | null>(null);
@@ -42,10 +42,10 @@ export function LeaveGuardProvider({ children }: { children: ReactNode }) {
 
 function RouteBlocker({ active, query }: { active: boolean; query: boolean }) {
   const blocker = useBlocker(({ currentLocation, nextLocation, historyAction }) => {
-    if (currentLocation.pathname !== nextLocation.pathname) return active;
     // Going back to an entry that once followed a save is a new move: it asks.
-    const saved = historyAction !== 'POP' && !!nextLocation.state?.saved;
-    return query && !saved && currentLocation.search !== nextLocation.search;
+    if (historyAction !== 'POP' && nextLocation.state?.saved) return false;
+    if (currentLocation.pathname !== nextLocation.pathname) return active;
+    return query && currentLocation.search !== nextLocation.search;
   });
   const [confirm, dialog, dismiss] = useConfirmDialog();
   const asking = useRef(false);

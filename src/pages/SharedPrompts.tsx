@@ -16,7 +16,7 @@ export default function SharedPromptsPage() {
     <div className="space-y-6">
       <PageHeader title="Shared prompts" backTo="/accounts" />
       <p className="text-sm text-muted">
-        Defaults for every one of your profiles. A profile overrides them on its own Prompts tab.
+        Defaults for every one of your profiles. A profile overrides them on its own Resumes and prompts tab.
       </p>
 
       <GlobalPromptsCard />
@@ -27,15 +27,15 @@ export default function SharedPromptsPage() {
 const SECTIONS = [
   {
     title: 'Resume generating prompt — global',
-    desc: 'Default content prompt for every profile. A profile can override this on its Prompts tab.',
+    desc: 'Default content prompt for every profile. A profile can override this on its Resumes and prompts tab.',
   },
   {
     title: 'Screening Q&A answering prompt — global',
-    desc: 'Default screening-answer prompt for every profile. A profile can override this on its Prompts tab.',
+    desc: 'Default screening-answer prompt for every profile. A profile can override this on its Resumes and prompts tab.',
   },
   {
     title: 'Cover letter prompt — global',
-    desc: 'Default cover-letter prompt used when "Also generate a cover letter" is checked at submit time. A profile can override this on its Prompts tab.',
+    desc: 'Default cover-letter prompt used when "Also generate a cover letter" is checked at submit time. A profile can override this on its Resumes and prompts tab.',
   },
 ];
 

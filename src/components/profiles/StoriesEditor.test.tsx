@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { emptyStory } from '../../lib/profileRecords';
 
 vi.mock('../../api/endpoints', () => ({ saveStories: vi.fn() }));
 
+import * as api from '../../api/endpoints';
+import { ProfileSaveProvider } from './ProfileSave';
 import StoriesEditor from './StoriesEditor';
 
 afterEach(cleanup);
@@ -36,5 +38,18 @@ describe('StoriesEditor rows', () => {
     fireEvent.click(remove);
     expect(screen.queryByRole('heading', { name: 'First' })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Story 1' }));
+  });
+});
+
+describe('StoriesEditor saving', () => {
+  it('has no Save of its own: the page bar saves the stories, or says why it can\'t', async () => {
+    vi.mocked(api.saveStories).mockImplementation(async (_id, stories) => ({ stories }));
+    const onSaved = vi.fn();
+    render(<ProfileSaveProvider><StoriesEditor accountId="a1" saved={[{ ...emptyStory(), title: 'First' }]} onSaved={onSaved} /></ProfileSaveProvider>);
+    expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Second' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(vi.mocked(api.saveStories).mock.calls[0][1][0].title).toBe('Second');
   });
 });

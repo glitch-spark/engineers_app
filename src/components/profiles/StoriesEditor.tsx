@@ -2,50 +2,42 @@ import { useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import * as api from '../../api/endpoints';
 import type { Story } from '../../api/endpoints';
-import { notify } from '../../lib/notify';
 import { MAX_STORIES, STORY_COMPETENCIES, emptyStory, moveItem, recordsDirty, storyLimitError, storyMissingKeyError } from '../../lib/profileRecords';
 import { EmptyState } from '../states';
-import { ROW_FOCUS, RowActions, SaveBar, TextField, useFocusAfterRemove, useFollowSaved, useUnsavedGuard } from './recordFields';
+import { ROW_FOCUS, RowActions, TextField, useFocusAfterRemove, useFollowSaved } from './recordFields';
+import { useSaveSection } from './ProfileSave';
 
-/** Behavioural interview stories (situation / action / result / lesson), tagged by competency. Saved as one list. */
+/** Behavioural interview stories (situation / action / result / lesson), tagged by competency. Saved as one list by the page's save bar. */
 export default function StoriesEditor({ accountId, saved, onSaved }: {
   accountId: string; saved: Story[]; onSaved: (list: Story[]) => void;
 }) {
   const [draft, setDraft] = useState<Story[]>(saved);
-  const [saving, setSaving] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   const focusAfterRemove = useFocusAfterRemove(sectionRef);
   const dirty = useMemo(() => recordsDirty(saved, draft), [saved, draft]);
   const limitError = storyLimitError(draft) ?? storyMissingKeyError(draft);
-  useUnsavedGuard(dirty);
   useFollowSaved(saved, dirty, setDraft);
 
   const patch = (i: number, change: Partial<Story>) =>
     setDraft((d) => d.map((s, j) => (j === i ? { ...s, ...change } : s)));
 
-  async function save() {
-    if (limitError || saving) return;
-    setSaving(true);
-    try {
+  useSaveSection('stories', {
+    label: 'Stories',
+    dirty,
+    error: limitError,
+    discard: () => setDraft(saved),
+    save: async () => {
       const res = await api.saveStories(accountId, draft);
-      setDraft(res.stories);
+      setDraft((now) => (now === draft ? res.stories : now)); // what was typed while it saved stays
       onSaved(res.stories);
-      notify.success('Stories saved');
-    } catch (err) {
-      notify.error(err, "Couldn't save the stories");
-    } finally {
-      setSaving(false);
-    }
-  }
+    },
+  });
 
   return (
     <section ref={sectionRef} className="panel space-y-4 p-6" aria-labelledby="stories-title">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 id="stories-title" className="card-title">Stories</h2>
-          <p className="text-xs text-muted">Behavioural stories to reuse in interviews (up to {MAX_STORIES}).</p>
-        </div>
-        <SaveBar dirty={dirty} saving={saving} onSave={() => void save()} error={limitError} />
+      <div>
+        <h2 id="stories-title" className="card-title">Stories</h2>
+        <p className="text-xs text-muted">Behavioural stories to reuse in interviews (up to {MAX_STORIES}).</p>
       </div>
 
       {draft.length === 0 && (
