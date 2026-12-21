@@ -129,4 +129,16 @@ describe('BadSitesFilter', () => {
     await waitFor(() => expect(api.getBadSites).toHaveBeenCalledTimes(2));
     expect((screen.getByRole('checkbox', { name: /dice\.com/ }) as HTMLInputElement).checked).toBe(true);
   });
+
+  it('locked: shows the ticked sites read only, with no add or remove', async () => {
+    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><BadSitesFilter locked="Change these on To review" onChanged={vi.fn()} /></SWRConfig>);
+    await openIt();
+    expect(screen.getByText('Change these on To review')).toBeTruthy();
+    const careerjet = screen.getByRole('checkbox', { name: 'careerjet.com' }) as HTMLInputElement;
+    expect(careerjet.checked).toBe(true);
+    expect(careerjet.matches(':disabled')).toBe(true);
+    expect(screen.queryByLabelText('Add a site')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
+  });
 });
+

@@ -10,7 +10,7 @@ import Jobs, { defaultReviewDay } from './Jobs';
 const api = vi.hoisted(() => ({
   listJobDays: vi.fn(), syncJobs: vi.fn(), syncJobDay: vi.fn(), getScrapeDay: vi.fn(), getJobsSettings: vi.fn(), listAccounts: vi.fn(),
   listJobAppliesResumeModels: vi.fn(), previewJobSheet: vi.fn(), importJobSheet: vi.fn(), previewManualImport: vi.fn(), importManualJobs: vi.fn(),
-  getTeamFilters: vi.fn(), listDayJobs: vi.fn(),
+  getTeamFilters: vi.fn(), listDayJobs: vi.fn(), getBadSites: vi.fn(),
 }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const auth = vi.hoisted(() => ({ role: 'staff' }));
@@ -86,6 +86,7 @@ beforeEach(() => {
   api.getJobsSettings.mockResolvedValue({ accountIds: ['a1'], minMatch: 80 });
   api.listAccounts.mockResolvedValue({ accounts: [{ _id: 'a1', name: 'Ana' }, { _id: 'a2', name: 'Raj' }] });
   api.listJobAppliesResumeModels.mockResolvedValue({ defaultId: 'haiku', models: [{ id: 'luna', label: 'GPT-6 Luna' }, { id: 'haiku', label: 'Claude Haiku 5.5' }] });
+  api.getBadSites.mockResolvedValue({ sites: [{ site: 'dice.com', on: true }, { site: 'talent.com', on: false }] });
   api.getTeamFilters.mockResolvedValue({ filters: { band: 'unknown', workMode: 'remote' }, by: 'Puma', at: null, canEdit: true });
   // the To review count under the team's filters: 4 on the 7th, 1 on the 6th
   api.listDayJobs.mockImplementation(async (d: string) => ({
@@ -167,6 +168,23 @@ describe('Jobs pipeline', () => {
     fireEvent.click(screen.getByRole('tab', { name: /^Approved/ }));
     await screen.findByText('approved body 2026-12-07');
     expect(screen.getByRole('tab', { name: /^To review 4$/ })).toBeTruthy();
+  });
+
+  it("every step but To review shows the team's filters, locked, so the To review count can be read", async () => {
+    renderAt('/jobs?step=ready&day=2026-12-07');
+    await screen.findByText('table ready');
+    const row = await screen.findByRole('group', { name: 'Team filters' });
+    expect(within(row).getByText(/set on To review/)).toBeTruthy();
+    expect(within(row).getByRole('button', { name: /^Size: Unknown/ })).toBeTruthy();
+    expect(within(row).getByRole('button', { name: /^Work mode: Remote/ })).toBeTruthy();
+    expect(await within(row).findByRole('button', { name: /^Bad sites: 1 on/ })).toBeTruthy();
+    expect(within(row).queryByLabelText('Search')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: /^Approved/ }));
+    await screen.findByText('approved body 2026-12-07');
+    expect(screen.getByRole('group', { name: 'Team filters' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /^To review/ }));
+    await screen.findByText('review body 2026-12-07');
+    expect(screen.queryByRole('group', { name: 'Team filters' })).toBeNull();
   });
 
   it("a table step's To review pill is the day on screen, not the newest day with work", async () => {

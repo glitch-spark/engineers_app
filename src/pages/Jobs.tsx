@@ -1,5 +1,5 @@
 import { useCallback, useId, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronDown, Plus, Settings } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Lock, Plus, Settings } from 'lucide-react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import useSWR, { useSWRConfig } from 'swr';
 import {
@@ -12,7 +12,8 @@ import PageHeader from '../components/PageHeader';
 import SidePanel from '../components/SidePanel';
 import { LoadingState } from '../components/states';
 import DayReview from '../components/jobScraper/DayReview';
-import { Dropdown, ROW } from '../components/jobScraper/DayFilters';
+import DayFilters, { Dropdown, ROW } from '../components/jobScraper/DayFilters';
+import BadSitesFilter from '../components/jobScraper/BadSitesFilter';
 import ScraperControls from '../components/jobScraper/ScraperControls';
 import { useDiscardGuard } from '../components/jobScraper/useDiscardGuard';
 import ImportSheetDialog from '../components/jobs/ImportSheetDialog';
@@ -30,6 +31,8 @@ import { useTeamFilters } from '../lib/useTeamFilters';
 import { friendlyMessage, notify } from '../lib/notify';
 
 const NO_REVALIDATE = { revalidateOnFocus: false, revalidateOnReconnect: false } as const;
+const NOOP = () => {};
+const TEAM_LOCKED = 'Change these on To review';
 const isStep = (s: string | null): s is Step => STEPS.includes(s as Step);
 /** Old step names in links: `tailored` was "Resumes ready", now To prepare. */
 const LEGACY_STEP: Record<string, Step> = { tailored: 'prepare' };
@@ -194,6 +197,16 @@ export default function Jobs() {
     </>
   );
   const clearFilters = () => discard.guard(() => { setProfile(''); setParams({ step, day: filterDay }); });
+  // Every step but To review shows the team's filters, locked: they are what the To review count is counted under.
+  const teamRow = step !== 'review' && team.values && (
+    <div role="group" aria-label="Team filters" className="space-y-1.5">
+      <p className="flex items-center gap-1.5 text-xs text-muted">
+        <Lock className="h-3 w-3" aria-hidden />Team filters, set on To review: the To review count follows them
+      </p>
+      <DayFilters teamOnly values={{ ...DAY_URL_DEFAULTS, ...team.values }} patch={NOOP} locked={TEAM_LOCKED}
+        badSites={<BadSitesFilter locked={TEAM_LOCKED} onChanged={NOOP} />} />
+    </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -214,6 +227,8 @@ export default function Jobs() {
       {listMode ? <DaysOverview onOpen={(day) => setParams({ day })} /> : pending ? <LoadingState label="Loading the day…" /> : (
       <div className="space-y-4">
       <StepTabs value={step} counts={counts} onChange={goStep}>
+        <div className="space-y-4">
+        {teamRow}
         {step === 'review' ? (
           reviewDay ? (
             <DayReview day={reviewDay} discard={discard} onApproved={() => void approved()} onReviewCount={onReviewCount} exporting={exporting} onExportClose={() => setExporting(false)}
@@ -241,6 +256,7 @@ export default function Jobs() {
               onChanged={() => void mutate((k) => Array.isArray(k) && k[0] === 'jobs-days')} onCounts={onCounts} />
           </div>
         )}
+        </div>
       </StepTabs>
       </div>
       )}

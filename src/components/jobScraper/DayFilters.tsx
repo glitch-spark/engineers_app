@@ -103,7 +103,7 @@ export function NonSweToggle({ values, patch }: { values: { role: string; nonswe
  * Role / Location / Work mode / Posted / Size dropdown buttons showing their values, a "More" dropdown
  * (seniority, duplicates, the checkboxes), "Clear all" when any is on, then `trailing`.
  */
-export default function DayFilters({ values, patch, sources, leading, trailing, show, badSites, assigned, locked }: {
+export default function DayFilters({ values, patch, sources, leading, trailing, show, badSites, assigned, locked, teamOnly = false }: {
   values: DayUrlValues; patch: (p: Partial<DayUrlValues>) => void; sources?: SourceCounts; leading?: ReactNode; trailing?: ReactNode;
   /** The "Assigned to" dropdown, after Show (To review). */
   assigned?: ReactNode;
@@ -111,6 +111,9 @@ export default function DayFilters({ values, patch, sources, leading, trailing, 
   locked?: string;
   /** The team's "Bad sites" dropdown (BadSitesFilter), after Source. A saved team list, not a URL filter: not in "Clear all". */
   badSites?: ReactNode;
+  /** Only the team's filters (Bad sites, Role, Location, Work mode, Posted, Size, More), read only under `locked`:
+   * the other steps show what To review's counts are filtered by. No search, Show, Source or Clear all. */
+  teamOnly?: boolean;
   /** The single-select "Show" dropdown (review status) after search. Not a filter for "Clear all". */
   show?: { value: string; options: { value: string; label: string; count?: number }[]; onChange: (v: string) => void };
 }) {
@@ -134,6 +137,57 @@ export default function DayFilters({ values, patch, sources, leading, trailing, 
     <Dropdown label={label} value={listSummary(values[key], labels, empty)} locked={locked}>{checks(key, labels)}{clearOne({ [key]: '' })}</Dropdown>
   );
   const on = MORE_KEYS.filter((k) => values[k].trim() !== DAY_URL_DEFAULTS[k]).length;
+  const postedFilter = (
+      <Dropdown single label="Posted" value={posted ? POSTED_LABEL[posted] : 'Any'} locked={locked}>
+        {[{ value: '' as const, label: 'Any' }, ...POSTED_OPTIONS].map((o) => (
+          <label key={o.value} className={ROW}>
+            <input type="radio" name={`${id}-posted`} value={o.value} checked={(posted ?? '') === o.value} onChange={() => patch({ posted: o.value, from: '', to: '' })} />{o.label}
+          </label>
+        ))}
+        {posted === 'custom' && (
+          <div className="flex flex-col gap-1 px-2">
+            <input type="date" className="input text-sm" aria-label="Posted from" value={values.from} onChange={(e) => patch({ from: e.target.value })} />
+            <input type="date" className="input text-sm" aria-label="Posted to" value={values.to} onChange={(e) => patch({ to: e.target.value })} />
+          </div>
+        )}
+        {clearOne({ posted: '', from: '', to: '' })}
+      </Dropdown>
+  );
+  const moreFilter = (
+      <Dropdown label={on ? `More (${on} on)` : 'More'} locked={locked}>
+        <div className="w-60 space-y-2">
+          <div role="group" aria-label="Seniority">
+            <p className="px-2 text-xs font-medium text-muted">Seniority</p>
+            {checks('seniority', SENIORITY_LABEL)}
+          </div>
+          <FilterField label="Duplicates" htmlFor={`${id}-dup`}>
+            <Select id={`${id}-dup`} className="w-full text-sm" value={values.dup} onChange={(dup) => patch({ dup })} options={DUP_OPTIONS} />
+          </FilterField>
+          <label className="flex items-center gap-2 self-end pb-2 text-sm">
+            <input type="checkbox" checked={values.clearance !== 'show'} onChange={(e) => patch({ clearance: e.target.checked ? 'hide' : 'show' })} />
+            Hide clearance required
+          </label>
+          <label className="flex items-center gap-2 self-end pb-2 text-sm">
+            <input type="checkbox" checked={values.citizens === 'hide'} onChange={(e) => patch({ citizens: e.target.checked ? 'hide' : 'show' })} />
+            Hide US-citizens-only
+          </label>
+          <NonSweToggle values={values} patch={patch} />
+        </div>
+      </Dropdown>
+  );
+  if (teamOnly) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        {badSites}
+        {list('role', 'Role', ROLE_LABEL, 'All SWE')}
+        {list('location', 'Location', LOCATION_LABEL)}
+        {list('workMode', 'Work mode', WORK_MODE_LABEL)}
+        {postedFilter}
+        {list('band', 'Size', SIZE_BAND_LABEL)}
+        {moreFilter}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-2">
       {leading}
@@ -163,41 +217,9 @@ export default function DayFilters({ values, patch, sources, leading, trailing, 
       {list('role', 'Role', ROLE_LABEL, 'All SWE')}
       {list('location', 'Location', LOCATION_LABEL)}
       {list('workMode', 'Work mode', WORK_MODE_LABEL)}
-      <Dropdown single label="Posted" value={posted ? POSTED_LABEL[posted] : 'Any'} locked={locked}>
-        {[{ value: '' as const, label: 'Any' }, ...POSTED_OPTIONS].map((o) => (
-          <label key={o.value} className={ROW}>
-            <input type="radio" name={`${id}-posted`} value={o.value} checked={(posted ?? '') === o.value} onChange={() => patch({ posted: o.value, from: '', to: '' })} />{o.label}
-          </label>
-        ))}
-        {posted === 'custom' && (
-          <div className="flex flex-col gap-1 px-2">
-            <input type="date" className="input text-sm" aria-label="Posted from" value={values.from} onChange={(e) => patch({ from: e.target.value })} />
-            <input type="date" className="input text-sm" aria-label="Posted to" value={values.to} onChange={(e) => patch({ to: e.target.value })} />
-          </div>
-        )}
-        {clearOne({ posted: '', from: '', to: '' })}
-      </Dropdown>
+      {postedFilter}
       {list('band', 'Size', SIZE_BAND_LABEL)}
-      <Dropdown label={on ? `More (${on} on)` : 'More'} locked={locked}>
-        <div className="w-60 space-y-2">
-          <div role="group" aria-label="Seniority">
-            <p className="px-2 text-xs font-medium text-muted">Seniority</p>
-            {checks('seniority', SENIORITY_LABEL)}
-          </div>
-          <FilterField label="Duplicates" htmlFor={`${id}-dup`}>
-            <Select id={`${id}-dup`} className="w-full text-sm" value={values.dup} onChange={(dup) => patch({ dup })} options={DUP_OPTIONS} />
-          </FilterField>
-          <label className="flex items-center gap-2 self-end pb-2 text-sm">
-            <input type="checkbox" checked={values.clearance !== 'show'} onChange={(e) => patch({ clearance: e.target.checked ? 'hide' : 'show' })} />
-            Hide clearance required
-          </label>
-          <label className="flex items-center gap-2 self-end pb-2 text-sm">
-            <input type="checkbox" checked={values.citizens === 'hide'} onChange={(e) => patch({ citizens: e.target.checked ? 'hide' : 'show' })} />
-            Hide US-citizens-only
-          </label>
-          <NonSweToggle values={values} patch={patch} />
-        </div>
-      </Dropdown>
+      {moreFilter}
       {canClear && <button type="button" className={LINK} onClick={clear}>Clear all</button>}
       {/* Not pushed right: when the row wraps, these start at the left edge like the filters above them */}
       <span className="flex flex-wrap items-center gap-2">{trailing}</span>

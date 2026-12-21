@@ -18,7 +18,11 @@ const n = (x: number) => x.toLocaleString('en-US');
  * current filters. `onChanged` refreshes the day list after a change (the list's own URL does not change).
  * Adding is a native form (no custom Enter handler, so IME input is safe); a refused site shows its reason on the box.
  */
-export default function BadSitesFilter({ counts, onChanged }: { counts?: Record<string, number>; onChanged: () => void }) {
+export default function BadSitesFilter({ counts, onChanged, locked }: {
+  counts?: Record<string, number>; onChanged: () => void;
+  /** Read only, under this note: the ticked sites show, nothing can be added, removed or ticked (other steps' team filters). */
+  locked?: string;
+}) {
   const id = useId();
   const { data, error, isValidating, mutate } = useSWR(KEY, api.getBadSites);
   const sites = data?.sites;
@@ -64,6 +68,17 @@ export default function BadSitesFilter({ counts, onChanged }: { counts?: Record<
   const value = sites ? `${on.length} on` : error ? 'Couldn’t load' : '…';
   const errorId = `${id}-add-error`;
 
+  if (locked) {
+    return (
+      <Dropdown label="Bad sites" value={value} locked={locked}>
+        <ul className="max-h-64 w-64 space-y-0.5 overflow-y-auto overscroll-contain">
+          {(sites ?? []).map((s) => (
+            <li key={s.site}><label className={ROW}><input type="checkbox" checked={s.on} readOnly /><span className="truncate">{s.site}</span></label></li>
+          ))}
+        </ul>
+      </Dropdown>
+    );
+  }
   return (
     <Dropdown label="Bad sites" value={value}>
       <div className="w-72 space-y-2">
