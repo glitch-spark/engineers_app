@@ -13,6 +13,7 @@ import { useConfirmDialog } from '../useConfirmDialog';
 import CompanyLine from './CompanyLine';
 import { JobTitle } from './openPostings';
 import { BulkBar } from '../jobScraper/ReviewTable';
+import JobPanel, { stepJob } from '../jobScraper/JobPanel';
 
 type Action = 'approve' | 'back' | 'skip';
 const DONE: Record<Action, string> = { approve: 'moved to To tailor', back: 'sent back to To review', skip: 'skipped' };
@@ -24,6 +25,7 @@ const jobs_ = (x: number) => `${n(x)} ${x === 1 ? 'job' : 'jobs'}`;
  * The Approved step: the day's reviewer approvals waiting for a review lead's check. Everyone sees the list (who
  * approved what, when); leads move jobs to To tailor, send them back to To review, or skip them, per job, for the
  * ticked ones, or all at once. Its own filters only (search, Approved by): a job approved under other filters stays.
+ * A job opens in the job panel beside the list: leads edit and decide it there, anyone else reads it.
  */
 export default function ApprovedList({ day, onChanged, onCount }: {
   day: string;
@@ -55,6 +57,18 @@ export default function ApprovedList({ day, onChanged, onCount }: {
   const busyRef = useRef<string | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [ask, askDialog] = useConfirmDialog();
+  // The job open in the panel, for this list as shown (another search or page closes it).
+  const [open, setOpen] = useState<{ key: string; id: string | null }>({ key, id: null });
+  const openId = open.key === key ? open.id : null;
+  const setOpenId = (id: string | null) => setOpen({ key, id });
+  const panelDirty = useRef(false);
+  const ids = jobs.map((j) => j.id);
+  const openRow = (id: string) => {
+    if (id === openId) return;
+    if (!panelDirty.current) return setOpenId(id);
+    void ask({ title: 'Discard changes?', body: <p>You have unsaved edits to this job.</p>, confirmLabel: 'Discard', tone: 'danger', action: async () => setOpenId(id) });
+  };
+  const panelChanged = () => { void mutate(); onChanged(); };
 
   async function act(action: Action, ids: string[] | undefined, busyKey: string, rethrow = false) {
     if (busyRef.current) return;
@@ -116,7 +130,8 @@ export default function ApprovedList({ day, onChanged, onCount }: {
           </Button>
         </BulkBar>
       )}
-      <div className="table-wrap refresh-region" aria-busy={(!!data && !loaded && !error) || undefined}>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
+      <div className="table-wrap refresh-region min-w-0" aria-busy={(!!data && !loaded && !error) || undefined}>
         <table className="w-full text-left">
           <thead className="table-head">
             <tr>
@@ -137,20 +152,24 @@ export default function ApprovedList({ day, onChanged, onCount }: {
               const label = j.title || j.url;
               const pressed = (a: Action) => busy === `${a}:${j.id}`;
               return (
-                <tr key={j.id} className="align-top">
+                <tr key={j.id} className={`relative align-top ${j.id === openId ? 'bg-sky-50 dark:bg-sky-950/30' : ''}`}>
                   <td className="w-8 py-3 pl-4 pr-2">
-                    {lead && <input type="checkbox" className="mt-0.5 h-4 w-4" aria-label={`Select ${label}`} checked={sel.has(j.id)}
+                    {lead && <input type="checkbox" className="relative z-10 mt-0.5 h-4 w-4" aria-label={`Select ${label}`} checked={sel.has(j.id)}
                       onChange={(e) => toggle(j.id, e.target.checked)} />}
                   </td>
                   <td className="px-2 py-3">
-                    <JobTitle url={j.url} label={j.title || '(no title)'} />
-                    <div className="text-sm text-body"><CompanyLine company={j.company} location={j.location} employerHidden={j.employerHidden} /></div>
+                    <span className="relative z-10"><JobTitle url={j.url} label={j.title || '(no title)'} /></span>
+                    <button type="button" aria-current={j.id === openId || undefined} onClick={() => openRow(j.id)}
+                      className="mt-0.5 block cursor-pointer break-words text-left text-sm text-body outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-sky-600 dark:focus-visible:after:ring-sky-400">
+                      <CompanyLine company={j.company} location={j.location} employerHidden={j.employerHidden} />
+                      <span className="sr-only">, show details</span>
+                    </button>
                   </td>
                   <td className="px-2 py-3 text-sm text-body">{j.proposedBy ?? '—'}</td>
                   <td className="whitespace-nowrap px-2 py-3 text-sm text-muted">{j.proposedAt ? formatDateTime(j.proposedAt) : '—'}</td>
                   <td className="whitespace-nowrap py-2.5 pl-2 pr-4 text-right">
                     {lead && (
-                      <span className="inline-flex gap-1.5">
+                      <span className="relative z-10 inline-flex gap-1.5">
                         <Button variant="outline" size="sm" busy={pressed('back')} busyLabel="Sending back…" disabled={working}
                           aria-label={`Send ${label} back to To review`} onClick={() => void act('back', [j.id], `back:${j.id}`)}>Send back</Button>
                         <Button variant="outline" size="sm" busy={pressed('skip')} busyLabel="Skipping…" disabled={working}
@@ -165,6 +184,14 @@ export default function ApprovedList({ day, onChanged, onCount }: {
             })}
           </tbody>
         </table>
+      </div>
+        <div className="lg:sticky lg:top-20">
+          {openId ? (
+            <JobPanel key={openId} id={openId} step="approved" canDecide={lead} when={`on ${day}`} onClose={() => setOpenId(null)}
+              onMove={(d) => setOpenId(stepJob(ids, openId, d))} onAdvance={() => setOpenId(stepJob(ids, openId, 1, true))}
+              onChanged={panelChanged} onDirty={(d) => { panelDirty.current = d; }} />
+          ) : <aside aria-label="Job details" className="panel p-5 text-sm text-body">Click a job to read it here.</aside>}
+        </div>
       </div>
       {!failed && total > 0 && (
         <Pagination info={data?.pagination} loading={!loaded} onPage={setPage} pageSize={limit} onPageSize={(l) => { setLimit(l); setPage(1); }}

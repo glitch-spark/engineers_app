@@ -37,12 +37,20 @@ export function stepJob(ids: string[], openId: string | null, delta: 1 | -1, lea
   return ids[i + delta] ?? openId;
 }
 
+type FinalAction = 'approve' | 'back' | 'skip';
+
 /**
  * Side panel to review one scraped job and fix wrong scraped data, always in the edit form. Keys: J/K move, A approve, S skip, Esc close.
+ * On the Approved step (`step="approved"`) a manager (`canDecide`) edits the job and moves it to To tailor, sends it back
+ * or skips it (A move, S skip); anyone else reads it with the fields locked and no decisions.
  * One request at a time (`busy` names it): the pressed button spins with an "…ing" label, a second press does nothing.
  */
-export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, onReviewed, onDirty, when = 'today' }: {
+export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, onReviewed, onDirty, when = 'today', step = 'review', canDecide = false }: {
   id: string; onClose: () => void; onMove: (delta: 1 | -1) => void; onAdvance: () => void; onChanged: () => void;
+  /** Which list opened the job: To review (Approve / Skip) or the Approved step (a manager's final check). */
+  step?: 'review' | 'approved';
+  /** On the Approved step: the person may edit the job and decide it (a review lead). */
+  canDecide?: boolean;
   /** Wording for "from <site> ...": the day review says "today", the all-jobs list "that day". */
   when?: string;
   /** Called after a review lands, before `onChanged`. */
@@ -110,16 +118,29 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
     }
   }
   const save = () => run('save', persist);
-  // Unsaved edits are saved first; when that fails the error shows and nothing is reviewed.
+  const waiting = step === 'approved';
+  const locked = waiting && !canDecide;
+  /** Before a decision: unsaved edits are saved first (false when that fails: the error shows and nothing is decided). */
+  async function settle(): Promise<boolean> {
+    // A typed company size is not saved by a decision (that would be a company-wide write as a side effect): ask.
+    if (sizeDirty && !(await confirm({ title: 'Discard the company size?', body: 'You typed a company size but did not save it.', confirmLabel: 'Discard', tone: 'danger' }))) return false;
+    return !dirty || persist();
+  }
   const review = (status: api.ReviewStatus, advance = true) => job && run(status, async () => {
-    // A typed company size is not saved by Approve or Skip (that would be a company-wide write as a side effect): ask.
-    if (sizeDirty && !(await confirm({ title: 'Discard the company size?', body: 'You typed a company size but did not save it.', confirmLabel: 'Discard', tone: 'danger' }))) return;
-    if (dirty && !(await persist())) return;
+    if ((sizeDirty || dirty) && !(await settle())) return; // nothing unsaved: the request goes at once
     const r = await api.reviewDayJobs(job.day, { status, ids: [job.id] });
     await mutate();
     onReviewed?.(job.id, r?.status ?? status); // a reviewer's Approve is stored "proposed" (waits for the final check)
     onChanged();
     if (advance) onAdvance();
+  });
+  // The Approved step's final check (managers): To tailor, back to To review, or skipped; the job leaves the list.
+  const decide = (action: FinalAction) => job && canDecide && run(`final:${action}`, async () => {
+    if ((sizeDirty || dirty) && !(await settle())) return; // nothing unsaved: the request goes at once
+    await api.finalReview(job.day, { action, ids: [job.id] });
+    await mutate();
+    onChanged();
+    onAdvance();
   });
   const undo = (f: Field) => job && run(`undo:${f}`, async () => { await mutate(await api.undoScrapedJobEdit(job.id, f), false); onChanged(); });
   const fixCompany = () => job?.companyKey && fixing?.trim() && run('fix', async () => {
@@ -157,6 +178,8 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
     const k = e.key.toLowerCase();
     if (k === 'j') guard(() => onMove(1));
     else if (k === 'k') guard(() => onMove(-1));
+    else if (k === 'a' && waiting) { if (canDecide) void decide('approve'); }
+    else if (k === 's' && waiting) { if (canDecide) void decide('skip'); }
     else if (k === 'a') void review('approved');
     else if (k === 's') void review('skipped');
     else if (k === 'escape') guard(onClose);
@@ -186,13 +209,13 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
     return edit && (
       <div key={key} className="text-xs text-muted">
         {named && `${label} `}edited by {edit.by} · {relativeTime(parseUtc(edit.at).toISOString(), Date.now())}{' '}
-        <button type="button" className={LINK_BTN} disabled={!!busy || dirty} aria-busy={undoing || undefined} aria-label={`Undo ${label}`} onClick={() => void undo(key)}>
+        {!locked && <button type="button" className={LINK_BTN} disabled={!!busy || dirty} aria-busy={undoing || undefined} aria-label={`Undo ${label}`} onClick={() => void undo(key)}>
           {undoing ? <><Spinner size="xs" />Undoing…</> : 'Undo'}
-        </button>
+        </button>}
       </div>
     );
   };
-  const fixCompanyBlock = job.suspectCompany && job.companyKey && (
+  const fixCompanyBlock = !locked && job.suspectCompany && job.companyKey && (
     fixing === null ? (
       <Button variant="outline" size="sm" className="self-start" onClick={() => setFixing('')}>
         Fix company for all {plural(job.sameCompanyToday)} from {job.site} {when}
@@ -224,21 +247,21 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
     const fid = `job-panel-${key}`;
     const kind = FIELDS.find((f) => f.key === key)?.kind;
     const changed = form?.[key] !== undefined;
-    const style = `input ${changed ? 'border-sky-500 bg-sky-50 ring-1 ring-sky-300 dark:border-sky-400 dark:bg-sky-950/30 dark:ring-sky-800' : ''}`;
+    const style = `input read-only:bg-zinc-50 read-only:text-body dark:read-only:bg-zinc-900 ${changed ? 'border-sky-500 bg-sky-50 ring-1 ring-sky-300 dark:border-sky-400 dark:bg-sky-950/30 dark:ring-sky-800' : ''}`;
     const set = (e: { target: { value: string } }) => change(key, e.target.value);
     return (
       <div key={key} className={cls}>
         <label htmlFor={fid} className="form-label mb-1 block">{label}</label>
         {kind === 'area'
-          ? <textarea ref={area} id={fid} className={`${style} min-h-40 max-h-[60dvh] resize-none [field-sizing:content]`} maxLength={20000} value={val(key)} onChange={set} />
+          ? <textarea ref={area} id={fid} className={`${style} min-h-40 max-h-[60dvh] resize-none [field-sizing:content]`} maxLength={20000} value={val(key)} onChange={set} readOnly={locked} />
           : key === 'url' ? (
             <div className="flex gap-2">
-              <input id={fid} type="url" inputMode="url" autoComplete="off" spellCheck={false} className={`${style} h-10 min-w-0 flex-1`} value={val(key)} onChange={set} />
+              <input id={fid} type="url" inputMode="url" autoComplete="off" spellCheck={false} className={`${style} h-10 min-w-0 flex-1`} value={val(key)} onChange={set} readOnly={locked} />
               <a aria-label="Open posting" className="btn-outline h-10 shrink-0 gap-1 text-sm" href={safeHref(job.url)} target="_blank" rel="noopener noreferrer">
                 <ExternalLink className="h-4 w-4" aria-hidden />Open
               </a>
             </div>
-          ) : <input id={fid} type={kind === 'date' ? 'date' : 'text'} className={`${style} h-10`} value={val(key)} onChange={set} />}
+          ) : <input id={fid} type={kind === 'date' ? 'date' : 'text'} className={`${style} h-10`} value={val(key)} onChange={set} readOnly={locked} />}
         {key === 'description' && descState}
         {editNote(key, label)}
       </div>
@@ -250,7 +273,7 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
       {jobsField('location', 'Location')}
       <CompanySizeField
         key="company-size" company={job.company} size={job.companySize} manual={job.sizeManual ?? null}
-        blocked={job.suspectCompany ? 'Fix the company first' : form?.company !== undefined ? 'Save the company change first' : undefined}
+        blocked={locked ? 'Only a manager can change this' : job.suspectCompany ? 'Fix the company first' : form?.company !== undefined ? 'Save the company change first' : undefined}
         onChanged={() => { void mutate(); onChanged(); }} onDirty={setSizeDirty}
       />
       {jobsField('postedAt', 'Posted date')}
@@ -280,6 +303,11 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
         <div className="text-sm text-muted">
           {[jobFit(job), age && `posted ${age} ago`].filter(Boolean).join(' · ')}
         </div>
+        {waiting && job.proposedBy && (
+          <div className="text-sm text-muted">
+            Approved by {job.proposedBy}{job.proposedAt && ` · ${relativeTime(parseUtc(job.proposedAt).toISOString(), Date.now())}`}
+          </div>
+        )}
       </div>
       {warning && <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{warning}</div>}
       {fixCompanyBlock}
@@ -293,7 +321,15 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
         </div>
       )}</div>
       <div className="flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
-        {status === 'new' ? (
+        {waiting ? (status !== 'proposed' ? <span className={DECIDED[status].className}>{DECIDED[status].text}</span>
+          : canDecide ? (
+            <>
+              <Button variant="success" className="flex-1" busy={busy === 'final:approve'} busyLabel="Moving…" disabled={!!busy} onClick={() => void decide('approve')}>Move to To tailor</Button>
+              <Button variant="outline" busy={busy === 'final:back'} busyLabel="Sending back…" disabled={!!busy} onClick={() => void decide('back')}>Send back</Button>
+              <Button variant="outline" busy={busy === 'final:skip'} busyLabel="Skipping…" disabled={!!busy} onClick={() => void decide('skip')}>Skip</Button>
+            </>
+          ) : <span className="text-muted">Waiting for a manager&apos;s check</span>
+        ) : status === 'new' ? (
           <>
             <Button variant="success" className="flex-1" busy={busy === 'approved'} busyLabel="Approving…" disabled={!!busy} onClick={() => void review('approved')}>Approve</Button>
             <Button variant="outline" busy={busy === 'skipped'} busyLabel="Skipping…" disabled={!!busy} onClick={() => void review('skipped')}>Skip</Button>
@@ -310,7 +346,9 @@ export default function JobPanel({ id, onClose, onMove, onAdvance, onChanged, on
           Next<ChevronRight className="h-4 w-4" aria-hidden />
         </Button>
       </div>
-      <p className="text-xs text-muted">Keys: A approve · S skip · J/K next/previous</p>
+      <p className="text-xs text-muted">
+        Keys: {waiting ? (canDecide ? 'A move to To tailor · S skip · ' : '') : 'A approve · S skip · '}J/K next/previous
+      </p>
       {discardDialog}
     </aside>
   );
