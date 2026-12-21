@@ -409,11 +409,13 @@ describe('Jobs pipeline', () => {
     expect(screen.getByRole('tab', { name: /^To prepare 4/ })).toBeTruthy(); // same filters: the last counts stay
   });
 
-  it('on Review the step pills are the live days-list counts (all profiles), refreshed after an approve; a muted note says so under a Profile filter', async () => {
+  it("on Review the step pills are the day's live counts (all profiles): a table's fresher counts win, an approve refreshes them; a muted note says so under a Profile filter", async () => {
     renderAt('/jobs?step=ready&day=2026-12-08');
     await waitFor(() => expect(screen.getByRole('tab', { name: /^To prepare 4/ })).toBeTruthy()); // the table's
     fireEvent.click(screen.getByRole('tab', { name: /^To review/ }));
-    await waitFor(() => expect(screen.getByRole('tab', { name: /^To prepare 1/ })).toBeTruthy()); // the days list's
+    // the days list was loaded before the table answered (e.g. before a Tailor all finished): the table's counts stay
+    expect(screen.getByRole('tab', { name: /^To tailor 5$/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /^To prepare 4$/ })).toBeTruthy();
     api.listJobDays.mockResolvedValue([jobDay('2026-12-08', 0, { ready: 1, tailored: 2, ready_to_apply: 1, applied: 0 }), jobDay('2026-12-07', 11)]);
     fireEvent.click(await screen.findByText('review body 2026-12-08'));
     await waitFor(() => expect(screen.getByRole('tab', { name: /^To prepare 2/ })).toBeTruthy());
@@ -425,6 +427,17 @@ describe('Jobs pipeline', () => {
     fireEvent.click(screen.getByLabelText('Ana'));
     fireEvent.click(screen.getByRole('tab', { name: /^To review/ }));
     expect(await screen.findByText('Step counts: all profiles')).toBeTruthy();
+  });
+
+  it('switching steps reads the days list again, so pills fed by it are fresh', async () => {
+    renderAt('/jobs?step=review&day=2026-12-08');
+    await screen.findByText('review body 2026-12-08');
+    const before = api.listJobDays.mock.calls.length;
+    api.listJobDays.mockResolvedValue([jobDay('2026-12-08', 0, { ready: 0, tailored: 27, ready_to_apply: 0, applied: 2 }), jobDay('2026-12-07', 12)]);
+    fireEvent.click(screen.getByRole('tab', { name: /^Approved/ }));
+    await waitFor(() => expect(api.listJobDays.mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^To prepare 27$/ })).toBeTruthy());
+    expect(screen.getByRole('tab', { name: /^To tailor 0$/ })).toBeTruthy();
   });
 
   it('a failed page sync is not retried in a loop', async () => {
