@@ -252,7 +252,7 @@ describe('StandupPanel posting', () => {
   it('refreshes every cached view of the day, week and team', async () => {
     const seen: string[] = [];
     const cache = new Map();
-    const keys = [['day-plans', 'w', 'me'], ['week-plan', 'w', 'me'], ['team-day', WED], ['team-report', 'w'], ['home-day', WED]];
+    const keys = [['week-plan', 'w', 'me'], ['team-day', WED], ['team-report', 'w'], ['home-day', WED]];
     function View({ k }: { k: string[] }) {
       useSWR(k, () => { seen.push(k[0]); return 1; });
       return null;

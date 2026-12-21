@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import type { TeamRow } from '../../api/endpoints';
@@ -39,12 +39,14 @@ function Standups({ posted, due }: { posted: number; due: number }) {
 
 /** Everyone's week (every signed-in user): goals, standups and notes. A name opens that person's week. A week step keeps
  *  the shown week on screen (dimmed) until the next one is in. */
-export default function TeamTable({ week, onOpenUser, canEdit, onEdit }: {
+export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }: {
   week: string;
   onOpenUser: (userId: string) => void;
   /** Shows "Set weekly goals", which calls `onEdit`. */
   canEdit: boolean;
   onEdit: () => void;
+  /** The "Set weekly goals" button, for giving focus back to it. */
+  editRef?: Ref<HTMLButtonElement>;
 }) {
   const { data, error, mutate, isLoading, isValidating } = useSWR(['team-report', week], () => api.getTeamReport(week), {
     keepPreviousData: true,
@@ -119,7 +121,7 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit }: {
     <section className="space-y-3" aria-labelledby="team-week-title">
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
         <h2 id="team-week-title" className="section-title">Team week</h2>
-        {canEdit && <Button onClick={onEdit}>Set weekly goals</Button>}
+        {canEdit && <Button ref={editRef} onClick={onEdit}>Set weekly goals</Button>}
       </div>
       {body}
     </section>

@@ -578,9 +578,6 @@ export interface SatGoal {
   bidsBidder: number | null;
 }
 
-/** A plan item as sent: new items have no id (the server assigns one). */
-export type PlanItemIn = Omit<PlanItem, 'id' | 'addedBy' | 'options'> & { id?: string; addedBy?: 'admin' | 'self'; options?: string[] };
-
 /** One day's result for an item; `target` is frozen when saved. */
 export interface ItemResult {
   done: boolean;
@@ -701,18 +698,6 @@ export interface TodayInterview {
   steps: { stage: string; state: 'passed' | 'rejected' | 'canceled' | 'held' | 'today' }[];
 }
 
-/** A day's follow-up: results per item, bids done, notes (posts to Slack). */
-export interface DayPlanInput {
-  /** Checks send `done`; counts / hours send `value` (the server decides their done). */
-  results: Record<string, ItemResultIn>;
-  focus: string[];
-  /** Bidder bids are counted by the server, never sent. */
-  done: Omit<Bids, 'bidsBidder'>;
-  notes: string;
-  /** Only when the person used "change for today". */
-  targetOverride?: Counts;
-}
-
 /** The standup as posted: clean text (one plain line per bullet), up to 2,000 characters each. */
 export interface StandupInput {
   notes: string;
@@ -757,17 +742,6 @@ export interface WeekPlan {
   satGoal?: SatGoal | null;
 }
 
-export interface WeekPlanInput {
-  goal: Counts;
-  routines: PlanItemIn[];
-  weeklyGoals: PlanItemIn[];
-  recapNotes: string;
-  /** Absent = keep the stored one. */
-  satGoal?: SatGoal | null;
-  /** Absent = keep the stored one. */
-  dayBids?: Record<string, number>;
-}
-
 /** The person's own side of the week. */
 export interface MyWeekInput {
   /** ISO date (Mon-Sat of the week) -> planned bids; `{}` = the even split. */
@@ -796,13 +770,10 @@ export interface TeamRow {
   hasWeeklyPlan: boolean;
 }
 
-export const getDayPlans = (weekStart: string, userId?: string) =>
-  apiFetch<{ weekStart: string; days: DayPlan[]; profiles?: PlanProfile[] }>(`/daily-plans${qs({ weekStart, userId })}`);
-
 export const getDayPlan = (date: string, userId?: string) =>
   apiFetch<DayPlan>(`/daily-plans/${date}${qs({ userId })}`);
 
-export const putDayPlan = (date: string, body: DayPlanInput | StandupInput) =>
+export const putDayPlan = (date: string, body: StandupInput) =>
   putJSON<DayPlan>(`/daily-plans/${date}`, body);
 
 /** One person's standup on the team's day; the answers are "" when not written. */
@@ -846,7 +817,7 @@ export const deleteDayPlan = (date: string) => del<{ message: string }>(`/daily-
 export const getWeekPlan = (weekStart: string, userId?: string, today?: string) =>
   apiFetch<WeekPlan>(`/weekly-plans/${weekStart}${qs({ userId, today })}`);
 
-export const putWeekPlan = (weekStart: string, body: WeekPlanInput | MyWeekInput) =>
+export const putWeekPlan = (weekStart: string, body: MyWeekInput) =>
   putJSON<WeekPlan>(`/weekly-plans/${weekStart}`, body);
 
 export const deleteWeekPlan = (weekStart: string) => del<{ message: string }>(`/weekly-plans/${weekStart}`);

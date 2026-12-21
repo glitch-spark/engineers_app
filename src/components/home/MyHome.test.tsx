@@ -256,6 +256,15 @@ describe('MyHome', () => {
     expect(screen.getByText('Weekly to-dos').parentElement?.textContent).toBe('Weekly to-dos · 0 of 2 done');
   });
 
+  it('with no to-dos: only the bid and interview rows, no "Weekly to-dos" heading and no empty list', async () => {
+    setup(plan({ items: [] }));
+    await screen.findByRole('heading', { name: /^This week/ });
+    expect(screen.queryByText(/to-dos/i)).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Weekly to-dos' })).toBeNull();
+    for (const list of screen.getAllByRole('list')) expect(list.children.length).toBeGreaterThan(0);
+    expect(head(/^Today/)).not.toMatch(/0 of 0/);
+  });
+
   it('This week: the read-only table sits above the weekly goals', async () => {
     setup(goals());
     const table = await screen.findByRole('table', { name: 'This week' });

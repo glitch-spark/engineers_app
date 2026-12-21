@@ -6,6 +6,7 @@ import * as api from '../../api/endpoints';
 import type { DayPlan, StandupInput } from '../../api/endpoints';
 import { cleanNote, noteLength } from '../../lib/bullets';
 import { notify } from '../../lib/notify';
+import { PLAN_KEYS } from '../../lib/planView';
 import { dayStatus, STATUS_LABEL, useStandupClock, type StandupStatus } from '../../lib/standup';
 import { useAsyncAction } from '../../lib/useAsyncAction';
 import { dayLabel } from '../../lib/week';
@@ -24,8 +25,6 @@ const QUESTIONS = [
   { field: 'next', label: 'What is next? (optional)' },
 ] as const;
 const boxId = (field: keyof StandupInput) => `standup-${field}`;
-/** The other cached views that show a standup or count it (this day's own key is updated in place). */
-const ALSO_SHOWN_IN = ['day-plans', 'week-plan', 'team-day', 'team-report', 'home-day', 'home-week'];
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 
@@ -137,8 +136,9 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
     return () => onDirtyChange?.(false);
   }, [dirty, onDirtyChange]);
 
+  // Every other view of the standup; this day's own is updated in place.
   const refreshOthers = () => {
-    void mutateAll((key) => Array.isArray(key) && ALSO_SHOWN_IN.includes(key[0]));
+    void mutateAll((key) => Array.isArray(key) && key[0] !== 'day-plan' && PLAN_KEYS.includes(key[0]));
     onSaved?.();
   };
 
