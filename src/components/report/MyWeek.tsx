@@ -53,10 +53,11 @@ function WeekForm({ week, readOnly, onSave, onOpenDay, onDirtyChange }: Props) {
   useEffect(() => setSaved(null), [weekKey]);
   const stored = saved ?? { dayBids: week.dayBids ?? {}, recapNotes: week.recapNotes };
 
-  // Every day without a posted standup: "Split evenly" also puts a 0 on past days. A past day has no input to correct a
-  // bad number in, so one left there is dropped.
+  // Every day without a posted standup: "Split evenly" also puts a 0 on past days, unless a number was stored since. A
+  // past day has no input to correct a bad number in, so one left there is dropped.
   const typed = (readOnly ? [] : openDays(week, week.weekStart))
-    .filter((d) => edits.bids[d] !== undefined && (d >= clock.today || !isBad(edits.bids[d])));
+    .filter((d) => edits.bids[d] !== undefined && (d >= clock.today
+      || !(isBad(edits.bids[d]) || (edits.bids[d] === '0' && stored.dayBids[d] != null))));
   const bids: Record<string, string> = {
     ...Object.fromEntries(Object.entries(stored.dayBids).map(([d, n]) => [d, String(n)])),
     ...Object.fromEntries(typed.map((d) => [d, edits.bids[d]])),

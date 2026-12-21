@@ -142,7 +142,7 @@ export default function BulletField({ id, label, value, onChange, maxLength, hin
         aria-invalid={!!message}
         aria-describedby={describedBy}
         onFocus={() => { if (!shown) setTyped('• '); }}
-        onBlur={() => setTyped(toBullets(shown))}
+        onBlur={() => { if (composing === null) setTyped(toBullets(shown)); }}
         onKeyDown={onEnter}
         onCompositionStart={() => {
           setTyped(shown);
@@ -150,13 +150,19 @@ export default function BulletField({ id, label, value, onChange, maxLength, hin
         }}
         // Some browsers send the last input event before this, some after: either way the text is taken once.
         onCompositionEnd={(e) => {
+          const box = e.currentTarget;
           setComposing(null);
-          take(e.currentTarget, composing ?? shown);
+          if (composing !== null && box.value !== composing) take(box, composing);
+          if (document.activeElement !== box) setTyped(toBullets(box.value)); // the tidying that blur left for now
         }}
         onChange={(e) => {
-          // A moved bullet waits for the end of the composition.
-          if (composing !== null && dropMovedBullet(composing, e.target.value)) setTyped(e.target.value);
-          else take(e.target, shown);
+          const text = e.target.value;
+          // While composing, a moved bullet waits for the end, and going back to the start is no edit of a `value` that
+          // came from outside meanwhile.
+          const wait = composing !== null
+            && (dropMovedBullet(composing, text) || (text === composing && cleanNote(typed) !== clean));
+          if (wait) setTyped(text);
+          else take(e.target, composing ?? shown);
         }}
       />
       {hint && <p id={`${id}-hint`} className="hint">{hint}</p>}

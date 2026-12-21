@@ -195,6 +195,14 @@ describe('MyWeek past days', () => {
     expect(onSave.mock.calls[0][0].dayBids).toEqual({ [TUE]: 0, [WED]: 300, [THU]: 300, [FRI]: 300, [SAT]: 200 });
   });
 
+  it('an unsaved 0 on a past day gives way to a number stored since', async () => {
+    const { onSave, show } = setup();
+    fireEvent.click(button('Split evenly'));
+    show(week({ dayBids: { [MON]: 220 } }));
+    await save();
+    expect(onSave.mock.calls[0][0].dayBids).toMatchObject({ [MON]: 220, [TUE]: 0 });
+  });
+
   it('Discard changes takes those zeros back', () => {
     const { onDirtyChange } = setup();
     fireEvent.click(button('Split evenly'));

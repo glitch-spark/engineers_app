@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import BulletField, { BulletList } from './BulletField';
 
 const onChange = vi.fn();
@@ -223,6 +223,53 @@ describe('BulletField with an IME', () => {
     fireEvent.compositionEnd(box());
     expect(box().value).toBe('• one');
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each([['one'], ['one\n']])('leaving the box before compositionend waits for it, then tidies (%j)', (start) => {
+    render(<Host start="one" />);
+    act(() => box().focus());
+    if (start.endsWith('\n')) enter(); // an empty bullet at the end
+    const rest = box().value;
+    fireEvent.compositionStart(box());
+    input(`か${rest}`);
+    act(() => box().blur());
+    expect(box().value).toBe(`か${rest}`);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(box());
+    expect(box().value).toBe('• かone');
+    expect(onChange.mock.calls).toEqual([['かone']]);
+  });
+
+  it('never rewrites the box while composing over a "•" of the text', () => {
+    render(<Host start="a • b" />);
+    fireEvent.compositionStart(box());
+    for (const value of ['• b', 'k• b', 'か• b']) {
+      input(value);
+      expect(box().value).toBe(value);
+    }
+    fireEvent.compositionEnd(box());
+    expect(onChange).toHaveBeenLastCalledWith('か• b');
+  });
+
+  it.each([['before the bullet', 'か• one', 0], ['in the text', '• oneか', 1]])('a note replaced from outside stays when a composition %s is cancelled', (_, composed, reported) => {
+    render(<Host start="one" />);
+    fireEvent.compositionStart(box());
+    input(composed);
+    press('replace');
+    expect(box().value).toBe(composed);
+    input('• one');
+    fireEvent.compositionEnd(box());
+    expect(box().value).toBe('• from outside');
+    expect(onChange).toHaveBeenCalledTimes(reported);
+  });
+
+  it('a cancelled composition takes back what was reported while it ran', () => {
+    render(<Host start="one" />);
+    fireEvent.compositionStart(box());
+    input('• oneか');
+    input('• one');
+    fireEvent.compositionEnd(box());
+    expect(onChange.mock.calls).toEqual([['oneか'], ['one']]);
   });
 
   it('reports ordinary composed text as it is typed (Android keyboards compose every word)', () => {
