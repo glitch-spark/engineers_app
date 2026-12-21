@@ -11,6 +11,19 @@ const auth = vi.hoisted(() => ({ user: { id: 'lead', role: 'staff', canLeadRevie
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => auth }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }));
 vi.mock('../../lib/notify', async (orig) => ({ ...(await orig<object>()), notify }));
+// The panel has its own tests: here it only shows what it was opened with and lets a test act as it would.
+vi.mock('../jobScraper/JobPanel', async (orig) => ({
+  ...(await orig<object>()),
+  default: ({ id, step, canDecide, onChanged: changed, onAdvance, onClose }: {
+    id: string; step?: string; canDecide?: boolean; onChanged: () => void; onAdvance: () => void; onClose: () => void;
+  }) => (
+    <aside aria-label="Job details">
+      <p>panel {id} {step} {canDecide ? 'manager' : 'reader'}</p>
+      <button type="button" onClick={() => { changed(); onAdvance(); }}>decided</button>
+      <button type="button" onClick={onClose}>close</button>
+    </aside>
+  ),
+}));
 
 const job = (id: string, proposedBy: string) => ({
   id, url: `https://x/${id}`, title: `Job ${id}`, company: 'Acme', companySize: null, sizeBand: 'unknown', role: 'backend', location: 'Remote',
@@ -114,5 +127,35 @@ describe('Approved step', () => {
     renderList();
     expect(await screen.findByText(/Couldn.t load the approved jobs/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
+  it('a job opens in the panel beside the list, on the Approved step, for a manager', async () => {
+    renderList();
+    await screen.findByRole('link', { name: 'Job a' });
+    expect(screen.getByText('Click a job to read it here.')).toBeTruthy();
+    fireEvent.click(within(row('Job a')).getByRole('button', { name: /show details/ }));
+    expect(screen.getByText('panel a approved manager')).toBeTruthy();
+    expect(within(row('Job a')).getByRole('button', { name: /show details/ }).getAttribute('aria-current')).toBe('true');
+  });
+
+  it('anyone else opens a job only to read it', async () => {
+    auth.user = { id: 'u9', role: 'staff', canLeadReview: false };
+    renderList();
+    await screen.findByRole('link', { name: 'Job a' });
+    fireEvent.click(within(row('Job b')).getByRole('button', { name: /show details/ }));
+    expect(screen.getByText('panel b approved reader')).toBeTruthy();
+  });
+
+  it('a decision in the panel refreshes the list and the page, and opens the next job', async () => {
+    renderList();
+    await screen.findByRole('link', { name: 'Job a' });
+    fireEvent.click(within(row('Job a')).getByRole('button', { name: /show details/ }));
+    const calls = api.listDayJobs.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'decided' }));
+    expect(screen.getByText('panel b approved manager')).toBeTruthy();
+    await waitFor(() => expect(api.listDayJobs.mock.calls.length).toBeGreaterThan(calls));
+    expect(onChanged).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'close' }));
+    expect(screen.getByText('Click a job to read it here.')).toBeTruthy();
   });
 });

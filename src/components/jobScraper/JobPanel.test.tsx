@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { SWRConfig } from 'swr';
 import JobPanel from './JobPanel';
 
-const api = vi.hoisted(() => ({ getScrapedJob: vi.fn(), fetchScrapedJobDescription: vi.fn(), updateScrapedJob: vi.fn(), undoScrapedJobEdit: vi.fn(), setDayCompany: vi.fn(), reviewDayJobs: vi.fn(), setCompanySize: vi.fn() }));
+const api = vi.hoisted(() => ({ getScrapedJob: vi.fn(), fetchScrapedJobDescription: vi.fn(), updateScrapedJob: vi.fn(), undoScrapedJobEdit: vi.fn(), setDayCompany: vi.fn(), reviewDayJobs: vi.fn(), setCompanySize: vi.fn(), finalReview: vi.fn() }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('../../lib/notify', async (orig) => ({ ...(await orig<object>()), notify }));
@@ -399,5 +399,76 @@ describe('JobPanel layout and description', () => {
     await waitFor(() => expect(api.reviewDayJobs).toHaveBeenCalledWith('2026-12-02', { status: 'new', ids: ['j1'] }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(onAdvance).not.toHaveBeenCalled();
+  });
+});
+
+describe('JobPanel on the Approved step', () => {
+  const WAITING = { ...DETAIL, review: 'proposed', proposedBy: 'Michael', proposedAt: '2026-12-02T10:00:00' };
+  const renderStep = (canDecide: boolean) => render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <JobPanel id="j1" step="approved" canDecide={canDecide} onClose={onClose} onMove={onMove} onAdvance={onAdvance} onChanged={onChanged} />
+    </SWRConfig>,
+  );
+  beforeEach(() => {
+    api.getScrapedJob.mockResolvedValue(WAITING);
+    api.finalReview.mockResolvedValue({ updated: 1 });
+  });
+
+  it('says who approved it and when', async () => {
+    renderStep(true);
+    expect(await screen.findByText(/Approved by Michael/)).toBeTruthy();
+  });
+
+  it.each([['Move to To tailor', 'approve'], ['Send back', 'back'], ['Skip', 'skip']])(
+    'a manager presses %j: the job gets that decision and the panel moves on', async (label, action) => {
+      renderStep(true);
+      await screen.findByText('Backend Engineer');
+      expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: label }));
+      await waitFor(() => expect(api.finalReview).toHaveBeenCalledWith('2026-12-02', { action, ids: ['j1'] }));
+      await waitFor(() => expect(onAdvance).toHaveBeenCalledTimes(1));
+      expect(onChanged).toHaveBeenCalled();
+      expect(api.reviewDayJobs).not.toHaveBeenCalled();
+    },
+  );
+
+  it('for a manager, A moves it to To tailor and S skips it', async () => {
+    renderStep(true);
+    await screen.findByText('Backend Engineer');
+    fireEvent.keyDown(window, { key: 'a' });
+    await waitFor(() => expect(api.finalReview).toHaveBeenCalledWith('2026-12-02', { action: 'approve', ids: ['j1'] }));
+    await waitFor(() => expect(onAdvance).toHaveBeenCalledTimes(1));
+    fireEvent.keyDown(window, { key: 's' });
+    await waitFor(() => expect(api.finalReview).toHaveBeenCalledWith('2026-12-02', { action: 'skip', ids: ['j1'] }));
+    expect(screen.getByText(/A move to To tailor · S skip/)).toBeTruthy();
+  });
+
+  it('a manager edits the job and saves it', async () => {
+    api.updateScrapedJob.mockResolvedValue({ ...WAITING, title: 'Staff Backend Engineer' });
+    renderStep(true);
+    await screen.findByText('Backend Engineer');
+    const title = screen.getByLabelText('Title') as HTMLInputElement;
+    expect(title.readOnly).toBe(false);
+    fireEvent.change(title, { target: { value: 'Staff Backend Engineer' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateScrapedJob).toHaveBeenCalledWith('j1', { title: 'Staff Backend Engineer' }));
+  });
+
+  it('anyone else can read it but not change or decide it', async () => {
+    renderStep(false);
+    await screen.findByText('Backend Engineer');
+    for (const label of ['Company', 'Title', 'Location', 'Link', 'Description']) {
+      expect((screen.getByLabelText(label) as HTMLInputElement).readOnly).toBe(true);
+    }
+    expect((screen.getByLabelText('Company size') as HTMLSelectElement).disabled).toBe(true);
+    expect(screen.getByText("Only a manager can change this")).toBeTruthy();
+    expect(screen.getByText("Waiting for a manager's check")).toBeTruthy();
+    for (const label of ['Move to To tailor', 'Send back', 'Skip', 'Approve']) expect(screen.queryByRole('button', { name: label })).toBeNull();
+    fireEvent.keyDown(window, { key: 'a' });
+    fireEvent.keyDown(window, { key: 's' });
+    expect(api.finalReview).not.toHaveBeenCalled();
+    expect(api.reviewDayJobs).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'j' });
+    expect(onMove).toHaveBeenLastCalledWith(1);
   });
 });
