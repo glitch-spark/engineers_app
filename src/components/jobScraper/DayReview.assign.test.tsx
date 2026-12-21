@@ -151,6 +151,20 @@ describe('To review assignments', () => {
     expect(within(row).getByRole('button', { name: 'Undo Job a' })).toBeTruthy();
   });
 
+  it("once someone's links are all done, the list starts on everyone's (the rest of the day)", async () => {
+    api.getReviewPlan.mockResolvedValue({ ...PLAN, plan: { ...PLAN.plan, people: [PLAN.plan.people[0], { ...PLAN.plan.people[1], done: 40, left: 0 }] } });
+    renderAt();
+    await screen.findByRole('link', { name: 'Job a' });
+    await waitFor(() => expect(lastParams().assignee).toBeUndefined());
+    expect(screen.queryByRole('button', { name: 'Assigned to: Me' })).toBeNull();
+  });
+
+  it('a pick of Me stays, even when those links are done', async () => {
+    api.getReviewPlan.mockResolvedValue({ ...PLAN, plan: { ...PLAN.plan, people: [PLAN.plan.people[0], { ...PLAN.plan.people[1], done: 40, left: 0 }] } });
+    renderAt('/jobs/days/2026-12-02?assignee=me');
+    await waitFor(() => expect(lastParams().assignee).toBe('me'));
+  });
+
   it('a day without a hand-out has no strip and starts on everyone', async () => {
     api.getReviewPlan.mockResolvedValue({ plan: null, available: 2 });
     renderAt();

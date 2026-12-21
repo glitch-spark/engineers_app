@@ -3,7 +3,7 @@ import { ArrowLeft, ChevronDown, Lock, Plus, Settings } from 'lucide-react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import useSWR, { useSWRConfig } from 'swr';
 import {
-  type JobDay, type JobsStep, getJobsSettings, listDayJobs, getScrapeDay, listAccounts, listJobDays, listJobAppliesResumeModels, syncJobDay, syncJobs,
+  type JobDay, type JobsStep, getJobsSettings, getReviewPlan, listDayJobs, getScrapeDay, listAccounts, listJobDays, listJobAppliesResumeModels, syncJobDay, syncJobs,
 } from '../api/endpoints';
 import ActionMenu from '../components/ActionMenu';
 import Button from '../components/Button';
@@ -28,6 +28,7 @@ import { SKIP_SM } from '../components/jobScraper/reviewFacts';
 import { formatDate } from '../lib/dates';
 import { DAY_URL_DEFAULTS, dayJobsParams, teamDay } from '../lib/jobScraperFilters';
 import { useTeamFilters } from '../lib/useTeamFilters';
+import { useAuth } from '../auth/useAuth';
 import { friendlyMessage, notify } from '../lib/notify';
 
 const NO_REVALIDATE = { revalidateOnFocus: false, revalidateOnReconnect: false } as const;
@@ -124,8 +125,20 @@ export default function Jobs() {
   const onReviewCount = useCallback((n: number | undefined) => setReviewCount(n === undefined ? null : { day: reviewDay, n }), [reviewDay]);
   const filteredReview = step === 'review' && reviewCount?.day === reviewDay ? reviewCount.n : undefined;
   const team = useTeamFilters();
-  const teamCountParams = useMemo(
-    () => ({ ...dayJobsParams({ ...DAY_URL_DEFAULTS, ...team.values, review: 'new' }), page: '1', limit: '1' }), [team.values]);
+  const me = useAuth().user;
+  // The day's hand-out under the team filters (the same request and cache as To review's): while you have links left,
+  // To review lists yours, so this count is yours too.
+  const handoutParams = useMemo(() => {
+    const { q: _q, review: _r, source: _s, sort: _so, page: _p, limit: _l, ...rest } = dayJobsParams({ ...DAY_URL_DEFAULTS, ...team.values });
+    return rest;
+  }, [team.values]);
+  const { data: handout } = useSWR(step !== 'review' && reviewDay && !listMode && team.settled
+    ? ['review-plan', reviewDay, JSON.stringify(handoutParams)] as const : null,
+  () => getReviewPlan(reviewDay!, handoutParams), { refreshInterval: 30_000, revalidateOnFocus: true, keepPreviousData: true, shouldRetryOnError: false });
+  const mineLeft = (me?.id && handout?.plan?.people.find((p) => p.id === me.id)?.left) || 0;
+  const teamCountParams = useMemo(() => ({
+    ...dayJobsParams({ ...DAY_URL_DEFAULTS, ...team.values, review: 'new' }), page: '1', limit: '1', ...(mineLeft > 0 && { assignee: 'me' }),
+  }), [team.values, mineLeft]);
   const { data: teamList } = useSWR(step !== 'review' && reviewDay && !listMode && team.settled
     ? ['jobs-review-pill', reviewDay, JSON.stringify(teamCountParams)] as const : null,
   () => listDayJobs(reviewDay!, teamCountParams).then((r) => ({ day: reviewDay, n: r.reviewCounts?.new })),

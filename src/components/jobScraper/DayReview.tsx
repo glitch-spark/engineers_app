@@ -96,9 +96,10 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
   const { data: planInfo, error: planError } = useSWR(['review-plan', day, JSON.stringify(teamParams)] as const,
     () => api.getReviewPlan(day, teamParams), { refreshInterval: 30_000, revalidateOnFocus: true, keepPreviousData: true, shouldRetryOnError: false });
   const plan = planInfo?.plan ?? null;
-  // Assigned to: your own links when you have some that day, else everyone's, unless you picked.
-  const inPlan = !!me?.id && !!plan?.people.some((p) => p.id === me.id);
-  const assignee = values.assignee || (inPlan ? 'me' : 'all');
+  // Assigned to: your own links while you have some left that day, else everyone's, unless you picked.
+  // Your own links while you have some left; once they are done, everyone's (the rest of the day's jobs to review).
+  const mineLeft = (me?.id && plan?.people.find((p) => p.id === me.id)?.left) || 0;
+  const assignee = values.assignee || (mineLeft > 0 ? 'me' : 'all');
   const listFilters = useMemo(() => (assignee === 'all' ? baseParams : { ...baseParams, assignee }), [baseParams, assignee]);
   const params = useMemo(() => (grouped ? { ...listFilters, groups: 'hide' } : listFilters), [listFilters, grouped]);
   const paramsKey = JSON.stringify(params);
