@@ -3962,7 +3962,8 @@ export const getTiming = (
 
 // ---------- Job scraper (admin) ----------
 
-export type SizeBand = 'le1k' | '1k_5k' | 'gt5k' | 'unknown';
+/** `unknown`: not checked yet; `unverified`: a person found no size ("Cannot be verified"). */
+export type SizeBand = 'le1k' | '1k_5k' | 'gt5k' | 'unknown' | 'unverified';
 export type ScrapedRole =
   | 'backend' | 'fullstack' | 'frontend' | 'mobile' | 'ml_ai'
   | 'data' | 'devops_sre' | 'other_swe' | 'non_swe' | 'unknown';

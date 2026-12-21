@@ -35,6 +35,7 @@ export const SIZE_BAND_LABEL: Record<SizeBand, string> = {
   '1k_5k': '1k–5k',
   gt5k: '5k+',
   unknown: 'Unknown',
+  unverified: 'Cannot be verified',
 };
 
 export const ROLE_LABEL: Record<ScrapedRole, string> = {

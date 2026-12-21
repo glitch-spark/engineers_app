@@ -80,7 +80,7 @@ export default function CompanySizeField({ company, size, manual, blocked, onCha
       <datalist id={`${id}-bands`}>
         {SIZE_CHOICES.map((c) => <option key={c.value} value={c.value} label={c.label} />)}
       </datalist>
-      <p id={hintId} className="mt-1 text-xs text-muted">{blocked ?? 'Saved for every job at this company. A number or a range, like 51-200 or 630.'}</p>
+      <p id={hintId} className="mt-1 text-xs text-muted">{blocked ?? 'Saved for every job at this company. A number or a range, like 51-200 or 630, or Cannot be verified.'}</p>
       {unreadable && <p id={errorId} role="alert" className="mt-1 text-xs text-red-700 dark:text-red-400">{UNREADABLE}</p>}
       {dirty && !blocked && (
         <div className="mt-1.5 flex flex-wrap items-center gap-2">

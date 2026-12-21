@@ -1,13 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { SIZE_CHOICES, displaySize, normalizeSize } from './companySize';
+import { SIZE_CHOICES, UNVERIFIED_SIZE, displaySize, normalizeSize } from './companySize';
 
 describe('SIZE_CHOICES', () => {
-  it('suggests the eight bands the scraper writes, smallest first', () => {
+  it('suggests the eight bands the scraper writes, smallest first, then Cannot be verified', () => {
     expect(SIZE_CHOICES.map((c) => c.value)).toEqual([
       '2-10 employees', '11-50 employees', '51-200 employees', '201-500 employees', '501-1000 employees',
-      '1001-5000 employees', '5001-10000 employees', '10001+ employees',
+      '1001-5000 employees', '5001-10000 employees', '10001+ employees', 'Cannot be verified',
     ]);
-    expect(SIZE_CHOICES.map((c) => c.label)).toEqual(['2–10', '11–50', '51–200', '201–500', '501–1,000', '1,001–5,000', '5,001–10,000', '10,001+']);
+    expect(SIZE_CHOICES.map((c) => c.label)).toEqual(['2–10', '11–50', '51–200', '201–500', '501–1,000', '1,001–5,000', '5,001–10,000', '10,001+', 'Cannot be verified']);
+  });
+});
+
+describe('Cannot be verified', () => {
+  it('is the text the server stores', () => {
+    expect(UNVERIFIED_SIZE).toBe('Cannot be verified');
+  });
+
+  it.each([
+    'Cannot be verified', 'cannot verified', 'Cannot be verfied', "can't be verified", 'can’t verify', 'can not verify',
+    'Not verified', 'unverified', 'UNVERIFIABLE', '  cannot be verified. ',
+  ])('reads %j as the mark', (typed) => {
+    expect(normalizeSize(typed)).toBe(UNVERIFIED_SIZE);
+    expect(displaySize(typed)).toBe(UNVERIFIED_SIZE);
+  });
+
+  it.each(['verified', 'cannot', 'be verified 50'])('still refuses %j', (typed) => {
+    expect(normalizeSize(typed)).toBeNull();
   });
 });
 
