@@ -2622,6 +2622,8 @@ export interface ResumePrompt {
   templateName?: string | null;
   pageFormat?: string;
   updatedAt?: string;
+  /** Last saved change; null for an older profile without saved units, absent from an older server. */
+  editedAt?: string | null;
 }
 
 /** A profile's resume unit as Job Applies lists it (no prompt text or template HTML). */

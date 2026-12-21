@@ -19,7 +19,7 @@ type Fields = { name: string; country: string; region: string; showInGenerate: b
 /** Name, country, region and Show in Generate, saved together by the page's save bar (only what changed is sent). */
 export default function ProfileDetails({ id, account, onSaved }: { id: string; account: ProfileDoc; onSaved: SaveInto }) {
   const saved: Fields = {
-    name: account.name ?? '',
+    name: (account.name ?? '').trim(),
     country: (account.country ?? '').toUpperCase(),
     region: account.region ?? '',
     showInGenerate: account.showInGenerate !== false,

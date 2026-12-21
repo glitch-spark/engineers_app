@@ -53,7 +53,10 @@ export default function AccountEditPage() {
 /** Where this profile is among those that need work, when the visit came from the list (it passes them along). */
 function QueueNav({ id }: { id: string }) {
   const { state } = useLocation();
-  const queue: unknown = state?.queue;
+  // Kept for the visit: a filter on the page rewrites the URL without the state.
+  const last = useRef<unknown>(null);
+  if (state?.queue) last.current = state.queue;
+  const queue = last.current;
   const at = Array.isArray(queue) ? queue.indexOf(id) : -1;
   if (!Array.isArray(queue) || at < 0 || queue.length < 2) return null;
   // A link at the end of the queue stays, switched off, so the keyboard focus isn't lost with it.

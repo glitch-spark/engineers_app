@@ -98,7 +98,7 @@ it('needs work: only the steps with something to do, in the order to do them', (
 });
 
 describe('stepAccount: the full profile as the rules read it', () => {
-  const unit = (over = {}) => ({ id: 'u1', name: 'Backend', roles: ['backend' as const], body: 'x', templateHtml: '<p/>', updatedAt: '2026-12-20T10:00:00', ...over });
+  const unit = (over = {}) => ({ id: 'u1', name: 'Backend', roles: ['backend' as const], body: 'x', templateHtml: '<p/>', updatedAt: '2026-12-20T10:00:00', editedAt: '2026-12-20T10:00:00', ...over });
   it('gives the same setup the list gets', () => {
     expect(stepAccount({ _id: 'a1', resumePrompts: [unit(), unit({ id: 'u2', templateHtml: ' ', body: '' })], defaultPromptId: 'u1' })).toMatchObject({
       setupDefaultId: 'u1',
@@ -108,7 +108,10 @@ describe('stepAccount: the full profile as the rules read it', () => {
       ],
     });
   });
-  it('the unit the server makes up for an older profile has no edit date', () => {
-    expect(stepAccount({ _id: 'a1', resumePrompts: [unit({ id: 'default' })] }).setupUnits?.[0].editedAt).toBeNull();
+  it('takes the edit date from the server: none for a unit made up for an older profile or from an older server', () => {
+    const edited = (over: object) => stepAccount({ _id: 'a1', resumePrompts: [unit({ id: 'default', ...over })] }).setupUnits?.[0].editedAt;
+    expect(edited({})).toBe('2026-12-20T10:00:00');
+    expect(edited({ editedAt: null })).toBeNull();
+    expect(edited({ editedAt: undefined })).toBeNull();
   });
 });

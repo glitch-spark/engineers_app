@@ -9,7 +9,13 @@ import AccountEdit from './AccountEdit';
 const api = vi.hoisted(() => ({ getAccount: vi.fn(), updateAccount: vi.fn(), getResumeLimits: vi.fn(), createAccount: vi.fn(), deleteAccount: vi.fn() }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 vi.mock('../components/ResumesSection', () => ({ default: () => <p>Resumes section</p> }));
-vi.mock('../components/profiles/ProfileMetricsPanel', () => ({ default: () => null }));
+vi.mock('../components/profiles/ProfileMetricsPanel', async () => {
+  const { useSearchParams } = await import('react-router-dom');
+  return { default: function Panel() {
+    const [, set] = useSearchParams(); // as useUrlFilters writes the range: no navigation state
+    return <button type="button" onClick={() => set({ range: 'last_month' }, { replace: true })}>Last month</button>;
+  } };
+});
 vi.mock('../components/profiles/ExperienceEditor', () => ({ default: () => null }));
 vi.mock('../components/profiles/StoriesEditor', () => ({ default: () => null }));
 vi.mock('../components/promptEval/PromptEvalBlock', () => ({ default: () => null }));
@@ -74,6 +80,13 @@ describe('Profile details', () => {
     await waitFor(() => expect(api.updateAccount).toHaveBeenCalledWith('a1', { showInGenerate: false }));
   });
 
+  it('a saved name with stray spaces is not an unsaved change', async () => {
+    api.getAccount.mockResolvedValue({ ...account, name: 'Ana ' });
+    renderAt('/accounts/a1?tab=details');
+    await field('Profile name');
+    expect(screen.queryByText(/^Unsaved/)).toBeNull();
+  });
+
   it('a profile without a name is not saved', async () => {
     renderAt('/accounts/a1?tab=details');
     set(await field('Profile name'), '  ');
@@ -118,6 +131,8 @@ describe('Previous / Next through the profiles that need work', () => {
     at({ queue });
     expect(await screen.findByText('2 of 3 that need work')).toBeTruthy();
     fireEvent.click(await screen.findByRole('tab', { name: 'Overview' }));
+    expect(screen.getByText('2 of 3 that need work')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Last month' }));
     expect(screen.getByText('2 of 3 that need work')).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: 'Next' }));
     expect(await screen.findByText('3 of 3 that need work')).toBeTruthy();
