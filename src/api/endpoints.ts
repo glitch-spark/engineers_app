@@ -1596,7 +1596,7 @@ export interface InterviewRateRow {
   userId: string;
   name: string;
   image: string | null;
-  /** Self applies typed in followed-up daily plans + bidder bids from Bid Track (approved + pending). */
+  /** Self bids and bidder bids (approved + pending), both from Bid Track. */
   bids: number;
   selfBids: number;
   bidderBids: number;

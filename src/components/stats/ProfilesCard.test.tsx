@@ -33,7 +33,7 @@ describe('ProfilesCard', () => {
   it('renders coverage line with percent and unmatched interviews', async () => {
     load(report({ coverage: { rows: 32, headerBids: 40, noLink: 0, unmatchedInterviews: 2 } }));
     show();
-    expect(await screen.findByText(/Job-level numbers cover 32 of 40 bids \(80%\); typed self bids aren't tied to jobs\. 2 interviews couldn't be tied to a job\./)).toBeTruthy();
+    expect(await screen.findByText(/Job-level numbers cover 32 of 40 bids \(80%\)\. 2 interviews couldn't be tied to a job\./)).toBeTruthy();
   });
 
   it('uses singular for one unmatched interview and dash when no header bids', async () => {
