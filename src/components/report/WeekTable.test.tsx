@@ -12,7 +12,7 @@ const MON = '2026-12-14';
 const TUE = '2026-12-15';
 const SAT = '2026-12-19';
 const day = (date: string, over: object = {}) => ({
-  date, logged: false, submitted: false, goal: counts, done: counts, itemsDone: 0, itemsTotal: 0, ...over,
+  date, logged: false, submitted: false, late: false, goal: counts, done: counts, itemsDone: 0, itemsTotal: 0, ...over,
 });
 const week = (goal: number, over: Partial<WeekPlan> = {}): WeekPlan => ({
   weekStart: MON, exists: true, draft: false, userId: 'u',

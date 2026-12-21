@@ -642,7 +642,13 @@ export interface DayPlan {
   /** Bidder bids counted by the system (read-only). */
   bidsBidderAuto: number;
   interviews: DayInterviews;
+  /** The standup's three answers, one plain line per bullet; "" when not written. */
   notes: string;
+  blockers: string;
+  next: string;
+  /** When the standup was posted (UTC, no offset), and whether that was after its Chicago day. */
+  submittedAt: string | null;
+  late: boolean;
   /** Set once the day has been followed up. */
   loggedAt: string | null;
   submitted: boolean;
@@ -707,10 +713,19 @@ export interface DayPlanInput {
   targetOverride?: Counts;
 }
 
+/** The standup as posted: clean text (one plain line per bullet), up to 2,000 characters each. */
+export interface StandupInput {
+  notes: string;
+  blockers: string;
+  next: string;
+}
+
 export interface WeekDaySummary {
   date: string;
   logged: boolean;
   submitted: boolean;
+  /** The standup was posted after its Chicago day. */
+  late: boolean;
   goal: Counts;
   done: Counts;
   itemsDone: number;
@@ -753,11 +768,27 @@ export interface WeekPlanInput {
   dayBids?: Record<string, number>;
 }
 
+/** The person's own side of the week. */
+export interface MyWeekInput {
+  /** ISO date (Mon-Sat of the week) -> planned bids; `{}` = the even split. */
+  dayBids: Record<string, number>;
+  /** Clean text (one plain line per bullet), up to 4,000 characters. */
+  recapNotes: string;
+}
+
 export interface TeamRow {
   userId: string;
   name: string | null;
   email: string | null;
   goal: Counts;
+  satGoal: SatGoal | null;
+  /** The week's note; "" when not written. */
+  recapNotes: string;
+  /** Self bids of the logged days, Mon-Fri and Saturday (Sunday's are only in `done`). */
+  bidsWeekday: number;
+  bidsSaturday: number;
+  /** Standups posted Mon-Sat. */
+  standupsPosted: number;
   done: Counts;
   itemsDone: number;
   itemsTotal: number;
@@ -771,8 +802,35 @@ export const getDayPlans = (weekStart: string, userId?: string) =>
 export const getDayPlan = (date: string, userId?: string) =>
   apiFetch<DayPlan>(`/daily-plans/${date}${qs({ userId })}`);
 
-export const putDayPlan = (date: string, body: DayPlanInput) =>
+export const putDayPlan = (date: string, body: DayPlanInput | StandupInput) =>
   putJSON<DayPlan>(`/daily-plans/${date}`, body);
+
+/** One person's standup on the team's day; the answers are "" when not written. */
+export interface TeamDayPerson {
+  userId: string;
+  name: string | null;
+  /** Self bids: done, and planned for the day. */
+  bids: number;
+  planned: number;
+  bidderBids: number;
+  /** Interviews held, their own and by a caller. */
+  interviews: number;
+  submitted: boolean;
+  late: boolean;
+  notes: string;
+  blockers: string;
+  next: string;
+}
+
+export interface TeamDay {
+  day: string;
+  /** Each Mon-Sat date of the day's week -> standups posted. */
+  weekPosted: Record<string, number>;
+  /** Every active person but the admins, by name. */
+  people: TeamDayPerson[];
+}
+
+export const getTeamDay = (day: string) => apiFetch<TeamDay>(`/daily-plans/team/${day}`);
 
 /** Draft save from Home: ticks, counts and focus only; never submits or posts. */
 export interface DayProgressInput {
@@ -788,7 +846,7 @@ export const deleteDayPlan = (date: string) => del<{ message: string }>(`/daily-
 export const getWeekPlan = (weekStart: string, userId?: string, today?: string) =>
   apiFetch<WeekPlan>(`/weekly-plans/${weekStart}${qs({ userId, today })}`);
 
-export const putWeekPlan = (weekStart: string, body: WeekPlanInput) =>
+export const putWeekPlan = (weekStart: string, body: WeekPlanInput | MyWeekInput) =>
   putJSON<WeekPlan>(`/weekly-plans/${weekStart}`, body);
 
 export const deleteWeekPlan = (weekStart: string) => del<{ message: string }>(`/weekly-plans/${weekStart}`);
