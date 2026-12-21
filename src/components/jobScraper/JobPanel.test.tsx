@@ -151,16 +151,16 @@ describe('JobPanel company size', () => {
       <JobPanel id="j1" onClose={onClose} onMove={onMove} onAdvance={onAdvance} onChanged={onChanged} />
     </SWRConfig>,
   );
-  const pick = (value: string) => fireEvent.change(screen.getByLabelText('Company size'), { target: { value } });
+  const pick = (value: string) => fireEvent.change(screen.getByLabelText('Exact size (optional)'), { target: { value } });
 
   it('sets the size for the company, then reads the job again and tells the list', async () => {
     api.getScrapedJob.mockResolvedValue({ ...DETAIL, companySize: null, sizeBand: 'unknown', sizeManual: null });
     api.setCompanySize.mockResolvedValue({ companyKey: 'acme', companySize: '201-500 employees', sizeBand: 'le1k', sizeManual: { by: 'Ana', at: '2026-12-16T10:00:00' }, suspectCompany: false, jobsUpdated: 3 });
     renderIt();
     await screen.findByLabelText('Company size');
-    pick('201-500 employees');
+    pick('201-500');
     fireEvent.click(screen.getByRole('button', { name: 'Save size' }));
-    await waitFor(() => expect(api.setCompanySize).toHaveBeenCalledWith('Acme', '201-500 employees'));
+    await waitFor(() => expect(api.setCompanySize).toHaveBeenCalledWith('Acme', '201-500'));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(api.getScrapedJob).toHaveBeenCalledTimes(2);
   });
@@ -169,7 +169,8 @@ describe('JobPanel company size', () => {
     renderIt();
     await screen.findByLabelText('Company size');
     fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'Acme Inc' } });
-    expect((screen.getByLabelText('Company size') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Company size') as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Exact size (optional)') as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByText('Save the company change first')).toBeTruthy();
   });
 

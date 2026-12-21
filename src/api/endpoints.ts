@@ -4256,7 +4256,7 @@ export type CompanySizeResult = {
   /** Scraped jobs of the company that now carry the size. */
   jobsUpdated: number;
 };
-/** Set (`size` is one of `SIZE_CHOICES`' values) or clear (`null`) a company's size for every one of its jobs. */
+/** Set (`size`: a number, a range, a band's range or "Cannot be verified") or clear (`null`) a company's size for every one of its jobs. */
 export const setCompanySize = (company: string, size: string | null) =>
   putJSON<CompanySizeResult>('/job-scraper/company-size', { company, size });
 export type JobEdits = Partial<{ company: string; title: string; location: string; postedAt: string | null; url: string; description: string }>;

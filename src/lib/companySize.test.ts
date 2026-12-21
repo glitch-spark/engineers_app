@@ -1,13 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { SIZE_CHOICES, UNVERIFIED_SIZE, displaySize, normalizeSize } from './companySize';
+import { BAND_SIZE, UNVERIFIED_SIZE, displaySize, exactSize, normalizeSize, sizeBandOf } from './companySize';
 
-describe('SIZE_CHOICES', () => {
-  it('suggests the eight bands the scraper writes, smallest first, then Cannot be verified', () => {
-    expect(SIZE_CHOICES.map((c) => c.value)).toEqual([
-      '2-10 employees', '11-50 employees', '51-200 employees', '201-500 employees', '501-1000 employees',
-      '1001-5000 employees', '5001-10000 employees', '10001+ employees', 'Cannot be verified',
-    ]);
-    expect(SIZE_CHOICES.map((c) => c.label)).toEqual(['2–10', '11–50', '51–200', '201–500', '501–1,000', '1,001–5,000', '5,001–10,000', '10,001+', 'Cannot be verified']);
+describe('size bands', () => {
+  it('a band alone is saved as its range', () => {
+    expect(BAND_SIZE).toEqual({ le1k: '1-1000 employees', '1k_5k': '1001-5000 employees', gt5k: '5001+ employees' });
+  });
+
+  it.each([
+    ['35-70', 'le1k'], ['1000', 'le1k'], ['1,001–5,000', '1k_5k'], ['2,500', '1k_5k'], ['5001+', 'gt5k'], ['472,400', 'gt5k'],
+    ['cannot verified', 'unverified'], ['', 'unknown'], [null, 'unknown'], ['about 300', 'unknown'],
+  ])('%j is in the band %j (smallest headcount)', (text, band) => {
+    expect(sizeBandOf(text)).toBe(band);
+  });
+
+  it.each([
+    ['35-70 employees', '35-70'], ['10001+ employees', '10001+'], ['1-1000 employees', ''], ['5001+ employees', ''],
+    ['Cannot be verified', ''], [null, ''], ['about 300', 'about 300'],
+  ])('the exact size shown for %j is %j', (text, shown) => {
+    expect(exactSize(text)).toBe(shown);
   });
 });
 

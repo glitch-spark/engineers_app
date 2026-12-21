@@ -63,11 +63,12 @@ describe('JobSidePanel', () => {
   it('shows the company size and saves a different one for the whole company', async () => {
     api.setCompanySize.mockResolvedValue({ companyKey: 'acme', companySize: '201-500 employees', sizeBand: 'le1k', sizeManual: { by: 'Ana', at: '2026-12-16T10:00:00' }, suspectCompany: false, jobsUpdated: 3 });
     const h = renderPanel({ ...(row([tailoredAna]) as object), companySize: '51-200 employees' });
-    const size = (await screen.findByLabelText('Company size')) as HTMLInputElement;
-    expect(size.value).toBe('51-200 employees');
-    fireEvent.change(size, { target: { value: '201-500 employees' } });
+    const band = (await screen.findByLabelText('Company size')) as HTMLSelectElement;
+    const size = screen.getByLabelText('Exact size (optional)') as HTMLInputElement;
+    expect([band.value, size.value]).toEqual(['le1k', '51-200']);
+    fireEvent.change(size, { target: { value: '201-500' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save size' }));
-    await waitFor(() => expect(api.setCompanySize).toHaveBeenCalledWith('Acme', '201-500 employees'));
+    await waitFor(() => expect(api.setCompanySize).toHaveBeenCalledWith('Acme', '201-500'));
     await waitFor(() => expect(h.onChanged).toHaveBeenCalled());
     expect(api.getJobRow.mock.calls.length).toBeGreaterThan(1); // the row is read again
   });
