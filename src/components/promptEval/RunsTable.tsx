@@ -94,7 +94,7 @@ const RunsTable = forwardRef<HTMLDivElement, {
                   <td className="whitespace-nowrap px-3 py-2 text-body">{runDateTime(run.createdAt)}</td>
                   {showProfile && (
                     <td className="px-3 py-2">
-                      <Link to={`/accounts/${run.accountId}?tab=prompts`} className="link-inline">
+                      <Link to={`/accounts/${run.accountId}?tab=resumes`} className="link-inline">
                         {run.accountName}
                       </Link>
                     </td>

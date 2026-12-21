@@ -76,6 +76,13 @@ describe('LeaveGuardProvider + useUnsavedGuard', () => {
     expect(screen.queryByText('Leave without saving?')).toBeNull();
   });
 
+  it('a move to another page with the state SAVED passes (the record was deleted)', async () => {
+    const router = renderApp();
+    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'draft' } });
+    await act(async () => { void router.navigate('/other', { state: SAVED }); });
+    expect(router.state.location.pathname).toBe('/other');
+  });
+
   it('stops guarding once the work is saved', () => {
     const router = renderApp();
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'draft' } });

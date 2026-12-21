@@ -1,7 +1,6 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { splitTags } from '../../lib/profileRecords';
-import Button from '../Button';
 
 /** Warns on reload / closing the tab and on in-app navigation to another page while there are unsaved edits (the
  * editors stay mounted across tabs, so a tab switch keeps the draft). Lives in `../LeaveGuard`; re-exported here for
@@ -42,25 +41,6 @@ export function useFocusAfterRemove(scope: RefObject<HTMLElement>) {
 
 /** A row that can take focus after a neighbour is removed: a ring, since `tabindex="-1"` hides the outline. */
 export const ROW_FOCUS = 'outline-none focus-visible:ring-2 focus-visible:ring-sky-600 dark:focus-visible:ring-sky-400';
-
-export function SaveBar({ dirty, saving, onSave, error }: { dirty: boolean; saving: boolean; onSave: () => void; error?: string | null }) {
-  return (
-    <div className="flex shrink-0 items-center gap-2">
-      {error && <span className="text-xs text-red-700 dark:text-red-400" role="alert">{error}</span>}
-      <span className="text-xs text-muted" role="status">{dirty ? 'Unsaved' : 'Saved'}</span>
-      <Button
-        size="sm"
-        onClick={onSave}
-        disabled={!dirty || !!error}
-        busy={saving}
-        busyLabel="Saving…"
-        icon={<Save className="h-3.5 w-3.5" aria-hidden />}
-      >
-        Save
-      </Button>
-    </div>
-  );
-}
 
 /** Move up / move down / remove for one row. */
 export function RowActions({ label, index, count, onMove, onRemove }: {
