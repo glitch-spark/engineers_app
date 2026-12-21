@@ -98,6 +98,7 @@ export default function BulletField({ id, label, value, onChange, maxLength, hin
   const [composing, setComposing] = useState<string | null>(null);
   const shown = composing !== null || cleanNote(typed) === clean ? typed : toBullets(value);
 
+  if (readOnly && composing !== null) setComposing(null); // the box went away: no compositionend will come
   if (readOnly) {
     return (
       <div role="group" aria-labelledby={`${id}-label`} className="form-group">
@@ -152,7 +153,8 @@ export default function BulletField({ id, label, value, onChange, maxLength, hin
         onCompositionEnd={(e) => {
           const box = e.currentTarget;
           setComposing(null);
-          if (composing !== null && box.value !== composing) take(box, composing);
+          // Back at the start (cancelled): only text reported while it ran is taken back.
+          if (composing !== null && (box.value !== composing || cleanNote(typed) === clean)) take(box, composing);
           if (document.activeElement !== box) setTyped(toBullets(box.value)); // the tidying that blur left for now
         }}
         onChange={(e) => {

@@ -272,6 +272,26 @@ describe('BulletField with an IME', () => {
     expect(onChange.mock.calls).toEqual([['oneか'], ['one']]);
   });
 
+  it('a cancelled composition leaves no text behind when its last input event comes after compositionend', () => {
+    render(<Host start="one" />);
+    fireEvent.compositionStart(box());
+    input('• onek');
+    box().value = '• one'; // the browser took the text out, and has not said so yet
+    fireEvent.compositionEnd(box());
+    fireEvent(box(), new Event('input', { bubbles: true }));
+    expect(box().value).toBe('• one');
+    expect(onChange.mock.calls).toEqual([['onek'], ['one']]);
+  });
+
+  it('a composition cut off by read-only does not stay on', () => {
+    const { rerender } = render(<Host start="one" />);
+    fireEvent.compositionStart(box());
+    rerender(<Host start="one" readOnly />);
+    rerender(<Host start="one" />);
+    press('replace');
+    expect(box().value).toBe('• from outside');
+  });
+
   it('reports ordinary composed text as it is typed (Android keyboards compose every word)', () => {
     render(<Host start="one" />);
     fireEvent.compositionStart(box());
