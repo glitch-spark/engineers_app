@@ -35,13 +35,29 @@ describe('CompanySizeField', () => {
     expect(box().value).toBe('about 300');
   });
 
-  it('suggests the eight bands', () => {
+  it('suggests the eight bands and Cannot be verified, and says it can be picked', () => {
     render(<CompanySizeField {...props()} />);
     const list = document.getElementById(box().getAttribute('list')!)!;
     expect([...list.querySelectorAll('option')].map((o) => o.value)).toEqual([
       '2-10 employees', '11-50 employees', '51-200 employees', '201-500 employees', '501-1000 employees',
-      '1001-5000 employees', '5001-10000 employees', '10001+ employees',
+      '1001-5000 employees', '5001-10000 employees', '10001+ employees', 'Cannot be verified',
     ]);
+    expect(screen.getByText(/or Cannot be verified\./)).toBeTruthy();
+  });
+
+  it('saves a typed "cannot verified" as it was typed, with no error', async () => {
+    api.setCompanySize.mockResolvedValue({ ...RESULT, companySize: 'Cannot be verified', sizeBand: 'unverified' });
+    render(<CompanySizeField {...props()} />);
+    type('cannot verified');
+    save();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await waitFor(() => expect(api.setCompanySize).toHaveBeenCalledWith('Acme', 'cannot verified'));
+    await waitFor(() => expect(box().value).toBe('Cannot be verified'));
+  });
+
+  it('shows a stored Cannot be verified as it is', () => {
+    render(<CompanySizeField {...props({ size: 'Cannot be verified' })} />);
+    expect(box().value).toBe('Cannot be verified');
   });
 
   it('changes nothing until Save, however much is typed', () => {

@@ -10,6 +10,7 @@ import {
   jobScraperExportBody,
   jobScraperListParams,
   parseJobScraperValues,
+  SIZE_BAND_LABEL,
 } from './jobScraperFilters';
 
 const v = (o: Partial<typeof JOB_SCRAPER_URL_DEFAULTS> = {}) => ({ ...JOB_SCRAPER_URL_DEFAULTS, ...o });
@@ -113,5 +114,13 @@ describe('day review defaults: the team targets US remote jobs', () => {
     const p = dayJobsParams(DAY_URL_DEFAULTS);
     expect(p.workMode).toBe('remote,unknown');
     expect(p.location).toBe('us,worldwide,americas,not_stated');
+  });
+});
+
+describe('Size bands', () => {
+  it('offers Cannot be verified after Unknown', () => {
+    expect(Object.entries(SIZE_BAND_LABEL)).toEqual([
+      ['le1k', '≤1k'], ['1k_5k', '1k–5k'], ['gt5k', '5k+'], ['unknown', 'Unknown'], ['unverified', 'Cannot be verified'],
+    ]);
   });
 });

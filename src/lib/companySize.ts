@@ -10,7 +10,18 @@ export const SIZE_CHOICES: SizeChoice[] = [
   { value: '1001-5000 employees', label: '1,001–5,000' },
   { value: '5001-10000 employees', label: '5,001–10,000' },
   { value: '10001+ employees', label: '10,001+' },
+  { value: 'Cannot be verified', label: 'Cannot be verified' },
 ];
+
+/** A person checked and found no size: stored as this text, with no headcount (the server's `UNVERIFIED`). */
+export const UNVERIFIED_SIZE = 'Cannot be verified';
+const UNVERIFIED_RE = /^(?:un(?:verified|verifiable)|(?:can ?not|can'?t|not)(?: be)? veri?f(?:y|ied|iable|ed))$/;
+
+/** "Cannot be verified" and the ways people type it ("cannot verified", "can't verify", "unverified", "verfied"). */
+function isUnverified(text: string): boolean {
+  const words = text.toLowerCase().replace(/’/g, "'").replace(/[^a-z' ]+/g, ' ').split(/\s+/).filter(Boolean);
+  return UNVERIFIED_RE.test(words.join(' '));
+}
 
 const NUM = '(\\d+k|\\d+\\.\\d+k|\\d+)';
 const count = (token: string) => (token.endsWith('k') ? Math.floor(parseFloat(token) * 1000) : parseInt(token, 10));
@@ -21,6 +32,7 @@ const count = (token: string) => (token.endsWith('k') ? Math.floor(parseFloat(to
  * "35-40 employees", "5000+ employees". null when there is no readable number or range.
  */
 export function normalizeSize(text: string | null | undefined): string | null {
+  if (isUnverified(text ?? '')) return UNVERIFIED_SIZE;
   const s = (text ?? '').toLowerCase().replace(/employees?/g, '').replace(/[–—]/g, '-').replace(/[\s,~]+/g, '');
   let m = s.match(new RegExp(`^${NUM}-${NUM}$`));
   if (m) {
