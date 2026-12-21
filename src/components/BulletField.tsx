@@ -1,12 +1,12 @@
 import { useState, type KeyboardEvent } from 'react';
 import { cleanNote, noteLength, noteLines, toBullets } from '../lib/bullets';
 
-/** A note's lines as a bulleted list; nothing when it has none. */
-export function BulletList({ text }: { text: string }) {
+/** A note's lines as a bulleted list; nothing when it has none. `label` names the list for a screen reader. */
+export function BulletList({ text, label }: { text: string; label?: string }) {
   const lines = noteLines(text);
   if (!lines.length) return null;
   return (
-    <ul className="list-disc space-y-0.5 pl-5 text-sm text-body [overflow-wrap:anywhere]">
+    <ul aria-label={label} className="list-disc space-y-0.5 pl-5 text-sm text-body [overflow-wrap:anywhere]">
       {lines.map((line, i) => <li key={i}>{line}</li>)}
     </ul>
   );

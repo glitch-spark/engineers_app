@@ -12,11 +12,11 @@ vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ user: { id: me, role } }) 
 vi.mock('../api/endpoints', () => ({ getTeamToday: vi.fn(), lookupUsers: vi.fn() }));
 // own Home: no props; the admin's view of a person: who, and the picked day beside the real today
 vi.mock('../components/home/MyHome', async () => {
-  const { todayInputValue } = await import('../lib/week');
+  const { appToday } = await import('../lib/timezone');
   return {
-    default: (p: { userId?: string; name?: string; day?: string; readOnly?: boolean }) => (
+    default: (p: { userId?: string; day?: string; readOnly?: boolean }) => (
       p.userId
-        ? <div data-testid="person" data-readonly={p.readOnly ? 'yes' : 'no'}>{`${p.userId}|${p.name}|${p.day}|${todayInputValue()}`}</div>
+        ? <div data-testid="person" data-readonly={p.readOnly ? 'yes' : 'no'}>{`${p.userId}|${p.day}|${appToday()}`}</div>
         : <div>my-home-stub</div>
     ),
   };
@@ -80,7 +80,7 @@ describe('Home', () => {
     await waitFor(() => expect(names(user)).toHaveLength(2));
     fireEvent.change(user, { target: { value: 'u2' } });
     const theirs = await person();
-    expect(theirs.textContent).toBe('u2|Puma|2026-11-20|2026-11-20');
+    expect(theirs.textContent).toBe('u2|2026-11-20|2026-11-20');
     expect(theirs.dataset.readonly).toBe('yes');
     expect(screen.getByTestId('where').textContent).toBe('?user=u2');
     expect(screen.getByRole('group', { name: 'Week' })).toBeTruthy();
@@ -93,7 +93,7 @@ describe('Home', () => {
     role = 'staff';
     me = 'u1';
     renderIt('/dashboard?user=u2&day=2026-11-18');
-    expect((await person()).textContent).toBe('u2|Puma|2026-11-18|2026-11-20');
+    expect((await person()).textContent).toBe('u2|2026-11-18|2026-11-20');
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(await screen.findByText('my-home-stub')).toBeTruthy();
     expect(screen.getByTestId('where').textContent).toBe('');
@@ -110,7 +110,7 @@ describe('Home', () => {
 
   it("an admin sees the picked person's own Home on the picked day: one view, no switch", async () => {
     renderIt('/dashboard?user=u2&view=user'); // an old link's view is ignored
-    expect((await person()).textContent).toBe('u2|Puma|2026-11-20|2026-11-20');
+    expect((await person()).textContent).toBe('u2|2026-11-20|2026-11-20');
     expect(screen.queryByRole('radiogroup', { name: 'View' })).toBeNull();
     expect(screen.getByRole('group', { name: 'Week' })).toBeTruthy();
   });
@@ -118,15 +118,13 @@ describe('Home', () => {
   it('an admin gets a User filter at the top like other pages: the names at once, nobody picked, no cards of their own', async () => {
     renderIt();
     const user = await picker();
-    await waitFor(() => expect(names(user)).toEqual(['Pick a person', 'Puma', 'Yuari'])); // A–Z, the inactive one left out
+    await waitFor(() => expect(names(user)).toEqual(['Whole team', 'Puma', 'Yuari'])); // A–Z, the inactive one left out
     expect(user.value).toBe('');
     expect(within(screen.getByRole('group', { name: 'Filters' })).getByLabelText('User')).toBe(user);
     expect(screen.queryByRole('navigation', { name: 'People' })).toBeNull(); // no list down the side
-    expect(screen.getByText('Pick a person to see their bids, interviews, to-dos, goals and pending items.')).toBeTruthy();
     expect(screen.queryByTestId('person')).toBeNull();
     expect(screen.queryByRole('radio', { name: 'Me' })).toBeNull();
     expect(screen.queryByText('my-home-stub')).toBeNull();
-    expect(api.getTeamToday).not.toHaveBeenCalled(); // nothing slow is read before a person is picked
     expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
   });
 
@@ -142,36 +140,101 @@ describe('Home', () => {
     const user = await picker();
     await waitFor(() => expect(names(user)).toHaveLength(3));
     fireEvent.change(user, { target: { value: 'u2' } });
-    expect((await person()).textContent).toBe('u2|Puma|2026-11-20|2026-11-20');
+    expect((await person()).textContent).toBe('u2|2026-11-20|2026-11-20');
     expect(screen.getByTestId('where').textContent).toBe('?user=u2');
     expect(user.value).toBe('u2');
   });
 
-  it("an admin's last pick comes back when Home opens without ?user=; Clear forgets it", async () => {
-    renderIt();
-    const user = await picker();
-    await waitFor(() => expect(names(user)).toHaveLength(3));
-    fireEvent.change(user, { target: { value: 'u2' } });
+  it('an admin always lands on the whole team, not on the last person picked', async () => {
+    renderIt('/dashboard?user=u2');
     await person();
     cleanup();
-
     renderIt();
-    expect((await person()).textContent).toBe('u2|Puma|2026-11-20|2026-11-20');
-    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
-    cleanup();
+    expect(await screen.findByRole('list', { name: 'Team' })).toBeTruthy();
+    expect(screen.queryByTestId('person')).toBeNull();
+    expect(screen.getByTestId('where').textContent).toBe('');
+  });
 
+  const row = (name: RegExp) => screen.findByRole('link', { name });
+
+  it('the team list: who needs attention first, why in words, and the numbers of the day', async () => {
     renderIt();
-    await picker();
-    expect(screen.getByText('Nobody picked yet')).toBeTruthy();
+    expect((await row(/Yuari/)).textContent).toMatch(/Interview not marked.*183 of 270.*1 of 4.*28/);
+    expect((await row(/Puma/)).textContent).toMatch(/Behind on bids, to-dos open.*186 of 200.*1 of 3.*10/);
+    expect(screen.getByRole('heading', { name: 'Team · Today, Fri, Nov 20' })).toBeTruthy();
+    expect(screen.getByText('1 with an unmarked interview')).toBeTruthy();
+    expect(screen.getByText('1 with work left')).toBeTruthy();
+    expect(api.getTeamToday).toHaveBeenCalledWith('2026-11-20');
+  });
+
+  it('with no to-dos on the team there is no To-dos column', async () => {
+    vi.mocked(api.getTeamToday).mockResolvedValue({ day: '2026-11-20', people: people.map((p) => ({ ...p, todos: { done: 0, total: 0 } })) } as never);
+    renderIt();
+    const puma = (await row(/Puma/)).textContent;
+    expect(puma).toMatch(/Behind on bids.*186 of 200.*Pending 10/);
+    expect(puma).not.toContain('to-dos');
+    expect(screen.queryByText(/To-dos/)).toBeNull();
+  });
+
+  it('someone with no bid target is not "on track": the list says there is no target', async () => {
+    vi.mocked(api.getTeamToday).mockResolvedValue({ day: '2026-11-20', people: [
+      { ...people[0], state: 'green', bids: { done: 280, target: 270 } },
+      { ...people[1], state: 'green', bids: { done: 20, target: null } },
+    ] } as never);
+    renderIt();
+    expect((await row(/Yuari/)).textContent).toContain('On track');
+    expect((await row(/Puma/)).textContent).toContain('No bid target');
+    expect(screen.getByText('1 on track')).toBeTruthy();
+    expect(screen.getByText('1 with no bid target')).toBeTruthy();
+    expect(screen.queryByText('Everyone on track')).toBeNull();
+  });
+
+  it('before noon in New York short bids are not called behind (the server does not count them yet)', async () => {
+    vi.setSystemTime(new Date('2026-11-20T09:00:00-05:00'));
+    renderIt();
+    const puma = (await row(/Puma/)).textContent;
+    expect(puma).toContain('To-dos open');
+    expect(puma).not.toContain('Behind');
+  });
+
+  it('a row opens the person on the picked day; "Whole team" goes back and keeps the day; focus follows', async () => {
+    renderIt('/dashboard?day=2026-11-18');
+    fireEvent.click(await row(/Puma/));
+    expect((await person()).textContent).toBe('u2|2026-11-18|2026-11-20');
+    expect(screen.getByTestId('where').textContent).toBe('?day=2026-11-18&user=u2');
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Puma' }));
+    fireEvent.click(screen.getByRole('link', { name: /Whole team/ }));
+    expect(screen.getByTestId('where').textContent).toBe('?day=2026-11-18');
+    expect(document.activeElement).toBe(await row(/Puma/));
+  });
+
+  it('a team list that cannot be read says so with Retry; people can still be picked', async () => {
+    vi.mocked(api.getTeamToday).mockRejectedValueOnce(new Error('down'));
+    renderIt();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await row(/Puma/)).toBeTruthy();
+    expect(names(await picker())).toHaveLength(3);
+  });
+
+  it('nobody on the team yet: an empty state, not a blank card', async () => {
+    vi.mocked(api.getTeamToday).mockResolvedValue({ day: '2026-11-20', people: [] });
+    renderIt();
+    expect(await screen.findByText('No team members yet')).toBeTruthy();
+  });
+
+  it("today is New York's, whatever the browser's zone: the server refuses a later day", async () => {
+    vi.setSystemTime(new Date('2026-11-20T03:00:00Z')); // still Thu, Nov 19 in New York
+    renderIt();
+    await waitFor(() => expect(api.getTeamToday).toHaveBeenCalledWith('2026-11-19'));
   });
 
   it('a link with ?user= opens that person', async () => {
     renderIt('/dashboard?user=u1');
-    await waitFor(() => expect(screen.getByTestId('person').textContent).toBe('u1|Yuari|2026-11-20|2026-11-20'));
+    await waitFor(() => expect(screen.getByTestId('person').textContent).toBe('u1|2026-11-20|2026-11-20'));
   });
 
   const where = () => screen.getByTestId('where').textContent;
-  const shown = () => screen.getByTestId('person').textContent!.split('|').slice(2).join('|');
+  const shown = () => screen.getByTestId('person').textContent!.split('|').slice(1).join('|');
   const days = () => within(screen.getByRole('radiogroup', { name: 'Day' })).getAllByRole('radio') as HTMLInputElement[];
   const week = () => screen.getByRole('group', { name: 'Week' });
   const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;

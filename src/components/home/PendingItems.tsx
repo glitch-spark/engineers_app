@@ -27,6 +27,8 @@ const num = (n: number) => n.toLocaleString('en-US');
 /** "48, 52 and 40" */
 const listed = (xs: number[]) => (xs.length > 1 ? `${xs.slice(0, -1).map(num).join(', ')} and ${num(xs[xs.length - 1])}` : xs.map(num).join(''));
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 /** How many rows of a group the admin sees before "… n more". */
 const FIRST = 5;
 
@@ -75,19 +77,19 @@ export function usePending(mode: 'owner' | 'admin', userId: string | undefined, 
 
 /**
  * What waits on one person: interviews that need an answer, and the flags on their profiles and bidders.
- * `owner`: its own block on the person's Home, folded until its heading is clicked (follow-up rows and `today`'s
+ * Open at first (user, 2026-12-21); its heading folds it, and folded it still says how many of each kind wait, and in red (kept for this
+ * alone) how many interviews ended unmarked. `owner`: its own block on the person's Home (follow-up rows and `today`'s
  * unmarked rounds are rows of the Today list there, so they are not repeated). `admin`: on the admin's page for
- * `userId` (`name`), where the result buttons work but following up stays with the owner, and `today`'s unmarked
+ * `userId`, where the result buttons work but following up stays with the owner, and `today`'s unmarked
  * rounds are listed.
  * Hidden when nothing waits. `onSaved` refetches whatever the page shows, this list included (`home-pending`,
  * `interviews-needs-input`). An older server without the pending read still gives the interviews.
  */
 export default function PendingItems({
-  mode, userId, name, today, apart, onSaved, readOnly = false,
+  mode, userId, today, apart, onSaved, readOnly = false,
 }: {
   mode: 'owner' | 'admin';
   userId?: string;
-  name?: string;
   today: TodayInterview[];
   /** See `usePending`; default: the owner's Home. */
   apart?: boolean;
@@ -99,7 +101,7 @@ export default function PendingItems({
   const { tz } = useInterviewTimezone();
   const { rows, profiles, bidders, unmarkedToday, total, failed, error, retrying, retry } = usePending(mode, userId, today, apart);
   const { dialog, ask, button, resultButtons, outcomeButtons } = useNeedsInputActions(onSaved);
-  const [open, setOpen] = useState(mode === 'admin'); // the owner's block starts folded
+  const [open, setOpen] = useState(true);
   // admin only: the groups folded, and the groups shown past their first rows
   const [folded, setFolded] = useState<string[]>([]);
   const [whole, setWhole] = useState<string[]>([]);
@@ -112,6 +114,10 @@ export default function PendingItems({
     );
   }
   if (!total) return dialog;
+
+  const unmarked = rows.filter(({ need }) => need === 'outcome').length;
+  const summary = ([[rows.length, 'interview'], [profiles.length, 'profile'], [bidders.length, 'bidder']] as const)
+    .filter(([n]) => n > 0).map(([n, word]) => plural(n, word)).join(' · ');
 
   const interviewText = (row: NeedsInputItem) => {
     const round = [stageLabel(row.stage), shortDay(row.scheduledAt, tz)].filter(Boolean).join(', ');
@@ -153,7 +159,7 @@ export default function PendingItems({
   };
   const whatToChange = `/statistics?tab=conversion&scope=me${userId ? `&user=${encodeURIComponent(userId)}` : ''}`;
 
-  const line = (key: string, tag: string, color: string, who: string, text: string, end: ReactNode) => (
+  const line = (key: string, tag: string, color: string, who: ReactNode, text: string, end: ReactNode) => (
     <li key={key} className={LINE}>
       <span className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-micro font-semibold ${color}`}>{tag}</span>
       <span className="min-w-0 flex-1 basis-52 break-words">
@@ -179,7 +185,7 @@ export default function PendingItems({
     return (
       <>
         <button
-          type="button" aria-expanded={open} className={`mt-3 block w-full text-left ${LABEL}`}
+          type="button" aria-expanded={open} className={`mt-3 block min-h-[24px] w-full text-left ${LABEL}`}
           onClick={() => setFolded((f) => (open ? [...f, title] : f.filter((t) => t !== title)))}
         >
           <span aria-hidden>{open ? '▾ ' : '▸ '}</span>{title} ({items.length})
@@ -200,26 +206,25 @@ export default function PendingItems({
       {dialog}
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
         <h2 id={id} className="card-title">
-          {mode === 'admin' ? `Pending items (${total})` : (
-            <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-              <span aria-hidden>{open ? '▾ ' : '▸ '}</span>Pending items{' '}
-              <span className="rounded-full bg-red-100 px-1.5 text-micro font-bold text-red-700 dark:bg-red-950 dark:text-red-300">{total}</span>
-            </button>
-          )}
+          <button type="button" className="min-h-[24px] text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <span aria-hidden>{open ? '▾ ' : '▸ '}</span>Pending items
+            {unmarked > 0 && <>{' '}<span className="badge-danger ml-1">{unmarked} not marked</span></>}
+          </button>
         </h2>
-        <span className="text-xs text-muted">{mode === 'admin' ? `Things waiting on ${name || 'this person'}` : `Older things waiting on ${userId ? name || 'this person' : 'you'}`}</span>
+        <span className="text-xs text-muted">{summary}</span>
       </div>
       {open && (
         <>
           {group('Interviews', rows.map(({ row, tag, color }) => line(
-            needsInputKey(row), tag, color, row.companyName || 'Untitled company', interviewText(row),
+            needsInputKey(row), tag, color,
+            <Link to={`/interviews?panel=${row.interviewId}`} className="hover:underline">{row.companyName || 'Untitled company'}</Link>, interviewText(row),
             <div className="flex flex-wrap gap-2">{interviewButtons(row)}</div>,
           )))}
           {group('Profiles', profiles.map((p) => (p.kind === 'no_interviews'
-            ? line(`${p.accountId}:${p.kind}`, 'No interviews', RED, p.name || 'Unnamed', profileText(p), link(whatToChange, 'What to change'))
+            ? line(`${p.accountId}:${p.kind}`, 'No interviews', GREY, p.name || 'Unnamed', profileText(p), link(whatToChange, 'What to change'))
             : line(`${p.accountId}:${p.kind}`, 'No bids', GREY, p.name || 'Unnamed', profileText(p), link(`/accounts/${p.accountId}`, 'Open profile')))))}
           {group('Bidders', bidders.map((b) => line(
-            `${b.bidderId}:${b.kind}`, b.kind === 'not_bidding' ? 'Not bidding' : 'Slowing down', b.kind === 'not_bidding' ? RED : AMBER,
+            `${b.bidderId}:${b.kind}`, b.kind === 'not_bidding' ? 'Not bidding' : 'Slowing down', AMBER,
             b.name || 'Unnamed', bidderText(b), link(`/bidders?bidder=${encodeURIComponent(b.bidderId)}`, 'Open bidder'),
           )))}
         </>

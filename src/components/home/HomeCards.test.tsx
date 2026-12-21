@@ -88,6 +88,7 @@ describe('WeekTable (This week, read-only)', () => {
     expect(screen.getByText('Globex').parentElement?.className).toContain('sky');
     expect(screen.getByText('Acme').parentElement?.className).toContain('emerald');
     expect(screen.getByText('Hooli').className).toContain('line-through');
+    expect(screen.getByRole('link', { name: 'Acme' }).getAttribute('href')).toBe('/interviews?panel=i1');
   });
 
   it("the Interviews row's day cells line up right, like the day headers and the numbers above; the cards keep their text left", () => {

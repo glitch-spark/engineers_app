@@ -55,7 +55,7 @@ const show = (props: Partial<Parameters<typeof PendingItems>[0]> = {}) => render
     <MemoryRouter><PendingItems mode="owner" today={[]} onSaved={onSaved} {...props} /></MemoryRouter>
   </SWRConfig>,
 );
-const asAdmin = (props: object = {}) => show({ mode: 'admin', userId: 'u7', name: 'Puma', ...props });
+const asAdmin = (props: object = {}) => show({ mode: 'admin', userId: 'u7', ...props });
 const block = () => screen.findByRole('group', { name: /Pending items/ });
 const rowsOf = (box: HTMLElement, group: string) => within(within(box).getByRole('list', { name: group })).getAllByRole('listitem');
 const buttons = (el: HTMLElement) => within(el).queryAllByRole('button').map((b) => b.textContent);
@@ -82,8 +82,8 @@ describe('PendingItems', () => {
     asAdmin();
     const box = await block();
     expect(api.getDashboardPending).toHaveBeenCalledWith('u7');
-    expect(within(box).getByRole('heading', { name: 'Pending items (8)' })).toBeTruthy();
-    expect(within(box).getByText('Things waiting on Puma')).toBeTruthy();
+    expect(within(box).getByRole('heading', { name: 'Pending items 1 not marked' })).toBeTruthy();
+    expect(within(box).getByText('4 interviews · 2 profiles · 2 bidders')).toBeTruthy();
     expect(within(box).getByText('Interviews (4)')).toBeTruthy();
     expect(within(box).getByText('Profiles (2)')).toBeTruthy();
     expect(within(box).getByText('Bidders (2)')).toBeTruthy();
@@ -123,7 +123,7 @@ describe('PendingItems', () => {
     expect(heads()).toEqual([['Interviews (1)', 'true'], ['Profiles (2)', 'false'], ['Bidders (2)', 'true']]);
     expect(within(box).queryByRole('list', { name: 'Profiles' })).toBeNull();
     expect(rowsOf(box, 'Bidders')).toHaveLength(2);
-    expect(within(box).getByRole('heading', { name: 'Pending items (5)' })).toBeTruthy(); // folding hides rows, not the count
+    expect(within(box).getByText('1 interview · 2 profiles · 2 bidders')).toBeTruthy(); // folding hides rows, not the count
     fireEvent.click(within(box).getByRole('button', { name: 'Profiles (2)' }));
     expect(rowsOf(box, 'Profiles')).toHaveLength(2);
   });
@@ -141,18 +141,14 @@ describe('PendingItems', () => {
     expect(within(box).queryByRole('button', { name: /… \d+ more/ })).toBeNull();
   });
 
-  it('owner: its own panel, folded at first; the heading is a button with the count; groups inside do not fold', async () => {
+  it('owner: its own panel, open at first; the heading is a button with the count; groups inside do not fold', async () => {
     const many = Array.from({ length: 8 }, (_, i) => ({ ...profiles[1], accountId: `p${i}`, name: `Profile ${i}` }));
     pending({ interviews: [round(), unknown], profiles: many });
     show();
     const box = await block();
     expect(box.className).toContain('panel');
-    const head = within(box).getByRole('button', { name: 'Pending items 9' }); // the follow-up is not counted
-    expect(within(box).getByRole('heading', { name: 'Pending items 9' })).toBeTruthy();
-    expect(head.getAttribute('aria-expanded')).toBe('false');
-    expect(within(box).getByText('Older things waiting on you')).toBeTruthy();
-    expect(within(box).queryByRole('list')).toBeNull();
-    fireEvent.click(head);
+    const head = within(box).getByRole('button', { name: 'Pending items 1 not marked' });
+    expect(within(box).getByText('1 interview · 8 profiles')).toBeTruthy(); // the follow-up is not counted
     expect(head.getAttribute('aria-expanded')).toBe('true');
     expect(rowsOf(box, 'Profiles')).toHaveLength(8);
     expect(within(box).getByText('Profiles (8)').tagName).toBe('DIV');
@@ -160,14 +156,24 @@ describe('PendingItems', () => {
     expect(box.textContent).not.toContain('Liberty');
     expect(within(box).queryByRole('checkbox')).toBeNull();
     fireEvent.click(head);
+    expect(head.getAttribute('aria-expanded')).toBe('false');
     expect(within(box).queryByRole('list')).toBeNull();
+  });
+
+  it('red is only for an interview nobody marked; a company links to its interview', async () => {
+    pending({ interviews: [unknown], profiles, bidders });
+    asAdmin();
+    const box = await block();
+    expect(within(box).getByText('Status unknown').className).toContain('red');
+    for (const tag of ['No interviews', 'Not bidding']) expect(within(box).getByText(tag).className).not.toContain('red');
+    expect(within(box).getByRole('link', { name: 'KOPE AI' }).getAttribute('href')).toBe('/interviews?panel=iv0');
   });
 
   it('a group with nothing in it is left out', async () => {
     pending({ profiles: [profiles[1]] });
     asAdmin();
     const box = await block();
-    expect(within(box).getByRole('heading', { name: 'Pending items (1)' })).toBeTruthy();
+    expect(within(box).getByText('1 profile')).toBeTruthy();
     expect(within(box).getAllByRole('list').map((l) => l.getAttribute('aria-label'))).toEqual(['Profiles']);
     expect(within(box).queryByText(/Interviews \(|Bidders \(/)).toBeNull();
   });
@@ -189,7 +195,7 @@ describe('PendingItems', () => {
     pending({ interviews: [round(), { ...unknown, interviewId: 'ivt', roundId: 'rt', companyName: 'Globex', stage: 'tech1' }] });
     asAdmin({ today: [todayRound(), todayRound({ interviewId: 'ivu', roundId: 'ru', companyName: 'Fresh' }), todayRound({ interviewId: 'ivd', roundId: 'rd', companyName: 'Done', state: 'completed', status: 'completed' })] });
     const box = await block();
-    expect(within(box).getByRole('heading', { name: 'Pending items (3)' })).toBeTruthy();
+    expect(within(box).getByRole('heading', { name: 'Pending items 2 not marked' })).toBeTruthy();
     const rows = rowsOf(box, 'Interviews');
     expect(rows.map((r) => r.textContent?.split(' · ')[0])).toEqual(['Status unknownGlobex', 'Status unknownFresh', 'Follow-up dueLiberty']);
     expect(rows[0].textContent).toContain('Globex · Tech round 1 · ended today 4:25 PM, not marked');
@@ -201,7 +207,6 @@ describe('PendingItems', () => {
     show({ today: [todayRound()] as never });
     const box = await block();
     expect(api.getDashboardPending).toHaveBeenCalledWith(undefined);
-    fireEvent.click(within(box).getByRole('button', { name: 'Pending items 2' }));
     expect(box.textContent).not.toContain('Globex');
     const [a] = rowsOf(box, 'Interviews');
     expect(a.textContent).toContain('Status unknownKOPE AI');
@@ -242,7 +247,7 @@ describe('PendingItems', () => {
     asAdmin();
     const box = await block();
     expect(api.getNeedsInput).toHaveBeenCalledWith('u7');
-    expect(within(box).getByRole('heading', { name: 'Pending items (2)' })).toBeTruthy();
+    expect(within(box).getByText('2 interviews')).toBeTruthy();
     expect(within(box).getAllByRole('list').map((l) => l.getAttribute('aria-label'))).toEqual(['Interviews']);
   });
 
@@ -253,7 +258,6 @@ describe('PendingItems', () => {
     show();
     const box = await block();
     expect(api.getNeedsInput).toHaveBeenCalledWith('me');
-    fireEvent.click(within(box).getByRole('button', { name: 'Pending items 1' }));
     expect(box.textContent).toContain('Smart Working');
     expect(box.textContent).not.toContain('Theirs');
   });

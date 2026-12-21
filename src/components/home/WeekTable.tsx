@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import type { DashboardRoutineRow, DashboardWeek } from '../../api/endpoints';
 import { formatInZone, parseServerTime } from '../../lib/interviewTimezone';
 import { stageLabel } from '../../lib/stageBadge';
@@ -117,7 +118,7 @@ export default function WeekTable({ week, today }: { week: DashboardWeek; today:
                       const [word, color] = STATUS[r.status === 'scheduled' && date < today ? 'unmarked' : r.status] ?? [r.status, GREY_CHIP];
                       return (
                         <div key={`${r.interviewId}:${r.at}`} className={`mb-1 rounded-md px-1.5 py-1 text-left text-micro leading-tight ${color}`}>
-                          <b className={`block text-xs ${r.status === 'canceled' ? 'line-through' : ''}`}>{r.companyName || 'Untitled company'}</b>
+                          <Link to={`/interviews?panel=${r.interviewId}`} className={`block text-xs font-bold ${r.status === 'canceled' ? 'line-through' : 'hover:underline'}`}>{r.companyName || 'Untitled company'}</Link>
                           {formatInZone(parseServerTime(r.at), tz, { hour: 'numeric', minute: '2-digit' })} · {stageLabel(r.stage)}
                           {' · '}{r.who === 'self' ? 'self' : `caller${r.callerName ? ` ${r.callerName}` : ''}`}
                           <span className="block font-semibold">{word}</span>
