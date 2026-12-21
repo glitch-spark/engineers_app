@@ -12,6 +12,7 @@ export type DatePreset =
   | 'next_week'
   | 'last_week'
   | 'last_2_weeks'
+  | 'last_30_days'
   | 'last_month'
   | 'this_month'
   | 'this_year'
@@ -35,6 +36,7 @@ const PRESET_LABELS: Record<DatePreset, string> = {
   next_week: 'Next week',
   last_week: 'Last week',
   last_2_weeks: 'Last 2 weeks',
+  last_30_days: 'Last 30 days',
   last_month: 'Last month',
   this_month: 'This month',
   this_year: 'This year',
@@ -155,6 +157,8 @@ export function rangeFor(
       return { from: addDays(monday, -7), to: addDays(monday, -1) };
     case 'last_2_weeks':
       return { from: addDays(monday, -14), to: addDays(monday, -1) };
+    case 'last_30_days':
+      return { from: addDays(today, -29), to: today };
     case 'last_month':
       return { from: monthStart(today, -1), to: monthEnd(today, -1) };
     case 'this_month':

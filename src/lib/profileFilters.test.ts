@@ -26,20 +26,20 @@ const parse = (over: Record<string, string> = {}) => parseProfileValues({ ...PRO
 const panel = (over: Record<string, string> = {}) => parsePanelValues({ ...PANEL_URL_DEFAULTS, ...over });
 
 describe('presets and defaults', () => {
-  it('offers the standard presets with All time below them', () => {
+  it('offers Last 30 days and All time around the standard presets', () => {
     expect(PROFILE_PRESETS.map((p) => p.value)).toEqual([
-      'this_week', 'last_week', 'last_2_weeks', 'last_month', 'this_month', 'this_year', 'all_time', 'custom',
+      'this_week', 'last_30_days', 'last_week', 'last_2_weeks', 'last_month', 'this_month', 'this_year', 'all_time', 'custom',
     ]);
   });
   it('lists Canada, Asia and No region too', () => {
     expect(PROFILE_REGION_OPTIONS.map((o) => o.value)).toEqual(['', 'Latam', 'EU', 'US', 'Canada', 'Asia', 'none']);
   });
-  it('defaults to active profiles, all time, page 1, 20 per page', () => {
+  it('defaults to active profiles over the last 30 days', () => {
     expect(PROFILE_URL_DEFAULTS).toEqual({
-      user: '', status: 'active', region: '', q: '', range: 'all_time', from: '', to: '', page: '1', size: '20',
+      user: '', status: 'active', region: '', q: '', range: 'last_30_days', from: '', to: '',
     });
     expect(parse()).toEqual({
-      user: 'all', status: 'active', region: '', q: '', range: 'all_time', from: '', to: '', page: 1, size: 20,
+      user: 'all', status: 'active', region: '', q: '', range: 'last_30_days', from: '', to: '',
     });
   });
 });
@@ -47,9 +47,9 @@ describe('presets and defaults', () => {
 describe('URL -> filters', () => {
   it('reads every key', () => {
     expect(parse({
-      user: 'u9', status: 'archived', region: 'Asia', q: 'ann', range: 'last_month', page: '3', size: '50',
+      user: 'u9', status: 'archived', region: 'Asia', q: 'ann', range: 'last_month',
     })).toEqual({
-      user: 'u9', status: 'archived', region: 'Asia', q: 'ann', range: 'last_month', from: '', to: '', page: 3, size: 50,
+      user: 'u9', status: 'archived', region: 'Asia', q: 'ann', range: 'last_month', from: '', to: '',
     });
   });
   it('maps the old Interviews names', () => {
@@ -57,12 +57,11 @@ describe('URL -> filters', () => {
     expect(parse({ range: 'prev_month' }).range).toBe('last_month');
   });
   it('falls back to the defaults for junk', () => {
-    const f = parse({ range: 'next_week', status: 'gone', region: 'Mars', page: 'x', size: '7' });
-    expect(f).toMatchObject({ range: 'all_time', status: 'active', region: '', page: 1, size: 20 });
-    expect(parse({ page: '-4' }).page).toBe(1);
-    expect(parse({ size: '25' }).size).toBe(20);
-    expect(normalizeProfileRange('whatever')).toBe('all_time');
-    expect(normalizeProfileRange('today')).toBe('all_time'); // not offered here
+    const f = parse({ range: 'next_week', status: 'gone', region: 'Mars' });
+    expect(f).toMatchObject({ range: 'last_30_days', status: 'active', region: '' });
+    expect(parse({ range: 'all_time' }).range).toBe('all_time');
+    expect(normalizeProfileRange('whatever')).toBe('last_30_days');
+    expect(normalizeProfileRange('today')).toBe('last_30_days'); // not offered here
   });
   it('keeps from / to only for Custom', () => {
     expect(parse({ range: 'this_week', from: '2026-01-01', to: '2026-01-09' })).toMatchObject({ from: '', to: '' });
@@ -73,26 +72,30 @@ describe('URL -> filters', () => {
 });
 
 describe('list request', () => {
-  it('sends the page, size, search, status and region; the owner only for an admin', () => {
-    const f = parse({ user: 'u9', status: 'all', region: 'none', q: 'ann', page: '2', size: '10' });
+  it('asks for the whole list with the search, status and region; the owner only for an admin', () => {
+    const f = parse({ user: 'u9', status: 'archived', region: 'none', q: 'ann' });
     expect(profileListParams(f, true)).toEqual({
-      page: 2, limit: 10, search: 'ann', status: 'all', region: 'none', userId: 'u9',
+      page: 1, limit: 500, search: 'ann', status: 'archived', region: 'none', userId: 'u9',
     });
-    expect(profileListParams(f, false)).toEqual({ page: 2, limit: 10, search: 'ann', status: 'all', region: 'none' });
+    expect(profileListParams(f, false)).toEqual({ page: 1, limit: 500, search: 'ann', status: 'archived', region: 'none' });
   });
   it('leaves region and owner out when they are not set', () => {
-    expect(profileListParams(parse(), true)).toEqual({ page: 1, limit: 20, search: '', status: 'active' });
+    expect(profileListParams(parse(), true)).toEqual({ page: 1, limit: 500, search: '', status: 'active' });
+  });
+  it('Needs work is a view of the active profiles', () => {
+    expect(profileListParams(parse({ status: 'work' }), false)).toEqual({ page: 1, limit: 500, search: '', status: 'active' });
   });
 });
 
 describe('metrics request (the same days as before the shared control)', () => {
   it('All time asks for every week since each profile was created', () => {
-    expect(profileMetricsParams(parse(), TODAY, false)).toEqual({ weeks: 'all' });
-    expect(profileBenchmarkParams(parse(), TODAY)).toEqual({ period: 'all' });
+    expect(profileMetricsParams(parse({ range: 'all_time' }), TODAY, false)).toEqual({ weeks: 'all' });
+    expect(profileBenchmarkParams(parse({ range: 'all_time' }), TODAY)).toEqual({ period: 'all' });
   });
   it('a preset asks for its whole calendar period (Monday to Sunday, future days included)', () => {
     const cases: [string, { from: string; to: string }][] = [
       ['this_week', { from: '2026-11-09', to: '2026-11-15' }],
+      ['last_30_days', { from: '2026-10-13', to: '2026-11-11' }],
       ['last_week', { from: '2026-11-02', to: '2026-11-08' }],
       ['last_2_weeks', { from: '2026-10-26', to: '2026-11-08' }],
       ['this_month', { from: '2026-11-01', to: '2026-11-30' }],
@@ -113,7 +116,7 @@ describe('metrics request (the same days as before the shared control)', () => {
     const f = parse({ range: 'custom', from: '2026-01-01', to: '2026-01-09', user: 'u9' });
     expect(profileMetricsParams(f, TODAY, true)).toEqual({ from: '2026-01-01', to: '2026-01-09', userId: 'u9' });
     expect(profileMetricsParams(f, TODAY, false)).toEqual({ from: '2026-01-01', to: '2026-01-09' });
-    expect(profileMetricsParams(parse({ user: 'u9' }), TODAY, true)).toEqual({ weeks: 'all', userId: 'u9' });
+    expect(profileMetricsParams(parse({ range: 'all_time', user: 'u9' }), TODAY, true)).toEqual({ weeks: 'all', userId: 'u9' });
   });
   it('a partial or invalid Custom range asks for nothing and says why', () => {
     for (const over of [
@@ -138,13 +141,13 @@ describe('metrics request (the same days as before the shared control)', () => {
 describe('Clear', () => {
   it('shows only when something differs from the defaults', () => {
     expect(profileCanClear(parse(), true)).toBe(false);
-    expect(profileCanClear(parse({ status: 'archived' }), false)).toBe(true);
+    expect(profileCanClear(parse({ status: 'archived' }), false)).toBe(false);
     expect(profileCanClear(parse({ region: 'EU' }), false)).toBe(true);
     expect(profileCanClear(parse({ q: 'x' }), false)).toBe(true);
     expect(profileCanClear(parse({ range: 'this_year' }), false)).toBe(true);
     expect(profileCanClear(parse({ user: 'u9' }), true)).toBe(true);
     expect(profileCanClear(parse({ user: 'u9' }), false)).toBe(false);
-    expect(profileCanClear(parse({ page: '4', size: '50' }), false)).toBe(false);
+    expect(profileCanClear(parse({ status: 'work' }), false)).toBe(false); // a view, not a filter
   });
 });
 
@@ -154,14 +157,14 @@ describe("the admin's User default (the first team member)", () => {
     const f = withDefault();
     expect(f.user).toBe('t1');
     expect(profileListParams(f, true)).toMatchObject({ userId: 't1' });
-    expect(profileMetricsParams(f, TODAY, true)).toEqual({ weeks: 'all', userId: 't1' });
+    expect(profileMetricsParams(f, TODAY, true)).toEqual({ from: '2026-10-13', to: '2026-11-11', userId: 't1' });
     expect(profileCanClear(f, true, 't1')).toBe(false);
   });
   it('an explicit All users survives (sent without userId) and offers Clear', () => {
     const f = withDefault({ user: PROFILE_ALL_USERS });
     expect(f.user).toBe('all');
     expect('userId' in profileListParams(f, true)).toBe(false);
-    expect(profileMetricsParams(f, TODAY, true)).toEqual({ weeks: 'all' });
+    expect(profileMetricsParams(f, TODAY, true)).toEqual({ from: '2026-10-13', to: '2026-11-11' });
     expect(profileCanClear(f, true, 't1')).toBe(true);
   });
   it('another user is kept; Clear removes the key, which is the default again', () => {
@@ -210,9 +213,10 @@ describe('the range once kept in localStorage (profiles.range)', () => {
 });
 
 describe('Metrics tab', () => {
-  it('defaults to All time', () => {
-    expect(PANEL_URL_DEFAULTS).toEqual({ range: 'all_time', from: '', to: '' });
-    expect(panelRequest(panel(), TODAY)).toEqual({ period: 'all' });
+  it('defaults to the last 30 days; All time is still a choice', () => {
+    expect(PANEL_URL_DEFAULTS).toEqual({ range: 'last_30_days', from: '', to: '' });
+    expect(panelRequest(panel(), TODAY)).toEqual({ period: 'custom', date: '2026-10-13', to: TODAY });
+    expect(panelRequest(panel({ range: 'all_time' }), TODAY)).toEqual({ period: 'all' });
   });
   it('This week and This month name their period (the end is clipped to today by the control and the server)', () => {
     expect(panelRequest(panel({ range: 'this_week' }), TODAY)).toEqual({ period: 'week', date: '2026-11-09' });
@@ -234,9 +238,9 @@ describe('Metrics tab', () => {
     expect(panelRequest(panel({ range: 'custom', from: '2026-02-31', to: '2026-03-02' }), TODAY)).toBeNull();
     expect(panelRequest(panel({ range: 'custom', from: '2026-10-09', to: '2026-10-01' }), TODAY)).toBeNull();
   });
-  it('maps old names and falls back to All time for junk', () => {
+  it('maps old names and falls back to the default for junk', () => {
     expect(panel({ range: 'prev_week' }).range).toBe('last_week');
-    expect(panel({ range: 'month' }).range).toBe('all_time');
-    expect(panelRequest(panel({ range: 'junk', from: '2026-01-01', to: '2026-01-02' }), TODAY)).toEqual({ period: 'all' });
+    expect(panel({ range: 'month' }).range).toBe('last_30_days');
+    expect(panel({ range: 'junk', from: '2026-01-01', to: '2026-01-02' })).toEqual({ range: 'last_30_days', from: '', to: '' });
   });
 });

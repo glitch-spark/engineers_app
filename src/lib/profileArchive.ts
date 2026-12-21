@@ -1,11 +1,12 @@
 /** Archived profiles: hidden from pickers for new work, still listed (last) in filters. */
 
-export type ProfileStatus = 'active' | 'archived' | 'all';
+/** The Profiles page's views; `work` = the active ones whose next step is something to do. */
+export type ProfileStatus = 'active' | 'work' | 'archived';
 
 export const PROFILE_STATUS_OPTIONS: { value: ProfileStatus; label: string }[] = [
   { value: 'active', label: 'Active' },
+  { value: 'work', label: 'Needs work' },
   { value: 'archived', label: 'Archived' },
-  { value: 'all', label: 'All' },
 ];
 
 type Archivable = { _id: string; archived?: boolean };

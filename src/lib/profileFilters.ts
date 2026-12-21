@@ -4,18 +4,17 @@
  * Pure mapping only: URL values (strings, possibly junk) -> typed filters -> the requests the two pages send. Every
  * date is a calendar date `YYYY-MM-DD`; nothing here reads the clock (`today` is passed in).
  *
- * List URL keys: `user` (admin), `status`, `region`, `q`, `range`, `from`, `to`, `page`, `size`.
+ * List URL keys: `user` (admin), `status`, `region`, `q`, `range`, `from`, `to`.
  * Metrics tab keys (on /accounts/<id>?tab=metrics): `range`, `from`, `to`. They don't clash with the page's `tab`.
  */
 import { customError, legacyPreset, presetOptions, rangeFor, toStatsParams, type DatePreset, type DateRange } from './dateRange';
 import { regionOptions } from './regions';
 import { PROFILE_STATUS_OPTIONS, type ProfileStatus } from './profileArchive';
-import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '../components/Pagination';
 import type { ProfileMetricPeriod } from '../api/endpoints';
 
-/** The standard presets with All time below them (the default). */
-export const PROFILE_PRESETS = presetOptions({ after: ['all_time'] });
-export const PROFILE_DEFAULT_RANGE: DatePreset = 'all_time';
+/** The standard presets with Last 30 days (the default) and All time. */
+export const PROFILE_PRESETS = presetOptions({ before: ['last_30_days'], after: ['all_time'] });
+export const PROFILE_DEFAULT_RANGE: DatePreset = 'last_30_days';
 
 /** Regions the profiles endpoint knows: the Statistics set plus Canada, Asia and profiles without one. */
 export const PROFILE_REGION_OPTIONS = regionOptions(['Latam', 'EU', 'US', 'Canada', 'Asia', 'none']);
@@ -24,7 +23,7 @@ const KNOWN_PRESETS = PROFILE_PRESETS.map((o) => o.value as string);
 const KNOWN_REGIONS = PROFILE_REGION_OPTIONS.map((o) => o.value);
 const KNOWN_STATUSES = PROFILE_STATUS_OPTIONS.map((o) => o.value as string);
 
-/** The preset an odd URL value stands for: old names are mapped, anything not offered falls back to All time. */
+/** The preset an odd URL value stands for: old names are mapped, anything not offered falls back to the default. */
 export function normalizeProfileRange(raw: string): DatePreset {
   const mapped: string = legacyPreset(raw) ?? raw;
   return KNOWN_PRESETS.includes(mapped) ? (mapped as DatePreset) : PROFILE_DEFAULT_RANGE;
@@ -38,7 +37,7 @@ export function normalizeProfileRange(raw: string): DatePreset {
  */
 export const PROFILE_ALL_USERS = 'all';
 
-export type ProfileKey = 'user' | 'status' | 'region' | 'q' | 'range' | 'from' | 'to' | 'page' | 'size';
+export type ProfileKey = 'user' | 'status' | 'region' | 'q' | 'range' | 'from' | 'to';
 export type ProfileUrlValues = Record<ProfileKey, string>;
 
 /** URL defaults (left out of the URL). `from` / `to` default to '' as the shared date control requires. */
@@ -50,8 +49,6 @@ export const PROFILE_URL_DEFAULTS: ProfileUrlValues = {
   range: PROFILE_DEFAULT_RANGE,
   from: '',
   to: '',
-  page: '1',
-  size: String(DEFAULT_PAGE_SIZE),
 };
 
 export type ProfileFilters = {
@@ -65,8 +62,6 @@ export type ProfileFilters = {
   /** Custom range, as typed in the URL (may be partial or invalid; see `profileRangeError`). */
   from: string;
   to: string;
-  page: number;
-  size: number;
 };
 
 /**
@@ -75,8 +70,6 @@ export type ProfileFilters = {
  */
 export function parseProfileValues(values: ProfileUrlValues, defaultUser = ''): ProfileFilters {
   const range = normalizeProfileRange(values.range);
-  const page = Number.parseInt(values.page, 10);
-  const size = Number.parseInt(values.size, 10);
   return {
     user: values.user || defaultUser || PROFILE_ALL_USERS,
     status: (KNOWN_STATUSES.includes(values.status) ? values.status : 'active') as ProfileStatus,
@@ -86,8 +79,6 @@ export function parseProfileValues(values: ProfileUrlValues, defaultUser = ''): 
     // Only a Custom range reads from / to; they are kept as typed so the bar can say what is wrong with them.
     from: range === 'custom' ? values.from : '',
     to: range === 'custom' ? values.to : '',
-    page: Number.isFinite(page) && page > 1 ? page : 1,
-    size: PAGE_SIZES.includes(size) ? size : DEFAULT_PAGE_SIZE,
   };
 }
 
@@ -111,13 +102,16 @@ export function profileDays(f: Pick<ProfileFilters, 'range' | 'from' | 'to'>, to
 const ownerParam = (f: Pick<ProfileFilters, 'user'>, isAdmin: boolean) =>
   isAdmin && f.user && f.user !== PROFILE_ALL_USERS ? { userId: f.user } : {};
 
-/** `GET /accounts` for the table. */
+/**
+ * `GET /accounts` for the table. ponytail: the whole list in one page (132 profiles at the time of writing), so sorting
+ * and the Needs work view cover all of it; past 500, sort and filter on the server.
+ */
 export function profileListParams(f: ProfileFilters, isAdmin: boolean) {
   return {
-    page: f.page,
-    limit: f.size,
+    page: 1,
+    limit: 500,
     search: f.q,
-    status: f.status,
+    status: f.status === 'work' ? 'active' : f.status,
     ...(f.region ? { region: f.region } : {}),
     ...ownerParam(f, isAdmin),
   };
@@ -146,11 +140,11 @@ export function profileBenchmarkParams(
  * the same `defaultUser` the filters were parsed with.
  */
 export function profileCanClear(f: ProfileFilters, isAdmin: boolean, defaultUser = ''): boolean {
-  return (isAdmin && f.user !== (defaultUser || PROFILE_ALL_USERS)) || f.status !== 'active' || !!f.region || !!f.q || f.range !== PROFILE_DEFAULT_RANGE;
+  return (isAdmin && f.user !== (defaultUser || PROFILE_ALL_USERS)) || !!f.region || !!f.q || f.range !== PROFILE_DEFAULT_RANGE;
 }
 
-/** What Clear puts back: the bar's own keys (the page and per-page size are not filters). */
-export const PROFILE_CLEAR_KEYS: ProfileKey[] = ['user', 'status', 'region', 'q', 'range', 'from', 'to'];
+/** What Clear puts back: the bar's own keys (the Active / Needs work / Archived view is not a filter). */
+export const PROFILE_CLEAR_KEYS: ProfileKey[] = ['user', 'region', 'q', 'range', 'from', 'to'];
 
 // ---- the range the list used to keep in localStorage ------------------------
 
