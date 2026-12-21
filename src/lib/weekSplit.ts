@@ -94,9 +94,8 @@ export function openDays(week: WeekPlan, today: string): string[] {
 /** Even split of what the other days leave over, over the open days. Past and posted days count at what was assigned
  *  (`assignedTargets`), so splitting again changes nothing. Mon-Fri share what is left of the weekday total, the
  *  remainder one each from the first open day; Saturday, when open, gets its own total.
- *  A past Mon-Fri day with no plan and no posted standup comes back as an explicit 0: the server gives a day missing
- *  from `dayBids` its even share, and would freeze that when the missed standup is written. Other past days and
- *  posted days are left out.
+ *  A past Mon-Fri day with no plan and no posted standup comes back as an explicit 0, which is also what the server
+ *  counts for a day missing from a planned week. Other past days and posted days are left out.
  */
 export function evenSplitRest(week: WeekPlan, today: string): Split {
   const t = goalTotals(week.goal, week.satGoal);
