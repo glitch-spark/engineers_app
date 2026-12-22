@@ -109,9 +109,9 @@ export default function DayFilters({ values, patch, sources, leading, trailing, 
   assigned?: ReactNode;
   /** The team filters (TEAM_KEYS) are read only for this person, with this note; "Clear all" clears only their own. */
   locked?: string;
-  /** The team's "Bad sites" dropdown (BadSitesFilter), after Source. A saved team list, not a URL filter: not in "Clear all". */
+  /** The team's "Bad sites" and "Bad companies" dropdowns (BadListFilter), after Source. Saved team lists, not URL filters: not in "Clear all". */
   badSites?: ReactNode;
-  /** Only the team's filters (Bad sites, Role, Location, Work mode, Posted, Size, More), read only under `locked`:
+  /** Only the team's filters (Bad sites, Bad companies, Role, Location, Work mode, Posted, Size, More), read only under `locked`:
    * the other steps show what To review's counts are filtered by. No search, Show, Source or Clear all. */
   teamOnly?: boolean;
   /** The single-select "Show" dropdown (review status) after search. Not a filter for "Clear all". */

@@ -15,7 +15,8 @@ function Review(props: Omit<Parameters<typeof DayReview>[0], 'discard'>) {
 const api = vi.hoisted(() => ({ getScrapeDay: vi.fn(), listDayJobs: vi.fn(), reviewDayJobs: vi.fn(), getScraperSummary: vi.fn(), getScraperSettings: vi.fn(), getDayGroups: vi.fn(), getScrapedJob: vi.fn(),
   // these tests use each person's own filters (a server without team filters); DayReview.teamFilters.test.tsx covers the team's
   getTeamFilters: vi.fn(async () => { const { ApiError } = await import('../../api/client'); throw new ApiError(404, null); }),
-  getReviewPlan: vi.fn(async () => ({ plan: null, available: null })) }));
+  getReviewPlan: vi.fn(async () => ({ plan: null, available: null })),
+  getBadCompanies: vi.fn(async () => ({ companies: [{ name: 'Indeed', on: true }, { name: 'Turing', on: false }] })) }));
 // a review lead: Approve goes straight to To tailor (a reviewer's waiting approval is in DayReview.assign.test.tsx)
 vi.mock('../../auth/useAuth', () => ({ useAuth: () => ({ user: { role: 'staff', canLeadReview: true } }) }));
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
@@ -76,6 +77,16 @@ const menu = (name: string | RegExp) => {
 };
 
 describe('DayReview table', () => {
+  it('Bad companies sits next to Bad sites and says how many of the day\'s jobs the ticked ones hide', async () => {
+    api.listDayJobs.mockResolvedValue({ ...PAGE, badCompanyCounts: { Indeed: 4, Turing: 9 } });
+    renderAt();
+    await screen.findByText('Senior Backend Engineer');
+    await screen.findByRole('button', { name: /^Bad companies: 1 on/ });
+    const dialog = menu(/^Bad companies: 1 on/);
+    expect(within(dialog).getByText('4 jobs hidden')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Bad sites/ })).toBeTruthy();
+  });
+
   it('has Job / Fit / Posted / Decision columns and none of the old ones', async () => {
     renderAt();
     await screen.findByRole('link', { name: 'Senior Backend Engineer' });
