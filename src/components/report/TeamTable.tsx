@@ -134,7 +134,7 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
                   </tr>
                   {open && (
                     <tr>
-                      <td colSpan={COLS} className="bg-zinc-50/70 px-4 pb-3 pt-0 dark:bg-zinc-950/40">
+                      <td colSpan={COLS} className="bg-zinc-50/70 px-4 pb-3 pt-2.5 dark:bg-zinc-950/40">
                         <BulletList text={user.recapNotes} label={`Week note of ${user.name || user.email}`} />
                       </td>
                     </tr>
