@@ -46,7 +46,7 @@ function Harness({ to = '2026-12-14' }: { to?: string }) {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(new Date('2026-12-24T00:10:00Z')); // Wednesday, 6:10 PM in Chicago: three standups are due
+  vi.setSystemTime(new Date('2026-12-24T00:10:00Z')); // Wednesday, 6:10 PM in Chicago
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
 
@@ -83,18 +83,18 @@ describe('TeamTable', () => {
     expect(screen.getByText('Alice')).toBeTruthy();
   });
 
-  it('shows the four goals as done / goal, the standups and the notes', async () => {
+  it('shows the four goals as done / goal and the notes, no standups column', async () => {
     show([alice({ recapNotes: 'Lighter on Friday\nTwo final rounds' })]);
     const row = await cells('Alice');
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
-      ['Person', 'Bids Mon to Fri', 'Bids Saturday', 'Bidder bids', 'Interviews', 'Standups', 'Notes']);
-    expect(row.slice(0, 5).map((c) => c.textContent)).toEqual(['595 / 1,000', '45 / 200', '155 / 300', '3 / 6', '1 of 3 posted']);
-    expect(within(row[5]).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Lighter on Friday', 'Two final rounds']);
+      ['Person', 'Bids Mon to Fri', 'Bids Saturday', 'Bidder bids', 'Interviews', 'Notes']);
+    expect(row.slice(0, 4).map((c) => c.textContent)).toEqual(['595 / 1,000', '45 / 200', '155 / 300', '3 / 6']);
+    expect(within(row[4]).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Lighter on Friday', 'Two final rounds']);
   });
 
   it('shows what a person with no goals did, without a goal', async () => {
     show([row('Bob', { bidsWeekday: 2, done: { ...ZERO, bidsSelf: 2 } })]);
-    expect(await texts('Bob')).toEqual(['2', '0', '0', '0', '0 of 3 posted', 'None']);
+    expect(await texts('Bob')).toEqual(['2', '0', '0', '0', 'None']);
   });
 
   it('reads a missing Saturday number as the even share, and 0 as no Saturday goal', async () => {
@@ -103,33 +103,11 @@ describe('TeamTable', () => {
     expect((await texts('Zero')).slice(0, 2)).toEqual(['0 / 600', '0']);
   });
 
-  it('says a week that has not started is not started', async () => {
-    show([alice({ standupsPosted: 0 })], { week: '2026-12-28' });
-    expect((await texts('Alice'))[4]).toBe('Not started');
-  });
-
-  it("counts the due standups of the week on screen, not of the one still loading", async () => {
-    api.getTeamReport.mockImplementation((w: string) => (w === '2026-12-07'
-      ? Promise.resolve({ weekStart: w, users: [alice()] })
-      : new Promise(() => {})));
-    wrap(<Harness to="2026-12-28" />);
-    expect((await texts('Alice'))[4]).toBe('1 of 6 posted');
-    fireEvent.click(screen.getByText('next'));
-    expect((await texts('Alice'))[4]).toBe('1 of 6 posted');
-  });
-
-  it('counts a standup posted before 6 PM as due, and says when none is due yet', async () => {
-    vi.setSystemTime(new Date('2026-12-21T20:00:00Z')); // Monday, 2 PM in Chicago
-    show([alice(), row('Bob')]);
-    expect((await texts('Alice'))[4]).toBe('1 of 1 posted');
-    expect((await texts('Bob'))[4]).toBe('None due yet');
-  });
-
   it('adds up the team in the last row', async () => {
     show([alice(), row('Bob', { goal: { ...ZERO, bidsSelf: 600 }, bidsWeekday: 5 }), row('Cy', { bidsSaturday: 10 })]);
     const head = await screen.findByRole('rowheader', { name: 'Team' });
     expect(head.closest('tfoot')).toBeTruthy();
-    expect(await texts('Team')).toEqual(['600 / 1,500', '55 / 300', '155 / 300', '3 / 6', '', '']);
+    expect(await texts('Team')).toEqual(['600 / 1,500', '55 / 300', '155 / 300', '3 / 6', '']);
   });
 
   it('offers "Set weekly goals" only to someone who can edit, also while the table loads', async () => {

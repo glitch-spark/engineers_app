@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { zonedDateKey, zonedParts } from './interviewTimezone';
-import { addDays, dayDate } from './week';
+import { dayDate } from './week';
 
 /** Standup days are Chicago days, and a day's standup opens at 18:00 there (the server's `NUDGE_TZ` / `NUDGE_AT`). */
 const STANDUP_TZ = 'America/Chicago';
@@ -41,9 +41,3 @@ export const isSunday = (date: string) => dayDate(date).getDay() === 0;
 /** The status of any day; null for a Sunday, unless a standup was posted for it. */
 export const dayStatus = (a: { date: string; submitted: boolean; late: boolean }, clock: StandupClock): StandupStatus | null =>
   (isSunday(a.date) && !a.submitted ? null : standupStatus(a, clock));
-
-/** How many standups a person should have posted by now in the week of `weekStart` (a Monday); Sunday never has one. */
-export function standupsDue(weekStart: string, clock: StandupClock): number {
-  return [0, 1, 2, 3, 4, 5].map((n) => addDays(weekStart, n))
-    .filter((d) => d < clock.today || (d === clock.today && clock.open)).length;
-}

@@ -1,5 +1,5 @@
 import type { WeekPlan } from '../../api/endpoints';
-import { effectiveTargets, GOAL_COLS, interviewsOf, weekDates, weekGoals, type GoalField } from '../../lib/weekSplit';
+import { GOAL_COLS, interviewsOf, weekDates, weekGoals, type GoalField } from '../../lib/weekSplit';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 
@@ -16,19 +16,13 @@ export default function WeekGoalStrip({ week, today }: { week: WeekPlan; today: 
     bidder: week.done.bidsBidder,
     interviews: interviewsOf(week.done),
   };
-  const targets = effectiveTargets(week);
-  // What the person's plan (the even split until they plan) asks for Mon-Fri by the end of today.
-  const planned = sum(dates.slice(0, 5).filter((d) => d <= today), (d) => targets[d]);
 
-  /** Only Mon-Fri bids have a plan per day to be behind; `low` = worth a warning. */
+  /** Short of goal once its days are over (Mon-Fri bids after Friday, the rest after Saturday); `low` = worth a warning. */
   const verdict = (field: GoalField): { text: string; low?: boolean } => {
     const left = goals[field] - done[field];
     if (left <= 0) return { text: 'Goal reached' };
     if (today > (field === 'weekday' ? friday : saturday)) return { text: `${fmt(left)} short of goal`, low: true };
-    if (field !== 'weekday' || planned === 0) return { text: `${fmt(left)} to go` };
-    const gap = done.weekday - planned;
-    if (gap < 0) return { text: `${fmt(-gap)} behind plan`, low: true };
-    return { text: gap > 0 ? `${fmt(gap)} ahead of plan` : 'On plan' };
+    return { text: `${fmt(left)} to go` };
   };
   // Work done without a goal still shows.
   const empty = GOAL_COLS.every(({ field }) => !goals[field] && !done[field]);

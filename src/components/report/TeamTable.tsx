@@ -3,7 +3,6 @@ import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import type { TeamRow } from '../../api/endpoints';
 import { inertWhile } from '../../lib/motion';
-import { standupClock, standupsDue } from '../../lib/standup';
 import { useDataFor } from '../../lib/useDataFor';
 import { GOAL_COLS, interviewsOf, weekGoals, type GoalField } from '../../lib/weekSplit';
 import { BulletList } from '../BulletField';
@@ -30,14 +29,7 @@ function Progress({ done, goal }: { done: number; goal: number }) {
   );
 }
 
-/** Standups posted of those due by now. One posted before 6 PM counts as due, so it never reads "1 of 0". */
-function Standups({ posted, due, started }: { posted: number; due: number; started: boolean }) {
-  const of = Math.max(posted, due);
-  if (of === 0) return <span className="whitespace-nowrap text-muted">{started ? 'None due yet' : 'Not started'}</span>;
-  return <span className={`whitespace-nowrap ${posted >= of ? 'badge-success' : 'badge-warning'}`}>{posted} of {of} posted</span>;
-}
-
-/** Everyone's week (every signed-in user): goals, standups and notes. A name opens that person's week. A week step keeps
+/** Everyone's week (every signed-in user): goals and notes. A name opens that person's week. A week step keeps
  *  the shown week on screen (dimmed) until the next one is in. */
 export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }: {
   week: string;
@@ -68,22 +60,17 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
   } else if (!data.users.length) {
     body = <EmptyState title="No teammates yet" description="People show up here once an admin approves their account." />;
   } else {
-    // The week of the rows on screen: `week` may still be loading.
-    const clock = standupClock();
-    const due = standupsDue(data.weekStart, clock);
-    const started = data.weekStart <= clock.today;
     const rows = data.users.map((user) => ({ user, done: doneOf(user), goals: weekGoals(user) }));
     body = (
       <div
         className="table-wrap refresh-region p-0" role="region" aria-label="Team week, scrolls sideways" tabIndex={0}
         aria-busy={stale || undefined} {...inertWhile(stale)}
       >
-        <table aria-labelledby="team-week-title" className="w-full min-w-[960px] text-sm">
+        <table aria-labelledby="team-week-title" className="w-full min-w-[840px] text-sm">
           <thead className="table-head">
             <tr>
               <th scope="col" className={`px-4 py-2 font-medium ${PIN_HEAD}`}>Person</th>
               {GOAL_COLS.map((c) => <th key={c.field} scope="col" className={`${NUM} font-medium`}>{c.label}</th>)}
-              <th scope="col" className="px-3 py-2 font-medium">Standups</th>
               <th scope="col" className="px-3 py-2 font-medium">Notes</th>
             </tr>
           </thead>
@@ -98,7 +85,6 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
                   </button>
                 </th>
                 {GOAL_COLS.map(({ field }) => <td key={field} className={NUM}><Progress done={done[field]} goal={goals[field]} /></td>)}
-                <td className="px-3 py-2"><Standups posted={user.standupsPosted} due={due} started={started} /></td>
                 <td className="w-72 px-3 py-2">{user.recapNotes.trim() ? <BulletList text={user.recapNotes} /> : <span className="text-muted">None</span>}</td>
               </tr>
             ))}
@@ -111,7 +97,6 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
                   <Progress done={rows.reduce((n, r) => n + r.done[field], 0)} goal={rows.reduce((n, r) => n + r.goals[field], 0)} />
                 </td>
               ))}
-              <td className="px-3 py-2" />
               <td className="px-3 py-2" />
             </tr>
           </tfoot>

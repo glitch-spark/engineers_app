@@ -747,14 +747,6 @@ export interface WeekPlan {
   satGoal?: SatGoal | null;
 }
 
-/** The person's own side of the week. */
-export interface MyWeekInput {
-  /** ISO date (Mon-Sat of the week) -> planned bids; `{}` = the even split. */
-  dayBids: Record<string, number>;
-  /** Clean text (one plain line per bullet), up to 4,000 characters. */
-  recapNotes: string;
-}
-
 export interface TeamRow {
   userId: string;
   name: string | null;
@@ -821,9 +813,6 @@ export const deleteDayPlan = (date: string) => del<{ message: string }>(`/daily-
 /** `today` (the viewer's date) judges `routineDays`' day states. */
 export const getWeekPlan = (weekStart: string, userId?: string, today?: string) =>
   apiFetch<WeekPlan>(`/weekly-plans/${weekStart}${qs({ userId, today })}`);
-
-export const putWeekPlan = (weekStart: string, body: MyWeekInput) =>
-  putJSON<WeekPlan>(`/weekly-plans/${weekStart}`, body);
 
 export interface TeamGoal { bidsSelf: number; bidsBidder: number; interviewsSelf: number }
 export interface TeamWeekUser {

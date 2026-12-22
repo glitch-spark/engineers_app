@@ -12,7 +12,9 @@ import { SkeletonTable } from '../LoadingSpinner';
 import Modal from '../Modal';
 import { EmptyState, ErrorState } from '../states';
 import { useUnsavedGuard } from '../LeaveGuard';
-import { NUMBER_FIELD } from './WeekTable';
+
+/** A number input without spinners, its digits right-aligned. */
+const NUMBER_FIELD = 'w-24 text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 
 /** What the admin types per person, as text so a half-typed number stays on screen. */
 type Row = Record<Field, string>;
