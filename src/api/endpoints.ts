@@ -4459,6 +4459,10 @@ export interface JobRowItem {
   day?: string | null;
   url: string;
   company: string;
+  /** Who approved it on To review, and the manager who moved it to To tailor when that is someone else; null when
+   * unknown (a link added on To tailor). Missing from an older server. */
+  reviewedBy?: string | null;
+  checkedBy?: string | null;
   /** See ScrapedJob.employerHidden. */
   employerHidden?: boolean;
   title: string;

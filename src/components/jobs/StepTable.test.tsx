@@ -71,6 +71,26 @@ describe('resume model', () => {
 });
 
 describe('StepTable', () => {
+  it.each(['ready', 'tailored', 'applied'] as const)('on %s each job says who reviewed it and which manager checked it', async (step) => {
+    api.listJobRows.mockResolvedValue(page([
+      { ...job('a', 'Acme', [prof('Ana', 'tailored', { appliedAt: '2026-12-07' })]), reviewedBy: 'Michael', checkedBy: 'Puma' },
+      { ...job('b', 'Beta', [prof('Ana', 'tailored', { appliedAt: '2026-12-07' })]), reviewedBy: 'Puma', checkedBy: null },
+      job('c', 'Gamma', [prof('Ana', 'tailored', { appliedAt: '2026-12-07' })]),
+    ]));
+    renderTable(step);
+    expect(await screen.findByText('Reviewed by Michael · checked by Puma')).toBeTruthy();
+    expect(screen.getByText('Reviewed by Puma')).toBeTruthy();
+    expect(screen.getAllByText(/^Reviewed by/)).toHaveLength(2);
+  });
+
+  it('on To apply each job says who reviewed it', async () => {
+    const one = { ...job('a', 'Acme', [prof('Ana', 'tailored', { tailoredJobId: 't-a', file: 'a.pdf', readyAt: '2026-12-07', score: 91 })]),
+      accountId: 'Ana', coverLetter: false, answers: 0, reviewedBy: 'Athena', checkedBy: 'Puma' };
+    api.listJobRows.mockResolvedValue(page([one]));
+    renderTable('ready_to_apply');
+    expect(await screen.findByText('Reviewed by Athena · checked by Puma')).toBeTruthy();
+  });
+
   it('tags a reposted job "Employer hidden" next to the company', async () => {
     api.listJobRows.mockResolvedValue(page([{ ...job('a', 'Workday', [prof('Ana', 'needs_tailor')]), employerHidden: true }, job('b', 'Beta', [prof('Raj', 'fixed')])]));
     renderTable();

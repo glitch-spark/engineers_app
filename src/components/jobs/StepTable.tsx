@@ -460,6 +460,7 @@ export default function StepTable({ day, runId, step, minMatch, resumeModel, onC
                         <CompanyLine company={r.company} location={r.location} employerHidden={r.employerHidden} />
                         <span className="sr-only">, show details{p ? ` for ${p.name}` : ''}</span>
                       </button>
+                      {r.reviewedBy && <div className="mt-0.5 text-xs text-muted">Reviewed by {r.reviewedBy}{r.checkedBy && ` · checked by ${r.checkedBy}`}</div>}
                       {warning && <div className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">{warning}</div>}
                     </td>
                     <td className="px-2 py-3 text-sm">
