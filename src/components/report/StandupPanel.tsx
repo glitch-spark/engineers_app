@@ -182,6 +182,7 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
       setEditing(false);
       setChecked(false);
       setBlockerOpen(false);
+      setBlocked(false);
     });
     if (follow) editRef.current?.focus();
     return submitted ? 'Standup updated' : 'Standup posted';
@@ -202,6 +203,7 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
       setEditing(false);
       setChecked(false);
       setBlockerOpen(false);
+      setBlocked(false);
     });
     (editRef.current ?? headingRef.current)?.focus();
   };
@@ -270,7 +272,10 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
           <InlineError title="Couldn't refresh this standup" error={error} onRetry={() => void mutate()} retrying={isValidating} />
         )}
         {status !== 'upcoming' && <Facts day={day} own={!readOnly} today={date === clock.today} />}
-        <DayInterviews rounds={rounds} readOnly={readOnly} onSaved={roundSaved} />
+        <DayInterviews
+          rounds={rounds} readOnly={readOnly} onSaved={roundSaved} now={now}
+          describedBy={showForm && blocked && waiting > 0 ? BLOCK_ID : undefined}
+        />
         {showForm ? (
           <form ref={formRef} className="space-y-4" aria-label="Standup" noValidate onSubmit={submit}>
             <p className="hint">Bids and interviews are counted for you from Bid Track and Interviews.</p>

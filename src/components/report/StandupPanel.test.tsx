@@ -529,6 +529,39 @@ describe('StandupPanel interviews of the day', () => {
     expect((await did()).value).toContain('mine');
   });
 
+  it('a refused post turns the reason red and tells the focused round why; it resets once posted', async () => {
+    stored[WED] = plan({ todayInterviews: [round()] });
+    api.updateInterviewStage.mockImplementation(async () => { stored[WED] = plan({ todayInterviews: [round({ state: 'completed' })] }); });
+    setup();
+    type(await did(), 'mine');
+    expect(screen.getByText(BLOCK1).className).toContain('text-amber-700');
+    await click('Post standup');
+    const why = screen.getByText(BLOCK1);
+    expect(why.className).toContain('text-red-600');
+    expect(document.getElementById('round-iv-a:r-a')!.getAttribute('aria-describedby')).toBe(why.id);
+    await click('Completed');
+    await waitFor(() => expect(screen.queryByText(BLOCK1)).toBeNull());
+    await click('Post standup');
+    expect(api.putDayPlan).toHaveBeenCalledTimes(1);
+    stored[WED] = posted({ todayInterviews: [round({ roundId: 'r-b' })] }); // a later round ended meanwhile
+    await act(async () => { await refresh(); });
+    await click('Edit standup');
+    expect(screen.getByText(BLOCK1).className).toContain('text-amber-700');
+    expect(document.getElementById('round-iv-a:r-b')!.hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('Save changes on an edited standup is held back the same way', async () => {
+    stored[WED] = posted({ todayInterviews: [round()] });
+    setup();
+    await screen.findByText('Login fails');
+    await click('Edit standup');
+    type(await did(), 'changed');
+    await click('Save changes');
+    expect(api.putDayPlan).not.toHaveBeenCalled();
+    expect(screen.getByText(BLOCK1).className).toContain('text-red-600');
+    expect((await did()).value).toContain('changed');
+  });
+
   it('says how many rounds wait', async () => {
     stored[WED] = plan({ todayInterviews: [round(), round({ roundId: 'r-b' })] });
     setup();
