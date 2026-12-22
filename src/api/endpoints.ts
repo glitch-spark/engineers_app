@@ -792,6 +792,10 @@ export const deleteDayPlan = (date: string) => del<{ message: string }>(`/daily-
 export const getWeekPlan = (weekStart: string, userId?: string, today?: string) =>
   apiFetch<WeekPlan>(`/weekly-plans/${weekStart}${qs({ userId, today })}`);
 
+/** Only the team note; the other fields of the week are kept. */
+export const putWeekNote = (weekStart: string, recapNotes: string) =>
+  putJSON<WeekPlan>(`/weekly-plans/${weekStart}`, { recapNotes });
+
 export interface TeamGoal { bidsSelf: number; bidsBidder: number; interviewsSelf: number }
 export interface TeamWeekUser {
   userId: string;

@@ -6,6 +6,7 @@ import DayRail from '../components/report/DayRail';
 import GoalGrid from '../components/report/GoalGrid';
 import StandupPanel from '../components/report/StandupPanel';
 import TeamTable from '../components/report/TeamTable';
+import WeekNote from '../components/report/WeekNote';
 import WeekGoalStrip from '../components/report/WeekGoalStrip';
 import WeekStepper from '../components/WeekStepper';
 import { SAVED, useUnsavedGuard } from '../components/LeaveGuard';
@@ -35,7 +36,10 @@ export default function ReportPage() {
 
   // Whichever form is open reports here: every change of the URL then asks first, Back and links included.
   const [dirty, setDirty] = useState(false);
-  useUnsavedGuard(dirty, { query: true });
+  // The week note reports apart: both would overwrite one flag. Only the guard reads it; the standup's own uses of `dirty`
+  // (below) stay about the standup form.
+  const [noteDirty, setNoteDirty] = useState(false);
+  useUnsavedGuard(dirty || noteDirty, { query: true });
 
   // The date a URL without a week or day stands for. Read on every move, never at midnight, nor when a link leads to the
   // URL already shown (which asks nothing): that would switch the day or week under someone typing.
@@ -139,6 +143,15 @@ export default function ReportPage() {
           <InlineError title="Couldn't refresh this week" error={weekQuery.error} onRetry={() => void weekQuery.mutate()} retrying={weekQuery.isValidating} />
         )}
         <WeekGoalStrip week={weekQuery.data} today={clock.today} />
+        {/* Keyed on the week and person: another one starts from its own saved note. */}
+        <WeekNote
+          key={`${week} ${who}`}
+          week={week}
+          weekKey={weekKey}
+          text={weekQuery.data.recapNotes}
+          readOnly={!!viewUser}
+          onDirtyChange={setNoteDirty}
+        />
         <DayRail days={railDays(weekQuery.data)} selected={day} onSelect={openDay} />
       </div>
     );

@@ -39,6 +39,7 @@ vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()),
   getTeamReport: vi.fn(() => new Promise(() => {})),
   getDayPlan: vi.fn(() => new Promise(() => {})),
   putDayPlan: vi.fn(),
+  putWeekNote: vi.fn(),
   getTeamWeek: vi.fn(),
   putTeamWeek: vi.fn(),
 }));
@@ -561,5 +562,28 @@ describe('Report person page', () => {
     fireEvent.click(await day('Mon'));
     expect(await screen.findByRole('heading', { name: 'Mon, Dec 14 standup' })).toBeTruthy();
     expect(query()).toEqual({ week: '2026-12-14', user: 'other', day: '2026-12-14' });
+  });
+});
+
+describe('Report week note', () => {
+  it('is on Mine, saves on blur, and a note left unsaved asks before leaving', async () => {
+    serve({ recapNotes: 'Old' });
+    vi.mocked(api.putWeekNote).mockImplementation(async (w, recapNotes) => weekOf(w, { recapNotes }) as never);
+    open('/plans');
+    const note = (await screen.findByLabelText('Note for the team')) as HTMLTextAreaElement;
+    expect(note.value).toBe('Old');
+    fireEvent.change(note, { target: { value: 'Old, and more' } });
+    await act(async () => { fireEvent.blur(note); });
+    expect(api.putWeekNote).toHaveBeenCalledWith('2026-12-21', 'Old, and more');
+    expect(await screen.findByText('Saved')).toBeTruthy();
+    fireEvent.change(note, { target: { value: 'Unsaved again' } });
+    await click(screen.getByRole('link', { name: 'Team' }));
+    await answer('Cancel');
+  });
+  it("shows a teammate's note read-only", async () => {
+    serve({ recapNotes: 'Out Friday' });
+    open('/plans?user=ana');
+    expect(await screen.findByRole('list', { name: 'Note for the team' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Note for the team' })).toBeNull();
   });
 });

@@ -1,0 +1,106 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { useSWRConfig, type Key } from 'swr';
+import * as api from '../../api/endpoints';
+import { BulletList } from '../BulletField';
+import { InlineError } from '../states';
+
+/** How long after the last keystroke the note is saved. */
+const AUTOSAVE_MS = 1200;
+
+type Status = 'idle' | 'unsaved' | 'saving' | 'saved' | 'error';
+const STATUS: Record<Status, string> = {
+  idle: 'Your team sees this on Team', unsaved: 'Unsaved', saving: 'Saving…', saved: 'Saved', error: 'Not saved',
+};
+
+/**
+ * The week's "Note for the team": an own note autosaves (1.2 s after typing stops, and on blur), never with two saves
+ * in flight; someone else's shows read-only, or nothing when empty. `text` is read once: key the note on the week and
+ * the person. `onDirtyChange` reports text not saved yet, for the page's leave guard.
+ */
+export default function WeekNote({ week, weekKey, text, readOnly = false, onDirtyChange }: {
+  week: string;
+  /** The SWR key of the week's read, updated with each save's answer. */
+  weekKey: Key;
+  text: string;
+  readOnly?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
+  const { mutate } = useSWRConfig();
+  const id = useId();
+  const [value, setValue] = useState(text);
+  const [status, setStatus] = useState<Status>('idle');
+  const [error, setError] = useState<unknown>(null);
+  const latest = useRef(text); // what is in the box
+  const saved = useRef(text); // what the server has
+  const busy = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const alive = useRef(true);
+  const report = useRef(onDirtyChange);
+  report.current = onDirtyChange;
+
+  useEffect(() => () => { alive.current = false; clearTimeout(timer.current); report.current?.(false); }, []);
+
+  const save = async () => {
+    clearTimeout(timer.current);
+    if (busy.current || latest.current === saved.current) return;
+    busy.current = true;
+    let failed = false;
+    const sent = latest.current;
+    setStatus('saving');
+    setError(null);
+    try {
+      const plan = await api.putWeekNote(week, sent);
+      saved.current = sent;
+      void mutate(weekKey, plan, { revalidate: false });
+      void mutate(['team-report', week]);
+      if (alive.current && latest.current === sent) { setStatus('saved'); report.current?.(false); }
+    } catch (e) {
+      failed = true;
+      if (alive.current) { setStatus('error'); setError(e); }
+    } finally {
+      busy.current = false;
+    }
+    // Typed while saving: the latest text goes next.
+    // A failed save is not retried on its own: only Retry (or the next keystroke) tries again.
+    if (!failed && alive.current && latest.current !== saved.current) void save();
+  };
+
+  if (readOnly) {
+    if (!text.trim()) return null;
+    return (
+      <div>
+        <p className="mb-1.5 text-sm font-semibold text-strong">Note for the team</p>
+        <BulletList text={text} label="Note for the team" />
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="mb-1.5 flex items-baseline justify-between gap-2">
+        <label htmlFor={id} className="text-sm font-semibold text-strong">Note for the team</label>
+        <span className="text-xs text-muted" aria-live="polite">{status === 'error' ? '' : STATUS[status]}</span>
+      </div>
+      <textarea
+        id={id}
+        rows={1}
+        value={value}
+        placeholder="Anything the team should know this week, like time off or what you're focusing on"
+        onChange={(e) => {
+          latest.current = e.target.value;
+          setValue(e.target.value);
+          setStatus(busy.current ? 'saving' : 'unsaved');
+          report.current?.(true);
+          clearTimeout(timer.current);
+          timer.current = setTimeout(() => void save(), AUTOSAVE_MS);
+        }}
+        onBlur={() => void save()}
+        // Grows with its text where `field-sizing` exists; elsewhere it stays a few lines tall.
+        className="input block min-h-10 w-full resize-none [field-sizing:content] [@supports(not_(field-sizing:content))]:min-h-20"
+      />
+      {status === 'error' && (
+        <InlineError title="Couldn't save the note" error={error} onRetry={() => void save()} className="mt-2" />
+      )}
+    </div>
+  );
+}
