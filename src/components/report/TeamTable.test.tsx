@@ -160,7 +160,7 @@ describe('TeamTable', () => {
 
     it('previews the first line with "+1", and a person with no note has no button', async () => {
       noted();
-      const btn = await screen.findByRole('button', { name: /Lighter on Friday/ });
+      const btn = await screen.findByRole('button', { name: 'Show note of Alice' });
       expect(btn.textContent).toContain('+1');
       expect(btn.getAttribute('aria-expanded')).toBe('false');
       expect(within((await screen.findByRole('rowheader', { name: /Bob/ }))).getAllByRole('button')).toHaveLength(1);
@@ -168,10 +168,11 @@ describe('TeamTable', () => {
 
     it('click expands the full note in a row under the person, and "Hide note" collapses it, focus kept', async () => {
       noted();
-      const btn = await screen.findByRole('button', { name: /Lighter on Friday/ });
+      const btn = await screen.findByRole('button', { name: 'Show note of Alice' });
       btn.focus();
       fireEvent.click(btn);
       expect(btn.textContent).toContain('Hide note');
+      expect(btn.getAttribute('aria-label')).toBe('Hide note of Alice');
       expect(btn.getAttribute('aria-expanded')).toBe('true');
       expect(document.activeElement).toBe(btn);
       const items = screen.getAllByRole('listitem');
@@ -186,7 +187,6 @@ describe('TeamTable', () => {
       noted();
       const all = await screen.findByRole('button', { name: 'Show all notes' });
       fireEvent.click(all);
-      expect(all.getAttribute('aria-pressed')).toBe('true');
       expect(all.textContent).toBe('Hide notes');
       expect(screen.getAllByRole('listitem')).toHaveLength(2);
       fireEvent.click(all);

@@ -15,7 +15,7 @@ const STATUS: Record<Status, string> = {
 /**
  * The week's "Note for the team": an own note autosaves (1.2 s after typing stops, and on blur), never with two saves
  * in flight; someone else's shows read-only, or nothing when empty. `text` is read once: key the note on the week and
- * the person. `onDirtyChange` reports text not saved yet, for the page's leave guard.
+ * the person. `onDirtyChange(dirty, failed)` reports text not saved yet, and whether its last save failed, for the page's leave guards.
  */
 export default function WeekNote({ week, weekKey, text, readOnly = false, onDirtyChange }: {
   week: string;
@@ -23,7 +23,7 @@ export default function WeekNote({ week, weekKey, text, readOnly = false, onDirt
   weekKey: Key;
   text: string;
   readOnly?: boolean;
-  onDirtyChange?: (dirty: boolean) => void;
+  onDirtyChange?: (dirty: boolean, failed?: boolean) => void;
 }) {
   const { mutate } = useSWRConfig();
   const id = useId();
@@ -68,7 +68,7 @@ export default function WeekNote({ week, weekKey, text, readOnly = false, onDirt
       if (alive.current && latest.current === sent) { setStatus('saved'); report.current?.(false); }
     } catch (e) {
       failed = true;
-      if (alive.current) { setStatus('error'); setError(e); }
+      if (alive.current) { setStatus('error'); setError(e); report.current?.(true, true); }
     } finally {
       busy.current = false;
     }
@@ -98,6 +98,7 @@ export default function WeekNote({ week, weekKey, text, readOnly = false, onDirt
       <textarea
         id={id}
         rows={1}
+        maxLength={4000}
         value={value}
         placeholder="Anything the team should know this week, like time off or what you're focusing on"
         onChange={(e) => {

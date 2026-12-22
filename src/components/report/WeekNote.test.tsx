@@ -54,6 +54,11 @@ describe('WeekNote', () => {
     expect(put).toHaveBeenCalledTimes(1);
   });
 
+  it('limits the note to the 4000 characters the server takes', () => {
+    show();
+    expect(box().maxLength).toBe(4000);
+  });
+
   it('does not save an unchanged note', async () => {
     show({ text: 'Same' });
     fireEvent.blur(box());
@@ -88,7 +93,7 @@ describe('WeekNote', () => {
     await flush();
     expect(screen.getByRole('alert')).toBeTruthy();
     expect(box().value).toBe('Keep me');
-    expect(onDirty).toHaveBeenLastCalledWith(true);
+    expect(onDirty).toHaveBeenLastCalledWith(true, true); // dirty, and failed: the page's query guard joins
     fireEvent.click(screen.getByRole('button', { name: /retry/i }));
     await flush();
     expect(put).toHaveBeenCalledTimes(2);
@@ -123,9 +128,15 @@ describe('WeekNote', () => {
   });
 
   it('saves a pending note when it goes away, for its own week', async () => {
-    const { unmount } = show();
+    // Only the note goes: the SWR cache stays, as in the page, for the flush's mutate.
+    const tree = (note: boolean) => (
+      <SWRConfig value={{ provider: () => new Map() }}>
+        {note && <WeekNote week={WEEK} weekKey={['week-plan', WEEK, 'me']} text="" onDirtyChange={onDirty} />}
+      </SWRConfig>
+    );
+    const { rerender } = render(tree(true));
     type('Pending');
-    unmount();
+    rerender(tree(false));
     await flush();
     expect(put).toHaveBeenCalledTimes(1);
     expect(put).toHaveBeenCalledWith(WEEK, 'Pending');

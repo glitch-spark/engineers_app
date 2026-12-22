@@ -112,7 +112,7 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
                         {user.name || user.email}
                       </button>
                       {notes.length > 0 && (
-                        <button type="button" aria-expanded={open} onClick={() => toggle(user.userId)}
+                        <button type="button" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} note of ${user.name || user.email}`} onClick={() => toggle(user.userId)}
                           className="relative mt-0.5 flex max-w-[11rem] items-center gap-1 text-left text-xs font-normal text-muted hover:text-strong">
                           <span aria-hidden="true" className={`inline-block shrink-0 transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}>›</span>
                           {open ? 'Hide note' : (
@@ -170,7 +170,7 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
         <h2 id="team-week-title" className="section-title">Team week</h2>
         <div className="flex items-center gap-2">
           {noteIds.length > 0 && (
-            <Button variant="outline" aria-pressed={allNotes} onClick={() => setOpenIds(allNotes ? new Set() : new Set(noteIds))}>
+            <Button variant="outline" onClick={() => setOpenIds(allNotes ? new Set() : new Set(noteIds))}>
               {allNotes ? 'Hide notes' : 'Show all notes'}
             </Button>
           )}

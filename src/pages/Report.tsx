@@ -39,7 +39,11 @@ export default function ReportPage() {
   // The week note reports apart: both would overwrite one flag. Only the guard reads it; the standup's own uses of `dirty`
   // (below) stay about the standup form.
   const [noteDirty, setNoteDirty] = useState(false);
-  useUnsavedGuard(dirty || noteDirty, { query: true });
+  const [noteFailed, setNoteFailed] = useState(false);
+  // The note saves by itself, also when its week is left (unmount flush), so an in-app move never needs asking while a
+  // save is pending or in flight; only a failed save can lose text. Closing the tab or leaving the route always asks.
+  useUnsavedGuard(dirty || noteFailed, { query: true });
+  useUnsavedGuard(noteDirty);
 
   // The date a URL without a week or day stands for. Read on every move, never at midnight, nor when a link leads to the
   // URL already shown (which asks nothing): that would switch the day or week under someone typing.
@@ -142,16 +146,17 @@ export default function ReportPage() {
         {weekQuery.error && (
           <InlineError title="Couldn't refresh this week" error={weekQuery.error} onRetry={() => void weekQuery.mutate()} retrying={weekQuery.isValidating} />
         )}
-        <WeekGoalStrip week={weekQuery.data} today={clock.today} />
-        {/* Keyed on the week and person, and only once that week is in: a step keeps the old week's data on screen meanwhile. */}
-        {weekCurrent && <WeekNote
-          key={`${week} ${who}`}
-          week={week}
-          weekKey={weekKey}
-          text={weekQuery.data.recapNotes}
-          readOnly={!!viewUser}
-          onDirtyChange={setNoteDirty}
-        />}
+        <WeekGoalStrip week={weekQuery.data} today={clock.today}>
+          {/* Keyed on the week and person, and only once that week is in: a step keeps the old week's data on screen meanwhile. */}
+          {weekCurrent && <WeekNote
+            key={`${week} ${who}`}
+            week={week}
+            weekKey={weekKey}
+            text={weekQuery.data.recapNotes}
+            readOnly={!!viewUser}
+            onDirtyChange={(d, failed = false) => { setNoteDirty(d); setNoteFailed(d && failed); }}
+          />}
+        </WeekGoalStrip>
         <DayRail days={railDays(weekQuery.data)} today={clock.today} selected={day} onSelect={openDay} />
       </div>
     );

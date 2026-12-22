@@ -24,7 +24,7 @@ export default function DayRail({ days, today, selected, onSelect }: {
               on ? 'border-sky-600 ring-1 ring-inset ring-sky-600 dark:border-sky-400 dark:ring-sky-400' : ''}`}
           >
             <span className="flex items-center gap-1.5">
-              <span className={`text-strong ${on ? 'font-semibold underline underline-offset-4' : 'font-semibold'}`}>{name}</span>
+              <span className={`text-strong font-semibold${on ? ' underline underline-offset-4' : ''}`}>{name}</span>
               <span className="text-muted">{rest.join(', ')}</span>
               {date === today && (
                 <span className="ml-auto rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-800 dark:bg-sky-950 dark:text-sky-300">Today</span>

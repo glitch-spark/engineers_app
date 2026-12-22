@@ -578,9 +578,38 @@ describe('Report week note', () => {
     await act(async () => { fireEvent.blur(note); });
     expect(api.putWeekNote).toHaveBeenCalledWith('2026-12-21', 'Old, and more');
     expect(await screen.findByText('Saved')).toBeTruthy();
-    fireEvent.change(note, { target: { value: 'Unsaved again' } });
-    await click(screen.getByRole('link', { name: 'Team' }));
+  });
+  it('a click right after typing is not held back: it goes, and the note is saved on the way', async () => {
+    serve({ recapNotes: 'Old' });
+    vi.mocked(api.putWeekNote).mockImplementation(async (w, recapNotes) => weekOf(w, { recapNotes }) as never);
+    open('/plans?week=2026-12-21');
+    const note = (await screen.findByLabelText('Note for the team')) as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: 'Typed just now' } });
+    // As in a browser: pressing the day blurs the note (the save starts), then the click lands while it is in flight.
+    await act(async () => { fireEvent.blur(note); });
+    await click(await day('Tue'));
+    expect(question()).toBeNull();
+    expect(query().day).toBe('2026-12-22');
+    await waitFor(() => expect(api.putWeekNote).toHaveBeenCalledWith('2026-12-21', 'Typed just now'));
+  });
+  it('a note that could not be saved asks before a move, as its text would be lost', async () => {
+    serve({ recapNotes: 'Old' });
+    vi.mocked(api.putWeekNote).mockRejectedValue(new Error('boom'));
+    open('/plans?week=2026-12-21');
+    const note = (await screen.findByLabelText('Note for the team')) as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: 'Lost?' } });
+    await act(async () => { fireEvent.blur(note); });
+    await screen.findByRole('alert');
+    await click(await day('Tue'));
     await answer('Cancel');
+    expect(query().day).toBeUndefined();
+  });
+  it('sits at the bottom of the week card, also with no goals', async () => {
+    serve({ goal: counts, satGoal: null });
+    open('/plans?week=2026-12-21');
+    const card = (await screen.findByRole('region', { name: 'Weekly goals' }));
+    expect(within(card).getByLabelText('Note for the team')).toBeTruthy();
+    expect(within(card).getByText(/No goal for this week yet/)).toBeTruthy();
   });
   it("shows a teammate's note read-only", async () => {
     serve({ recapNotes: 'Out Friday' });

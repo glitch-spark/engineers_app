@@ -21,14 +21,10 @@ export default function DayInterviews({ rounds, readOnly, onSaved, now, describe
   const { tz } = useInterviewTimezone();
   const { dialog, outcomeButtons } = useNeedsInputActions(onSaved);
   if (!rounds.length) return null;
-  const waiting = unanswered(rounds, now).length;
 
   return (
     <div>
-      <div className="flex items-center gap-2">
-        <h3 id="day-interviews-title" className="text-sm font-semibold text-strong">Interviews</h3>
-        {waiting > 0 && <span className="badge-warning">{waiting} to update</span>}
-      </div>
+      <h3 id="day-interviews-title" className="text-sm font-semibold text-strong">Interviews</h3>
       <ul aria-labelledby="day-interviews-title" className="divide-y divide-zinc-200 dark:divide-zinc-800">
         {rounds.map((iv) => (
           <TodayRound key={roundKey(iv)} iv={iv} now={now} tz={tz}>

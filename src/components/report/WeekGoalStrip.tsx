@@ -1,9 +1,10 @@
+import type { ReactNode } from 'react';
 import type { WeekPlan } from '../../api/endpoints';
 import Metric from './Metric';
 import { GOAL_COLS, interviewsOf, weekDates, weekGoals, type GoalField } from '../../lib/weekSplit';
 
 /** The admin's four goals for the week, read-only: how far along the person is on each. */
-export default function WeekGoalStrip({ week, today }: { week: WeekPlan; today: string }) {
+export default function WeekGoalStrip({ week, today, children }: { week: WeekPlan; today: string; children?: ReactNode }) {
   const goals = weekGoals(week);
   const dates = weekDates(week.weekStart);
   const bidsOn = (date: string) => week.days.find((d) => d.date === date)?.done.bidsSelf ?? 0;
@@ -40,6 +41,7 @@ export default function WeekGoalStrip({ week, today }: { week: WeekPlan; today: 
           ))}
         </ul>
       )}
+      {children && <div className="mt-4 border-t border-zinc-200 pt-3 dark:border-zinc-800">{children}</div>}
     </section>
   );
 }

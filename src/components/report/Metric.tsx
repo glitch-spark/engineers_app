@@ -12,11 +12,11 @@ export function metricStatus(done: number, target: number, { closed = false, fut
   return closed ? { tone: 'short', text: `${fmt(target - done)} short` } : { tone: 'open', text: `${fmt(target - done)} to go` };
 }
 
-export const TONE: Record<Tone, { bar: string; text: string; pill: string }> = {
-  open: { bar: 'bg-sky-600 dark:bg-sky-500', text: 'text-sky-700 dark:text-sky-400', pill: 'bg-sky-50 text-sky-800 dark:bg-sky-950 dark:text-sky-300' },
-  short: { bar: 'bg-amber-500 dark:bg-amber-400', text: 'text-amber-700 dark:text-amber-400', pill: 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300' },
-  done: { bar: 'bg-emerald-600 dark:bg-emerald-500', text: 'text-emerald-700 dark:text-emerald-400', pill: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' },
-  future: { bar: 'bg-zinc-300 dark:bg-zinc-700', text: 'text-zinc-500 dark:text-zinc-400', pill: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400' },
+const TONE: Record<Tone, { bar: string; text: string }> = {
+  open: { bar: 'bg-sky-600 dark:bg-sky-500', text: 'text-sky-700 dark:text-sky-400' },
+  short: { bar: 'bg-amber-500 dark:bg-amber-400', text: 'text-amber-700 dark:text-amber-400' },
+  done: { bar: 'bg-emerald-600 dark:bg-emerald-500', text: 'text-emerald-700 dark:text-emerald-400' },
+  future: { bar: 'bg-zinc-300 dark:bg-zinc-700', text: 'text-zinc-500 dark:text-zinc-400' },
 };
 
 /** A number against its target: value, bar and status text. The bar is decoration: the numbers and status are already text. */
@@ -51,7 +51,9 @@ export default function Metric({ label, done, target, closed, future, extra, big
 }
 
 /** The status as a small pill; nothing when there is no text. */
+const BADGE: Record<Tone, string> = { open: 'badge-info', short: 'badge-warning', done: 'badge-success', future: 'badge-neutral' };
+
 export function StatusPill({ done, target, closed }: { done: number; target: number; closed?: boolean }) {
   const { tone, text } = metricStatus(done, target, { closed });
-  return text ? <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${TONE[tone].pill}`}>{text}</span> : null;
+  return text ? <span className={BADGE[tone]}>{text}</span> : null;
 }

@@ -84,7 +84,7 @@ function Facts({ day, past, future, toUpdate }: { day: DayPlan; past: boolean; f
       <span aria-hidden="true">·</span>
       <span>{interviews === 0 ? 'No interviews' : `${fmt(interviews)} ${interviews === 1 ? 'interview' : 'interviews'}`}</span>
       {toUpdate > 0 && (
-        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">{toUpdate} to update</span>
+        <span className="badge-warning">{toUpdate} to update</span>
       )}
     </p>
   );

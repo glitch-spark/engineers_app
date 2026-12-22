@@ -505,13 +505,13 @@ describe('StandupPanel interviews of the day', () => {
     const acme = within(list).getByRole('group', { name: /Acme/ });
     expect(within(acme).getAllByRole('button').map((b) => b.textContent)).toEqual(ANSWERS);
     expect(within(list).getByRole('link', { name: 'Answer on the Interviews page' }).getAttribute('href')).toBe('/interviews?panel=iv-b');
-    expect(screen.getAllByText('2 to update')).toHaveLength(2); // the interviews header and the facts line
+    expect(screen.getAllByText('2 to update')).toHaveLength(1); // once, on the facts line
   });
 
   it('readOnly lists the rounds without answers', async () => {
     stored[WED] = plan({ todayInterviews: [round()] });
     setup({ readOnly: true, userId: 'u2' });
-    expect(await screen.findAllByText('1 to update')).toHaveLength(2);
+    expect(await screen.findAllByText('1 to update')).toHaveLength(1);
     expect(screen.queryByRole('button')).toBeNull();
   });
 
