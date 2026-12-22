@@ -5,6 +5,7 @@ import { ApiError } from '../../api/client';
 import * as api from '../../api/endpoints';
 import type { DayPlan, StandupInput } from '../../api/endpoints';
 import { cleanNote, noteLength } from '../../lib/bullets';
+import { prefersReducedMotion } from '../../lib/motion';
 import { notify } from '../../lib/notify';
 import { PLAN_KEYS } from '../../lib/planView';
 import { dayStatus, STATUS_LABEL, useStandupClock, type StandupStatus } from '../../lib/standup';
@@ -13,17 +14,19 @@ import { dayLabel } from '../../lib/week';
 import { interviewsOf } from '../../lib/weekSplit';
 import BulletField, { BulletList } from '../BulletField';
 import Button from '../Button';
+import { useNow } from '../home/TodayRound';
 import { useUnsavedGuard } from '../LeaveGuard';
 import { SkeletonText } from '../LoadingSpinner';
 import { ErrorState, InlineError } from '../states';
 import { useConfirmDialog } from '../useConfirmDialog';
+import DayInterviews, { roundGroupId, unanswered } from './DayInterviews';
 
 const MAX_ANSWER = 2000;
 const QUESTIONS = [
   { field: 'notes', label: 'What did you do today?' },
   { field: 'blockers', label: 'Any blockers? (optional)' },
-  { field: 'next', label: 'What is next? (optional)' },
 ] as const;
+const BLOCK_ID = 'standup-block';
 const boxId = (field: keyof StandupInput) => `standup-${field}`;
 
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -43,8 +46,8 @@ export const StandupBadge = ({ status }: { status: StandupStatus | null }) =>
   status && <span className={BADGE[status]}>{STATUS_LABEL[status]}</span>;
 
 /** A posted standup's answers; an optional one left empty is not shown. */
-export function StandupAnswers({ notes, blockers, next }: StandupInput) {
-  const answers = [['What I did', notes], ['Blockers', blockers], ['Next working day', next]]
+export function StandupAnswers({ notes, blockers }: StandupInput) {
+  const answers = [['What I did', notes], ['Blockers', blockers]]
     .filter(([label, text]) => label === 'What I did' || cleanNote(text));
   return (
     <dl className="space-y-3">
@@ -58,24 +61,35 @@ export function StandupAnswers({ notes, blockers, next }: StandupInput) {
   );
 }
 
-function Facts({ day, own }: { day: DayPlan; own: boolean }) {
-  const planned = day.targets.bidsSelf;
+/** The day's counted numbers, and how the self bids stand against the day's pace. */
+function Facts({ day, own, today }: { day: DayPlan; own: boolean; today: boolean }) {
+  const pace = day.pace ?? 0; // 0: no goal
+  const left = pace - day.done.bidsSelf;
   const facts = [
-    { label: own ? 'My bids' : 'Bids', n: day.done.bidsSelf, of: planned > 0 ? ` of ${fmt(planned)} planned` : '' },
+    { label: own ? 'My bids' : 'Bids', n: day.done.bidsSelf, of: pace > 0 ? ` of ${fmt(pace)} target` : '' },
     { label: 'Bidder bids', n: day.bidsTotals?.bidder ?? day.done.bidsBidder }, // the totals hold the live count
     { label: 'Interviews', n: interviewsOf(day.done) },
   ];
   return (
-    <dl className="grid grid-cols-3 divide-x divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
-      {facts.map(({ label, n, of }) => (
-        <div key={label} className="min-w-0 px-3 py-2">
-          <dt className="text-xs text-muted">{label}</dt>
-          <dd className="text-lg font-semibold tabular-nums text-strong">
-            {fmt(n)}{of && <span className="text-xs font-normal text-muted">{of}</span>}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div className="space-y-2">
+      <dl className="grid grid-cols-3 divide-x divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+        {facts.map(({ label, n, of }) => (
+          <div key={label} className="min-w-0 px-3 py-2">
+            <dt className="text-xs text-muted">{label}</dt>
+            <dd className="text-lg font-semibold tabular-nums text-strong">
+              {fmt(n)}{of && <span className="text-xs font-normal text-muted">{of}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {pace > 0 && (
+        <p className="text-sm">
+          {left > 0
+            ? <span className="text-amber-700 dark:text-amber-400">{fmt(left)} to go{today ? ' today' : ''}</span>
+            : <span className="text-emerald-700 dark:text-emerald-400">Target met</span>}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -118,11 +132,14 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
   const [edits, setEdits] = useState<Partial<StandupInput>>({});
   const [editing, setEditing] = useState(false);
   const [checked, setChecked] = useState(false); // a post was tried: a missing answer says so
+  const [blockerOpen, setBlockerOpen] = useState(false); // "+ Add a blocker" was clicked
+  const [blocked, setBlocked] = useState(false); // a post was held back for an unanswered round
+  const now = useNow();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const editRef = useRef<HTMLButtonElement>(null);
 
-  const stored: StandupInput = { notes: day?.notes ?? '', blockers: day?.blockers ?? '', next: day?.next ?? '' };
+  const stored: StandupInput = { notes: day?.notes ?? '', blockers: day?.blockers ?? '' };
   const answers: StandupInput = { ...stored, ...edits };
   const dirty = !readOnly && Object.keys(unsaved(edits, stored)).length > 0;
   const submitted = !!day?.submitted;
@@ -131,6 +148,9 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
   // Typed text keeps its form, also when the standup is posted or deleted elsewhere (Slack) meanwhile. An edit form with
   // nothing typed goes with its standup: it must not stay open to post before 6 PM.
   const showForm = !readOnly && ((editing && submitted) || dirty || canPost);
+  const showBlocker = blockerOpen || !!stored.blockers || edits.blockers !== undefined;
+  const rounds = day?.todayInterviews ?? [];
+  const waiting = unanswered(rounds, now).length; // the server refuses the standup until these are answered
 
   useUnsavedGuard(dirty);
   useEffect(() => {
@@ -139,9 +159,15 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
   }, [dirty, onDirtyChange]);
 
   // Every other view of the standup; this day's own is updated in place.
+  const refreshPlans = () => void mutateAll((key) => Array.isArray(key) && key[0] !== 'day-plan' && PLAN_KEYS.includes(key[0]));
   const refreshOthers = () => {
-    void mutateAll((key) => Array.isArray(key) && key[0] !== 'day-plan' && PLAN_KEYS.includes(key[0]));
+    refreshPlans();
     onSaved?.();
+  };
+  // An answered round: the day's own counts and badge, and the other views of the plan (not `onSaved`: nothing was posted).
+  const roundSaved = () => {
+    refreshPlans();
+    return mutate();
   };
 
   const { run, pending } = useAsyncAction(async (body: StandupInput) => {
@@ -155,6 +181,7 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
       setEdits((e) => unsaved(e, body)); // what was typed during the post stays
       setEditing(false);
       setChecked(false);
+      setBlockerOpen(false);
     });
     if (follow) editRef.current?.focus();
     return submitted ? 'Standup updated' : 'Standup posted';
@@ -174,15 +201,33 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
       setEdits({});
       setEditing(false);
       setChecked(false);
+      setBlockerOpen(false);
     });
     (editRef.current ?? headingRef.current)?.focus();
+  };
+
+  const addBlocker = () => {
+    flushSync(() => setBlockerOpen(true));
+    document.getElementById(boxId('blockers'))?.focus();
+  };
+  /** Brings a round waiting on an answer into view, then puts focus on its first answer. */
+  const toRound = async (group: HTMLElement | null) => {
+    if (!group) return;
+    await group.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    group.querySelector<HTMLElement>('button, a')?.focus({ preventScroll: true });
   };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (pending) return;
+    const first = unanswered(rounds, now)[0];
+    if (first) {
+      setBlocked(true);
+      void toRound(document.getElementById(roundGroupId(first)));
+      return;
+    }
     setChecked(true);
-    const body: StandupInput = { notes: cleanNote(answers.notes), blockers: cleanNote(answers.blockers), next: cleanNote(answers.next) };
+    const body: StandupInput = { notes: cleanNote(answers.notes), blockers: cleanNote(answers.blockers) };
     const bad = QUESTIONS.find(({ field }) => noteLength(body[field]) > MAX_ANSWER || (field === 'notes' && !body.notes));
     if (bad) document.getElementById(boxId(bad.field))?.focus();
     else if (submitted && !dirty) close();
@@ -224,20 +269,28 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
         {error && (
           <InlineError title="Couldn't refresh this standup" error={error} onRetry={() => void mutate()} retrying={isValidating} />
         )}
-        {status !== 'upcoming' && <Facts day={day} own={!readOnly} />}
+        {status !== 'upcoming' && <Facts day={day} own={!readOnly} today={date === clock.today} />}
+        <DayInterviews rounds={rounds} readOnly={readOnly} onSaved={roundSaved} />
         {showForm ? (
           <form ref={formRef} className="space-y-4" aria-label="Standup" noValidate onSubmit={submit}>
             <p className="hint">Bids and interviews are counted for you from Bid Track and Interviews.</p>
-            {QUESTIONS.map(({ field, label }) => (
+            {QUESTIONS.map(({ field, label }) => field === 'blockers' && !showBlocker ? (
+              <button key={field} type="button" className="link text-sm" onClick={addBlocker}>+ Add a blocker</button>
+            ) : (
               <BulletField
                 key={field} id={boxId(field)} label={label} maxLength={MAX_ANSWER} required={field === 'notes'}
                 value={answers[field]} onChange={(text) => edit(field, text)}
                 error={checked && field === 'notes' && !cleanNote(answers.notes) ? 'Write what you did today.' : undefined}
               />
             ))}
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {waiting > 0 && (
+                <p id={BLOCK_ID} className={`text-xs ${blocked ? 'font-medium text-red-600 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                  Answer {waiting} interview{waiting === 1 ? '' : 's'} on the Plans page before posting your standup.
+                </p>
+              )}
               {(submitted || !canPost) && <Button variant="outline" disabled={pending} onClick={close}>Cancel</Button>}
-              <Button type="submit" busy={pending} busyLabel={submitted ? 'Saving…' : 'Posting…'}>
+              <Button type="submit" busy={pending} busyLabel={submitted ? 'Saving…' : 'Posting…'} aria-describedby={waiting > 0 ? BLOCK_ID : undefined}>
                 {submitted ? 'Save changes' : 'Post standup'}
               </Button>
             </div>

@@ -47,7 +47,7 @@ function People({ team: { day, people }, clock }: { team: TeamDay; clock: Standu
             {hasBlocker(p) && <span className="badge-warning">Has a blocker</span>}
             <p className="text-xs tabular-nums text-muted sm:ml-auto">{numbers(p)}</p>
           </div>
-          {p.submitted && <StandupAnswers notes={p.notes} blockers={p.blockers} next={p.next} />}
+          {p.submitted && <StandupAnswers notes={p.notes} blockers={p.blockers} />}
         </li>
       ))}
     </ul>

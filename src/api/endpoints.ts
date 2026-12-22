@@ -636,9 +636,9 @@ export interface DayPlan {
   items: DayItem[];
   progress: Record<string, ItemProgress>;
   focus: string[];
-  /** Typed bids + interviews from the Interviews page. */
   /** Catch-up target for self bids on the day; 0 = no goal. Missing from an older server. */
   pace?: number;
+  /** Typed bids + interviews from the Interviews page. */
   done: Counts;
   /** Bidder bids counted by the system (read-only). */
   bidsBidderAuto: number;
@@ -706,7 +706,6 @@ export interface TodayInterview {
 export interface StandupInput {
   notes: string;
   blockers: string;
-  next: string;
 }
 
 export interface WeekDaySummary {
