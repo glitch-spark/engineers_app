@@ -10,7 +10,7 @@ import Jobs, { defaultReviewDay } from './Jobs';
 const api = vi.hoisted(() => ({
   listJobDays: vi.fn(), syncJobs: vi.fn(), syncJobDay: vi.fn(), getScrapeDay: vi.fn(), getJobsSettings: vi.fn(), listAccounts: vi.fn(),
   listJobAppliesResumeModels: vi.fn(), previewJobSheet: vi.fn(), importJobSheet: vi.fn(), previewManualImport: vi.fn(), importManualJobs: vi.fn(),
-  getTeamFilters: vi.fn(), listDayJobs: vi.fn(), getBadSites: vi.fn(), getReviewPlan: vi.fn(),
+  getTeamFilters: vi.fn(), listDayJobs: vi.fn(), getBadSites: vi.fn(), getBadCompanies: vi.fn(), getReviewPlan: vi.fn(),
 }));
 vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()), ...api }));
 const auth = vi.hoisted(() => ({ role: 'staff' }));
@@ -88,6 +88,7 @@ beforeEach(() => {
   api.listJobAppliesResumeModels.mockResolvedValue({ defaultId: 'haiku', models: [{ id: 'luna', label: 'GPT-6 Luna' }, { id: 'haiku', label: 'Claude Haiku 5.5' }] });
   api.getReviewPlan.mockResolvedValue({ plan: null, available: 0 });
   api.getBadSites.mockResolvedValue({ sites: [{ site: 'dice.com', on: true }, { site: 'talent.com', on: false }] });
+  api.getBadCompanies.mockResolvedValue({ companies: [{ name: 'Indeed', on: true }, { name: 'Turing', on: true }] });
   api.getTeamFilters.mockResolvedValue({ filters: { band: 'unknown', workMode: 'remote' }, by: 'Puma', at: null, canEdit: true });
   // the To review count under the team's filters: 4 on the 7th, 1 on the 6th
   api.listDayJobs.mockImplementation(async (d: string) => ({
@@ -179,6 +180,7 @@ describe('Jobs pipeline', () => {
     expect(within(row).getByRole('button', { name: /^Size: Unknown/ })).toBeTruthy();
     expect(within(row).getByRole('button', { name: /^Work mode: Remote/ })).toBeTruthy();
     expect(await within(row).findByRole('button', { name: /^Bad sites: 1 on/ })).toBeTruthy();
+    expect(await within(row).findByRole('button', { name: /^Bad companies: 2 on/ })).toBeTruthy();
     expect(within(row).queryByLabelText('Search')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: /^Approved/ }));
     await screen.findByText('approved body 2026-12-07');

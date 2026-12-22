@@ -13,6 +13,7 @@ import Button from '../Button';
 import Modal from '../Modal';
 import Pagination from '../Pagination';
 import { ErrorState, LoadingState } from '../states';
+import BadCompaniesFilter from './BadCompaniesFilter';
 import BadSitesFilter from './BadSitesFilter';
 import CompanyGroups from './CompanyGroups';
 import DayFilters, { Dropdown, ROW } from './DayFilters';
@@ -288,7 +289,10 @@ export default function DayReview({ day, onApproved, onReviewCount, exporting = 
       <DayFilters key={filtersKey} leading={leading} show={show}
         trailing={<>{me?.canLeadReview && <Button variant="outline" size="sm" onClick={() => setHandingOut((k) => k + 1)}>Reviewers…</Button>}{actions}{groupToggle}</>} values={values} patch={patch} sources={data?.sourceCounts}
         locked={teamValues && !teamCanEdit ? `Set by ${team.by ?? 'a review lead'} for the team` : undefined} assigned={assignedTo || undefined}
-        badSites={<BadSitesFilter counts={loaded ? data.badSiteCounts : undefined} onChanged={refreshDay} />} />
+        badSites={<>
+          <BadSitesFilter counts={loaded ? data.badSiteCounts : undefined} onChanged={refreshDay} />
+          <BadCompaniesFilter counts={loaded ? data.badCompanyCounts : undefined} onChanged={refreshDay} />
+        </>} />
       {teamValues ? (
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
           <Lock size={12} aria-hidden />

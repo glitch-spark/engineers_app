@@ -13,6 +13,7 @@ import SidePanel from '../components/SidePanel';
 import { LoadingState } from '../components/states';
 import DayReview from '../components/jobScraper/DayReview';
 import DayFilters, { Dropdown, ROW } from '../components/jobScraper/DayFilters';
+import BadCompaniesFilter from '../components/jobScraper/BadCompaniesFilter';
 import BadSitesFilter from '../components/jobScraper/BadSitesFilter';
 import ScraperControls from '../components/jobScraper/ScraperControls';
 import { useDiscardGuard } from '../components/jobScraper/useDiscardGuard';
@@ -226,7 +227,7 @@ export default function Jobs() {
         <Lock className="h-3 w-3" aria-hidden />Team filters, set on To review: the To review count follows them
       </p>
       <DayFilters teamOnly values={{ ...DAY_URL_DEFAULTS, ...team.values }} patch={NOOP} locked={TEAM_LOCKED}
-        badSites={<BadSitesFilter locked={TEAM_LOCKED} onChanged={NOOP} />} />
+        badSites={<><BadSitesFilter locked={TEAM_LOCKED} onChanged={NOOP} /><BadCompaniesFilter locked={TEAM_LOCKED} onChanged={NOOP} /></>} />
     </div>
   );
 

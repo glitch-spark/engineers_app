@@ -4231,6 +4231,8 @@ export type SourceCounts = { all: number; scraped: number; manual: number; sites
 export type ReviewCounts = { new: number; proposed?: number; approved: number; skipped: number; all: number };
 export const listDayJobs = (day: string, params: DayJobsParams) =>
   apiFetch<{ jobs: DayJob[]; pagination: Pagination; sourceCounts?: SourceCounts; badSiteCounts?: Record<string, number>; reviewCounts?: ReviewCounts;
+    /** What each listed bad company hides under the same filters (ticked or not). */
+    badCompanyCounts?: Record<string, number>;
     /** The Assigned to dropdown's counts under the same filters: user id (or "none") -> jobs. */
     assigneeCounts?: Record<string, number> }>(
     `/job-scraper/days/${encodeURIComponent(day)}/jobs${qs(params)}`);
@@ -4240,6 +4242,12 @@ export const getBadSites = () => apiFetch<{ sites: BadSite[] }>('/job-scraper/ba
 /** Tick/untick a listed site, or add one (`site` may be a whole link; the server keeps its host). 400 explains bad text. */
 export const setBadSite = (site: string, on: boolean) => putJSON<{ sites: BadSite[] }>('/job-scraper/bad-sites', { site, on });
 export const removeBadSite = (site: string) => del<{ sites: BadSite[] }>(`/job-scraper/bad-sites/${encodeURIComponent(site)}`);
+/** A team-wide bad company: To review hides jobs whose company holds a ticked (`on`) name as whole words, any case. */
+export type BadCompany = { name: string; on: boolean };
+export const getBadCompanies = () => apiFetch<{ companies: BadCompany[] }>('/job-scraper/bad-companies');
+/** Tick/untick a listed company (any case), or add one. 400 explains an empty name or a full list. */
+export const setBadCompany = (name: string, on: boolean) => putJSON<{ companies: BadCompany[] }>('/job-scraper/bad-companies', { name, on });
+export const removeBadCompany = (name: string) => del<{ companies: BadCompany[] }>(`/job-scraper/bad-companies${qs({ name })}`);
 /** `status` in the answer: what was stored (a reviewer's Approve is stored `proposed`; an older server leaves it out). */
 export const reviewDayJobs = (day: string, body: ReviewBody) =>
   postJSON<{ updated: number; status?: ReviewStatus }>(`/job-scraper/days/${encodeURIComponent(day)}/review`, body);
