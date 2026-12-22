@@ -27,11 +27,11 @@ const show = (props: Partial<Parameters<typeof HomeNotes>[0]> = {}) => render(
 const bullets = async (name: string) => within(await screen.findByRole('list', { name })).getAllByRole('listitem').map((l) => l.textContent);
 
 describe('HomeNotes', () => {
-  it("shows the week's notes as bullets, with a link to edit them on Plans", async () => {
+  it("shows the week's notes as bullets, read-only: Plans has no notes form", async () => {
     weeks(week('2026-11-16', 'US roles first\nAsk Lee'));
     show();
     expect(await bullets('Week notes')).toEqual(['US roles first', 'Ask Lee']);
-    expect(screen.getByRole('link', { name: 'Edit week notes' }).getAttribute('href')).toBe('/plans');
+    expect(screen.queryByRole('link', { name: /Edit/ })).toBeNull();
     expect(screen.queryByText('Plan for today')).toBeNull(); // no standup posted yet
     expect(api.getDayPlan).not.toHaveBeenCalled();
   });

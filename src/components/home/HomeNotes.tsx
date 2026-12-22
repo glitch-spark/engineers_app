@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import useSWR from 'swr';
 import * as api from '../../api/endpoints';
 import type { WeekPlan } from '../../api/endpoints';
@@ -12,7 +11,7 @@ import { InlineError } from '../states';
 /** How many bullets show before "Show n more". */
 const FIRST = 5;
 
-function NoteRow({ name, text, from, edit }: { name: string; text: string; from?: string; edit?: boolean }) {
+function NoteRow({ name, text, from }: { name: string; text: string; from?: string }) {
   const [all, setAll] = useState(false);
   const lines = noteLines(text);
   if (!lines.length) return null;
@@ -30,7 +29,6 @@ function NoteRow({ name, text, from, edit }: { name: string; text: string; from?
         )}
         {from && <p className="mt-0.5 text-xs text-muted">{from}</p>}
       </div>
-      {edit && <Link to="/plans" className="link-inline ml-auto min-h-[24px] min-w-[24px] text-xs">Edit<span className="sr-only"> {name.toLowerCase()}</span></Link>}
     </li>
   );
 }
@@ -39,7 +37,8 @@ const lastPosted = (week: WeekPlan, before: string) => week.days.filter((d) => d
 
 /**
  * What the person wrote on Plans, as the last rows of Home's day list (user, 2026-12-21): the "Next working day" of
- * their last standup before `day` (this week's or last week's), and the notes on the week. Text only: no box, and not
+ * their last standup before `day` (this week's or last week's), and the notes on the week (read-only: Plans no
+ * longer edits them). Text only: no box, and not
  * in the day's count. A row with nothing written is left out. The caches are Plans' (`PLAN_KEYS`), so a save there
  * shows here.
  */
@@ -63,7 +62,7 @@ export default function HomeNotes({ userId, day, today }: { userId?: string; day
           from={`From ${userId ? 'their' : 'your'} standup on ${dayLabel(standup.data.date)}`}
         />
       )}
-      {week.data && <NoteRow key={`week-${monday}`} name="Week notes" text={week.data.recapNotes ?? ''} edit={!userId} />}
+      {week.data && <NoteRow key={`week-${monday}`} name="Week notes" text={week.data.recapNotes ?? ''} />}
       {failed && (
         <li className="px-1 py-2">
           <InlineError title={`Couldn't load ${userId ? 'their' : 'your'} notes`} error={failed.error} onRetry={() => void failed.mutate()} retrying={failed.isValidating} />
