@@ -110,6 +110,15 @@ describe('TeamTable', () => {
     expect(await pill('Nogoal')).toBe('No goal set');
   });
 
+  it('treats exactly 5% of the plan so far as on plan, one more as ahead or behind', async () => {
+    const goal = { ...ZERO, bidsSelf: 1200 };
+    show([357, 358, 323, 322].map((d) => row(`D${d}`, { goal, bidsWeekday: d, planSoFar: 340 })));
+    expect((await texts('D357'))[1]).toBe('On plan');
+    expect((await texts('D358'))[1]).toBe('18 ahead');
+    expect((await texts('D323'))[1]).toBe('On plan');
+    expect((await texts('D322'))[1]).toBe('18 behind');
+  });
+
   it('sorts the most behind first, people with no goal last, ties by name', async () => {
     const goal = { ...ZERO, bidsSelf: 1200 };
     show([

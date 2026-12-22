@@ -11,9 +11,9 @@ import { SkeletonTable } from '../LoadingSpinner';
 import { EmptyState, ErrorState, InlineError } from '../states';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
-/** The name column stays in view when the table scrolls sideways on a phone (opaque, over the scrolled cells). */
-const PIN = 'sticky left-0 z-10 bg-white dark:bg-zinc-950';
-const PIN_HEAD = 'sticky left-0 z-10 bg-zinc-50 dark:bg-zinc-900';
+/** The name column stays in view when the table scrolls sideways (sm and wider; on a phone it would take most of the screen) (opaque, over the scrolled cells). */
+const PIN = 'relative sm:sticky sm:left-0 sm:z-10 bg-white dark:bg-zinc-950';
+const PIN_HEAD = 'relative sm:sticky sm:left-0 sm:z-10 bg-zinc-50 dark:bg-zinc-900';
 const NUM = 'px-3 py-2 text-right';
 
 const TH = 'px-3 py-2 font-medium';
@@ -24,7 +24,7 @@ const COLS = HEAD_CELLS.length + 1;
 function vsPlan(done: number, plan: number, goal: number): { text: string; badge: string; diff: number } {
   const diff = done - plan;
   if (!goal) return { text: 'No goal set', badge: 'badge-neutral', diff };
-  if (diff > 0 && diff >= 0.05 * plan) return { text: `${fmt(diff)} ahead`, badge: 'badge-success', diff };
+  if (diff > 0 && diff > 0.05 * plan) return { text: `${fmt(diff)} ahead`, badge: 'badge-success', diff };
   if (diff < -0.05 * plan) return { text: `${fmt(-diff)} behind`, badge: 'badge-warning', diff };
   return { text: 'On plan', badge: 'badge-info', diff };
 }
@@ -113,7 +113,7 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
                       </button>
                       {notes.length > 0 && (
                         <button type="button" aria-expanded={open} onClick={() => toggle(user.userId)}
-                          className="relative mt-0.5 flex max-w-[16rem] items-center gap-1 text-left text-xs font-normal text-muted hover:text-strong">
+                          className="relative mt-0.5 flex max-w-[11rem] items-center gap-1 text-left text-xs font-normal text-muted hover:text-strong">
                           <span aria-hidden="true" className={`inline-block shrink-0 transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}>›</span>
                           {open ? 'Hide note' : (
                             <>
