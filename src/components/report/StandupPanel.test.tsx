@@ -155,7 +155,9 @@ describe('StandupPanel states', () => {
   it('a future day has its pace target and no form', async () => {
     stored[THU] = plan({ date: THU, pace: 240 });
     const { show } = setup({ date: THU });
-    expect(await screen.findByText('Target 240 bids. You write this standup at the end of the day.')).toBeTruthy();
+    const facts = await loaded();
+    expect(facts.textContent).toBe('Target 240 bids·Bidder — ·3 interviews');
+    expect(screen.getByText('You write this standup at the end of the day.')).toBeTruthy();
     expect(screen.getByText('Upcoming')).toBeTruthy();
     expect(screen.queryByRole('form')).toBeNull();
     expect(screen.queryByText(/planned/)).toBeNull();
@@ -163,6 +165,7 @@ describe('StandupPanel states', () => {
     await act(async () => { await refresh(); });
     show({ date: THU });
     expect(await screen.findByText('You write this standup at the end of the day.')).toBeTruthy();
+    expect((await loaded()).textContent).toContain('No target');
   });
 
   it('a Sunday shows its numbers with no status and no form', async () => {
@@ -502,13 +505,13 @@ describe('StandupPanel interviews of the day', () => {
     const acme = within(list).getByRole('group', { name: /Acme/ });
     expect(within(acme).getAllByRole('button').map((b) => b.textContent)).toEqual(ANSWERS);
     expect(within(list).getByRole('link', { name: 'Answer on the Interviews page' }).getAttribute('href')).toBe('/interviews?panel=iv-b');
-    expect(screen.getByText('2 to update')).toBeTruthy();
+    expect(screen.getAllByText('2 to update')).toHaveLength(2); // the interviews header and the facts line
   });
 
   it('readOnly lists the rounds without answers', async () => {
     stored[WED] = plan({ todayInterviews: [round()] });
     setup({ readOnly: true, userId: 'u2' });
-    expect(await screen.findByText('1 to update')).toBeTruthy();
+    expect(await screen.findAllByText('1 to update')).toHaveLength(2);
     expect(screen.queryByRole('button')).toBeNull();
   });
 
@@ -516,9 +519,9 @@ describe('StandupPanel interviews of the day', () => {
     stored[WED] = plan({ todayInterviews: [round()] });
     api.updateInterviewStage.mockImplementation(async () => { stored[WED] = plan({ todayInterviews: [round({ state: 'completed' })] }); });
     setup();
-    await screen.findByText('1 to update');
+    await screen.findAllByText('1 to update');
     await click('Completed');
-    await waitFor(() => expect(screen.queryByText('1 to update')).toBeNull());
+    await waitFor(() => expect(screen.queryAllByText('1 to update')).toHaveLength(0));
     expect(api.updateInterviewStage).toHaveBeenCalledWith('iv-a', 'r-a', { status: 'completed' });
   });
 
@@ -575,6 +578,13 @@ describe('StandupPanel interviews of the day', () => {
     setup();
     await did();
     expect(screen.getByText('Answer 2 interviews on the Plans page before posting your standup.')).toBeTruthy();
+    expect((await loaded()).textContent).toContain('2 to update');
+  });
+
+  it('shows no "to update" chip when nothing waits', async () => {
+    setup();
+    await did();
+    expect(screen.queryByText(/to update/)).toBeNull();
   });
 
   it('a post the server refuses shows its reason and keeps the text', async () => {

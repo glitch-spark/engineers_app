@@ -19,7 +19,7 @@ export const TONE: Record<Tone, { bar: string; text: string; pill: string }> = {
   future: { bar: 'bg-zinc-300 dark:bg-zinc-700', text: 'text-zinc-500 dark:text-zinc-400', pill: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400' },
 };
 
-/** A number against its target: value, bar and status text. `label` makes the bar a named progressbar; without it the bar is decoration. */
+/** A number against its target: value, bar and status text. The bar is decoration: the numbers and status are already text. */
 export default function Metric({ label, done, target, closed, future, extra, big }: {
   label?: string; done: number; target: number; closed?: boolean; future?: boolean; extra?: ReactNode; big?: boolean;
 }) {
@@ -35,9 +35,7 @@ export default function Metric({ label, done, target, closed, future, extra, big
       {target > 0 && (
         <div
           className="h-1.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800"
-          {...(label
-            ? { role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': target, 'aria-valuenow': Math.min(done, target), 'aria-valuetext': `${fmt(done)} of ${fmt(target)}` }
-            : { 'aria-hidden': true })}
+          aria-hidden
         >
           <div
             className={`h-full w-full origin-left rounded-full transition-transform duration-300 motion-reduce:transition-none ${TONE[s.tone].bar}`}

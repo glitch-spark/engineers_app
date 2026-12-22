@@ -63,30 +63,38 @@ export function StandupAnswers({ notes, blockers }: StandupInput) {
 }
 
 /** The day's counted numbers in one line: self bids against the day's pace with its status, bidder bids, interviews. */
-function Facts({ day, past }: { day: DayPlan; past: boolean }) {
+function Facts({ day, past, future, toUpdate }: { day: DayPlan; past: boolean; future: boolean; toUpdate: number }) {
   const pace = day.pace ?? 0; // 0: no goal
   const done = day.done.bidsSelf;
   const interviews = interviewsOf(day.done);
   return (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
-      <span>
-        <b className="font-semibold tabular-nums text-strong">{fmt(done)}</b>{pace > 0 && ` of ${fmt(pace)}`} bids
-      </span>
-      <StatusPill done={done} target={pace} closed={past} />
+      {future ? (
+        <span>{pace > 0 ? 'Target ' : 'No target'}{pace > 0 && <b className="font-semibold tabular-nums text-strong">{fmt(pace)}</b>}{pace > 0 && ' bids'}</span>
+      ) : (
+        <>
+          <span>
+            <b className="font-semibold tabular-nums text-strong">{fmt(done)}</b>{pace > 0 && ` of ${fmt(pace)}`} bids
+          </span>
+          <StatusPill done={done} target={pace} closed={past} />
+        </>
+      )}
       <span aria-hidden="true">·</span>
-      <span>Bidder {fmt(day.bidsTotals?.bidder ?? day.done.bidsBidder)}</span> {/* the totals hold the live count */}
+      <span>Bidder {future ? '—' : fmt(day.bidsTotals?.bidder ?? day.done.bidsBidder)}</span> {/* the totals hold the live count */}
       <span aria-hidden="true">·</span>
       <span>{interviews === 0 ? 'No interviews' : `${fmt(interviews)} ${interviews === 1 ? 'interview' : 'interviews'}`}</span>
+      {toUpdate > 0 && (
+        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">{toUpdate} to update</span>
+      )}
     </p>
   );
 }
 
 /** What stands in for the answers when nothing is posted and there is no form. */
-function emptyText(status: StandupStatus | null, pace: number, readOnly: boolean): string {
+function emptyText(status: StandupStatus | null, readOnly: boolean): string {
   switch (status) {
     case null: return 'No standup is needed on a Sunday.';
-    case 'upcoming': return `${pace > 0 ? `Target ${fmt(pace)} bids. ` : ''}${
-      readOnly ? 'The standup comes in' : 'You write this standup'} at the end of the day.`;
+    case 'upcoming': return `${readOnly ? 'The standup comes in' : 'You write this standup'} at the end of the day.`;
     case 'later': return 'The standup opens at 6 PM Chicago time.';
     case 'due': return 'No standup posted yet.';
     default: return 'No standup was posted.';
@@ -259,7 +267,7 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
         {error && (
           <InlineError title="Couldn't refresh this standup" error={error} onRetry={() => void mutate()} retrying={isValidating} />
         )}
-        {status !== 'upcoming' && <Facts day={day} past={date < clock.today} />}
+        <Facts day={day} past={date < clock.today} future={status === 'upcoming'} toUpdate={waiting} />
         <DayInterviews
           rounds={rounds} readOnly={readOnly} onSaved={roundSaved} now={now}
           describedBy={showForm && blocked && waiting > 0 ? BLOCK_ID : undefined}
@@ -298,7 +306,7 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
               </div>
             )}
           </>
-        ) : <p className="text-sm text-muted">{emptyText(status, day.pace ?? 0, readOnly)}</p>}
+        ) : <p className="text-sm text-muted">{emptyText(status, readOnly)}</p>}
       </>
     );
   }

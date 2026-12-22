@@ -20,12 +20,13 @@ describe('metricStatus', () => {
 });
 
 describe('Metric', () => {
-  it('shows done / target, the status and a labelled bar scaled by transform', () => {
+  it('shows done / target, the status and a decorative bar scaled by transform', () => {
     render(<Metric label="Bids" done={595} target={1000} />);
     expect(screen.getByText('595')).toBeTruthy();
     expect(screen.getByText('405 to go')).toBeTruthy();
-    const bar = screen.getByRole('progressbar', { name: 'Bids' });
-    expect(bar.getAttribute('aria-valuetext')).toBe('595 of 1,000');
+    expect(screen.getByText('Bids')).toBeTruthy();
+    expect(screen.queryByRole('progressbar')).toBeNull(); // the numbers are text, the bar is decoration
+    const bar = document.querySelector('[aria-hidden]') as HTMLElement;
     expect((bar.firstElementChild as HTMLElement).style.transform).toBe('scaleX(0.595)');
   });
   it('shows a dash and an empty bar for a day to come', () => {

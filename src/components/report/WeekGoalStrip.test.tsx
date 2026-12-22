@@ -90,18 +90,9 @@ describe('WeekGoalStrip', () => {
     expect(screen.queryByRole('progressbar')).toBeNull();
   });
 
-  it('labels the progress bars for screen readers', () => {
+  it('keeps the bars decorative so the numbers are not read twice', () => {
     show();
-    const bar = screen.getByRole('progressbar', { name: 'Bids Mon to Fri' });
-    expect(bar.getAttribute('aria-valuetext')).toBe('595 of 1,000');
-    expect(bar.getAttribute('aria-valuenow')).toBe('595');
-    expect(bar.getAttribute('aria-valuemax')).toBe('1000');
-  });
-
-  it('keeps aria-valuenow within aria-valuemax when over the goal', () => {
-    show({ days: days([1100]) });
-    const bar = screen.getByRole('progressbar', { name: 'Bids Mon to Fri' });
-    expect(bar.getAttribute('aria-valuenow')).toBe('1000');
-    expect(bar.getAttribute('aria-valuetext')).toBe('1,100 of 1,000');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(document.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThanOrEqual(4);
   });
 });
