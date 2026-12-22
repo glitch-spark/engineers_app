@@ -75,7 +75,8 @@ const did = () => screen.findByLabelText(/^What did you do today/) as Promise<HT
 const box = (name: RegExp) => screen.getByLabelText(name) as HTMLTextAreaElement;
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 const click = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
-const loaded = () => screen.findByText('Interviews');
+/** The one-line facts: "18 of 50 bids [pill] · Bidder 40 · 3 interviews". */
+const loaded = () => screen.findByText((_, el) => el?.tagName === 'P' && /Bidder .* interview/.test(el.textContent ?? ''));
 /** Opens the blockers box behind "+ Add a blocker". */
 const blockers = async () => { await click('+ Add a blocker'); return box(/^Any blockers/); };
 
@@ -83,24 +84,22 @@ describe('StandupPanel states', () => {
   it('shows bids done against the pace, bidder bids and interviews', async () => {
     stored[WED] = plan({ pace: 50, done: { ...counts, bidsSelf: 18, interviewsSelf: 1, interviewsCaller: 2 } });
     setup();
-    const facts = (await loaded()).closest('dl')!;
-    expect(within(facts).getAllByRole('definition').map((d) => d.textContent)).toEqual(['18 of 50 target', '40', '3']);
-    expect(screen.getByText('32 to go today')).toBeTruthy();
+    const facts = await loaded();
+    expect(facts.textContent).toBe('18 of 50 bids32 to go·Bidder 40 ·3 interviews');
     expect(api.getDayPlan).toHaveBeenCalledWith(WED, undefined);
   });
 
   it('says the target is met, and says nothing about pace without a goal', async () => {
     stored[TUE] = plan({ date: TUE, pace: 50, done: { ...counts, bidsSelf: 50 } });
     const { show } = setup({ date: TUE });
-    expect(await screen.findByText('Target met')).toBeTruthy();
+    expect(await screen.findByText('Done ✓')).toBeTruthy();
     stored[TUE] = plan({ date: TUE, pace: 50, done: { ...counts, bidsSelf: 20 } });
     await act(async () => { await refresh(); });
     expect(await screen.findByText('30 short')).toBeTruthy(); // a past day falls short, it has nothing left "to go"
     stored[WED] = plan({ pace: 0 });
     show({ date: WED });
-    const facts = (await loaded()).closest('dl')!;
-    expect(within(facts).getAllByRole('definition')[0].textContent).toBe('175');
-    expect(screen.queryByText(/to go|Target met/)).toBeNull();
+    expect(await screen.findByText('175')).toBeTruthy();
+    expect(screen.queryByText(/to go|Done/)).toBeNull();
   });
 
   it('has no "What is next?" box, and keeps blockers behind "+ Add a blocker"', async () => {

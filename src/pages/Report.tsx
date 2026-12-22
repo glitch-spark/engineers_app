@@ -152,7 +152,7 @@ export default function ReportPage() {
           readOnly={!!viewUser}
           onDirtyChange={setNoteDirty}
         />}
-        <DayRail days={railDays(weekQuery.data)} selected={day} onSelect={openDay} />
+        <DayRail days={railDays(weekQuery.data)} today={clock.today} selected={day} onSelect={openDay} />
       </div>
     );
   };

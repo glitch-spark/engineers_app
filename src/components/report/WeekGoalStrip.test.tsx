@@ -27,10 +27,15 @@ const show = (over: Partial<WeekPlan> = {}, today = WEDNESDAY) => {
 };
 
 describe('WeekGoalStrip', () => {
+  it('lays the goals out as four tiles', () => {
+    show();
+    expect(screen.getByRole('list').className).toMatch(/grid-cols-2.*lg:grid-cols-4/);
+  });
+
   it('shows the four goals with how many are to go, never a plan to be behind or ahead of', () => {
     expect(show()).toEqual([
       'Bids Mon to Fri595 / 1,000405 to go',
-      'Bids Saturday0 / 200200 to go',
+      'Bids Saturday— / 200Target 200',
       'Bidder bids155 / 300145 to go',
       'Interviews3 / 63 to go',
     ]);
@@ -40,26 +45,26 @@ describe('WeekGoalStrip', () => {
 
   it('says how many are to go in a week that has not started', () => {
     const rows = show({ days: [], done: counts }, '2026-12-20');
-    expect(rows[0]).toContain('1,000 to go');
+    expect(rows[0]).toContain('Target 1,000');
     expect(rows.join()).not.toMatch(/short/);
   });
 
   it('says how short of the goal a finished week ended', () => {
     const rows = show({}, '2026-12-28');
-    expect(rows[0]).toContain('405 short of goal');
-    expect(rows[1]).toContain('200 short of goal');
-    expect(rows[3]).toContain('3 short of goal');
+    expect(rows[0]).toContain('405 short');
+    expect(rows[1]).toContain('200 short');
+    expect(rows[3]).toContain('3 short');
   });
 
   it('on Saturday, Mon to Fri is over but the rest is still to go', () => {
     const rows = show({}, DATES[5]);
-    expect(rows[0]).toContain('405 short of goal');
+    expect(rows[0]).toContain('405 short');
     expect(rows[1]).toContain('200 to go');
   });
 
-  it('says Goal reached when the goal is met', () => {
-    expect(show({ days: days([500, 500, 50, 0, 0, 200]) }).slice(0, 2)).toEqual([
-      'Bids Mon to Fri1,050 / 1,000Goal reached', 'Bids Saturday200 / 200Goal reached',
+  it('says Done when the goal is met', () => {
+    expect(show({ days: days([500, 500, 50, 0, 0, 200]) }, DATES[5]).slice(0, 2)).toEqual([
+      'Bids Mon to Fri1,050 / 1,000Done ✓', 'Bids Saturday200 / 200Done ✓',
     ]);
   });
 

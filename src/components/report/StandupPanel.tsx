@@ -20,6 +20,7 @@ import { SkeletonText } from '../LoadingSpinner';
 import { ErrorState, InlineError } from '../states';
 import { useConfirmDialog } from '../useConfirmDialog';
 import DayInterviews, { roundGroupId, unanswered } from './DayInterviews';
+import { StatusPill } from './Metric';
 
 const MAX_ANSWER = 2000;
 const QUESTIONS = [
@@ -61,35 +62,22 @@ export function StandupAnswers({ notes, blockers }: StandupInput) {
   );
 }
 
-/** The day's counted numbers, and how the self bids stand against the day's pace. */
-function Facts({ day, own, today, past }: { day: DayPlan; own: boolean; today: boolean; past: boolean }) {
+/** The day's counted numbers in one line: self bids against the day's pace with its status, bidder bids, interviews. */
+function Facts({ day, past }: { day: DayPlan; past: boolean }) {
   const pace = day.pace ?? 0; // 0: no goal
-  const left = pace - day.done.bidsSelf;
-  const facts = [
-    { label: own ? 'My bids' : 'Bids', n: day.done.bidsSelf, of: pace > 0 ? ` of ${fmt(pace)} target` : '' },
-    { label: 'Bidder bids', n: day.bidsTotals?.bidder ?? day.done.bidsBidder }, // the totals hold the live count
-    { label: 'Interviews', n: interviewsOf(day.done) },
-  ];
+  const done = day.done.bidsSelf;
+  const interviews = interviewsOf(day.done);
   return (
-    <div className="space-y-2">
-      <dl className="grid grid-cols-3 divide-x divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
-        {facts.map(({ label, n, of }) => (
-          <div key={label} className="min-w-0 px-3 py-2">
-            <dt className="text-xs text-muted">{label}</dt>
-            <dd className="text-lg font-semibold tabular-nums text-strong">
-              {fmt(n)}{of && <span className="text-xs font-normal text-muted">{of}</span>}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      {pace > 0 && (
-        <p className="text-sm">
-          {left > 0
-            ? <span className="text-amber-700 dark:text-amber-400">{fmt(left)} {past ? 'short' : `to go${today ? ' today' : ''}`}</span>
-            : <span className="text-emerald-700 dark:text-emerald-400">Target met</span>}
-        </p>
-      )}
-    </div>
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+      <span>
+        <b className="font-semibold tabular-nums text-strong">{fmt(done)}</b>{pace > 0 && ` of ${fmt(pace)}`} bids
+      </span>
+      <StatusPill done={done} target={pace} closed={past} />
+      <span aria-hidden="true">·</span>
+      <span>Bidder {fmt(day.bidsTotals?.bidder ?? day.done.bidsBidder)}</span> {/* the totals hold the live count */}
+      <span aria-hidden="true">·</span>
+      <span>{interviews === 0 ? 'No interviews' : `${fmt(interviews)} ${interviews === 1 ? 'interview' : 'interviews'}`}</span>
+    </p>
   );
 }
 
@@ -271,7 +259,7 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
         {error && (
           <InlineError title="Couldn't refresh this standup" error={error} onRetry={() => void mutate()} retrying={isValidating} />
         )}
-        {status !== 'upcoming' && <Facts day={day} own={!readOnly} today={date === clock.today} past={date < clock.today} />}
+        {status !== 'upcoming' && <Facts day={day} past={date < clock.today} />}
         <DayInterviews
           rounds={rounds} readOnly={readOnly} onSaved={roundSaved} now={now}
           describedBy={showForm && blocked && waiting > 0 ? BLOCK_ID : undefined}

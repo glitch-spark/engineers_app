@@ -115,7 +115,9 @@ const serve = (week: object = {}) => {
 };
 const rail = async () => within(await screen.findByRole('group', { name: 'Day' })).getAllByRole('button');
 /** The picked day's label, e.g. "Wed, Dec 23, today". */
-const picked = async () => (await rail()).find((b) => b.getAttribute('aria-pressed') === 'true')?.firstElementChild?.textContent;
+/** A rail button's heading row, "WedDec 23Today", read as "Wed, Dec 23, today". */
+const dayName = (row?: Element | null) => row?.textContent?.replace(/^(\w{3})(\w{3} \d+)(Today)?$/, (_, d, m, t) => `${d}, ${m}${t ? ', today' : ''}`);
+const picked = async () => dayName((await rail()).find((b) => b.getAttribute('aria-pressed') === 'true')?.firstElementChild);
 const day = async (label: string) => (await rail()).find((b) => b.textContent?.startsWith(label))!;
 const entry = (date: string, over: object = {}) => ({ date, logged: true, submitted: false, late: false, goal: counts, done: counts, itemsDone: 0, itemsTotal: 0, ...over });
 const typeStandup = async () => fireEvent.change(await screen.findByLabelText(/^What did you do today/), { target: { value: 'my text' } });
@@ -214,14 +216,14 @@ describe('Report one page', () => {
     ] });
     open('/plans');
     await waitFor(async () => expect((await rail()).map((b) => b.textContent)).toEqual([
-      'Mon, Dec 21150 / 2002 interviews', 'Tue, Dec 22220 / 210', 'Wed, Dec 23, today0', 'Thu, Dec 24target 230', 'Fri, Dec 25', 'Sat, Dec 26',
+      'MonDec 21150 / 20050 short2 interviews', 'TueDec 22220 / 210Done ✓', 'WedDec 23Today0', 'ThuDec 24— / 230Target 230', 'FriDec 250', 'SatDec 260',
     ]));
     expect(within(await day('Mon')).getByRole('img', { name: 'Standup not posted' })).toBeTruthy();
     expect(within(await day('Tue')).queryByRole('img')).toBeNull();
     cleanup();
     serve({ days: [entry('2026-12-20')] });
     open('/plans?week=2026-12-14');
-    await waitFor(async () => expect((await rail()).at(-1)?.firstElementChild?.textContent).toBe('Sun, Dec 20'));
+    await waitFor(async () => expect(dayName((await rail()).at(-1)?.firstElementChild)).toBe('Sun, Dec 20'));
     cleanup();
     serve();
     open('/plans?day=2026-12-20');
