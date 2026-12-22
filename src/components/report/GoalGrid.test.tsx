@@ -17,12 +17,12 @@ const putTeamWeek = vi.mocked(api.putTeamWeek);
 
 const WEEK = '2026-11-23';
 const person = (userId: string, name: string, over: Partial<TeamWeekUser> = {}): TeamWeekUser => ({
-  userId, name, plannedDays: 0, exists: true, goal: { bidsSelf: 0, bidsBidder: 0, interviewsSelf: 0 }, satGoal: null, ...over,
+  userId, name, exists: true, goal: { bidsSelf: 0, bidsBidder: 0, interviewsSelf: 0 }, satGoal: null, ...over,
 });
 // Mon–Fri 600 + 400, Saturday 100 + 100, bidder 300 + 200, interviews 4 + 2.
 const team = (): TeamWeekUser[] => [
-  person('a', 'Ana Torres', { plannedDays: 6, goal: { bidsSelf: 700, bidsBidder: 300, interviewsSelf: 4 }, satGoal: { bidsSelf: 100, bidsBidder: null } }),
-  person('b', 'Ben Ruiz', { plannedDays: 0, goal: { bidsSelf: 500, bidsBidder: 200, interviewsSelf: 2 }, satGoal: { bidsSelf: 100, bidsBidder: null } }),
+  person('a', 'Ana Torres', { goal: { bidsSelf: 700, bidsBidder: 300, interviewsSelf: 4 }, satGoal: { bidsSelf: 100, bidsBidder: null } }),
+  person('b', 'Ben Ruiz', { goal: { bidsSelf: 500, bidsBidder: 200, interviewsSelf: 2 }, satGoal: { bidsSelf: 100, bidsBidder: null } }),
 ];
 const serve = (now: TeamWeekUser[], prev: TeamWeekUser[] = team()) =>
   getTeamWeek.mockImplementation(async (w) => ({ weekStart: w, users: w === WEEK ? now : prev }));
@@ -56,8 +56,10 @@ describe('GoalGrid', () => {
     expect(input('Ana Torres Bidder bids').value).toBe('300');
     expect(input('Ana Torres Interviews').value).toBe('4');
     const team = within(screen.getByRole('rowheader', { name: 'Team' }).closest('tr') as HTMLElement);
-    expect(team.getAllByRole('cell').map((c) => c.textContent)).toEqual(['1,000', '200', '500', '6', '1,200', '']);
+    expect(team.getAllByRole('cell').map((c) => c.textContent)).toEqual(['1,000', '200', '500', '6', '1,200']);
     expect(screen.getByRole('columnheader', { name: 'All own bids' })).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: 'Their plan' })).toBeNull(); // per-day planning is gone
+    expect(screen.queryByText(/days planned/)).toBeNull();
   });
 
   it('shows an unedited Saturday share as the even split, and does not send it', async () => {
@@ -182,17 +184,6 @@ describe('GoalGrid', () => {
     fireEvent.focus(window);
     await waitFor(() => expect(input('Ana Torres Bids Mon to Fri').value).toBe('800'));
     expect(screen.queryByText('Unsaved changes')).toBeNull();
-  });
-
-  it('says who has not planned their days yet', async () => {
-    serve([...team(), person('c', 'Cy Lee', { plannedDays: 3, goal: { bidsSelf: 60, bidsBidder: 0, interviewsSelf: 0 } }), person('d', 'Di Ng', { exists: false })]);
-    show();
-    await ready();
-    const plan = (n: RegExp) => within(screen.getByRole('rowheader', { name: n }).closest('tr') as HTMLElement);
-    expect(plan(/Ana/).getByText('All six days planned')).toBeTruthy();
-    expect(plan(/Ben/).getByText('No days planned yet')).toBeTruthy();
-    expect(plan(/Cy/).getByText('3 of 6 days planned')).toBeTruthy();
-    expect(plan(/Di/).getByText('—')).toBeTruthy();
   });
 
   it('disables Save goals until something changes', async () => {

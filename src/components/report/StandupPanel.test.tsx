@@ -93,6 +93,9 @@ describe('StandupPanel states', () => {
     stored[TUE] = plan({ date: TUE, pace: 50, done: { ...counts, bidsSelf: 50 } });
     const { show } = setup({ date: TUE });
     expect(await screen.findByText('Target met')).toBeTruthy();
+    stored[TUE] = plan({ date: TUE, pace: 50, done: { ...counts, bidsSelf: 20 } });
+    await act(async () => { await refresh(); });
+    expect(await screen.findByText('30 short')).toBeTruthy(); // a past day falls short, it has nothing left "to go"
     stored[WED] = plan({ pace: 0 });
     show({ date: WED });
     const facts = (await loaded()).closest('dl')!;
@@ -150,11 +153,17 @@ describe('StandupPanel states', () => {
     expect(screen.getByText('Missed')).toBeTruthy();
   });
 
-  it('a future day has the plan and no form', async () => {
-    setup({ date: THU });
-    expect(await screen.findByText(/^1,200 bids planned\./)).toBeTruthy();
+  it('a future day has its pace target and no form', async () => {
+    stored[THU] = plan({ date: THU, pace: 240 });
+    const { show } = setup({ date: THU });
+    expect(await screen.findByText('Target 240 bids. You write this standup at the end of the day.')).toBeTruthy();
     expect(screen.getByText('Upcoming')).toBeTruthy();
     expect(screen.queryByRole('form')).toBeNull();
+    expect(screen.queryByText(/planned/)).toBeNull();
+    stored[THU] = plan({ date: THU, pace: 0 });
+    await act(async () => { await refresh(); });
+    show({ date: THU });
+    expect(await screen.findByText('You write this standup at the end of the day.')).toBeTruthy();
   });
 
   it('a Sunday shows its numbers with no status and no form', async () => {
@@ -182,7 +191,7 @@ describe('StandupPanel states', () => {
     expect(screen.queryByRole('form')).toBeNull();
   });
 
-  it.each([[TUE, 'No standup was posted.'], [WED, 'No standup posted yet.'], [THU, /^1,200 bids planned/]])('readOnly never shows a form (%s)', async (date, text) => {
+  it.each([[TUE, 'No standup was posted.'], [WED, 'No standup posted yet.'], [THU, 'The standup comes in at the end of the day.']])('readOnly never shows a form (%s)', async (date, text) => {
     setup({ date, readOnly: true, userId: 'u2' });
     expect(await screen.findByText(text)).toBeTruthy();
     expect(screen.queryByRole('form')).toBeNull();

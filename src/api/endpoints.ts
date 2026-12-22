@@ -643,9 +643,10 @@ export interface DayPlan {
   /** Bidder bids counted by the system (read-only). */
   bidsBidderAuto: number;
   interviews: DayInterviews;
-  /** The standup's three answers, one plain line per bullet; "" when not written. */
+  /** The standup's two answers, one plain line per bullet; "" when not written. */
   notes: string;
   blockers: string;
+  /** @deprecated "What is next?" was dropped; the backend still sends the old text. */
   next: string;
   /** When the standup was posted (UTC, no offset), and whether that was after its Chicago day. */
   submittedAt: string | null;
@@ -739,7 +740,7 @@ export interface WeekPlan {
   days: WeekDaySummary[];
   /** @deprecated Every person plans their own week now; kept for one release. */
   plansOwnWeek: boolean;
-  /** ISO date (Mon-Sat) -> planned bids; `{}` = the even Mon-Sat split. Missing from an older server. */
+  /** @deprecated Plans no longer splits the week into days; the day's target is `pace`. */
   dayBids?: Record<string, number>;
   /** Each routine's state per day of the week, as Home's grid. Missing from an older server. */
   routineDays?: DashboardRoutineRow[];
@@ -758,7 +759,7 @@ export interface TeamRow {
   /** Self bids of the logged days, Mon-Fri and Saturday (Sunday's are only in `done`). */
   bidsWeekday: number;
   bidsSaturday: number;
-  /** Standups posted Mon-Sat. */
+  /** @deprecated Nothing shows it since Plans became one page; the backend still sends it. */
   standupsPosted: number;
   done: Counts;
   itemsDone: number;
@@ -772,33 +773,6 @@ export const getDayPlan = (date: string, userId?: string) =>
 
 export const putDayPlan = (date: string, body: StandupInput) =>
   putJSON<DayPlan>(`/daily-plans/${date}`, body);
-
-/** One person's standup on the team's day; the answers are "" when not written. */
-export interface TeamDayPerson {
-  userId: string;
-  name: string | null;
-  /** Self bids: done, and planned for the day. */
-  bids: number;
-  planned: number;
-  bidderBids: number;
-  /** Interviews held, their own and by a caller. */
-  interviews: number;
-  submitted: boolean;
-  late: boolean;
-  notes: string;
-  blockers: string;
-  next: string;
-}
-
-export interface TeamDay {
-  day: string;
-  /** Each Mon-Sat date of the day's week -> standups posted. */
-  weekPosted: Record<string, number>;
-  /** Every active person but the admins, by name. */
-  people: TeamDayPerson[];
-}
-
-export const getTeamDay = (day: string) => apiFetch<TeamDay>(`/daily-plans/team/${day}`);
 
 /** Draft save from Home: ticks, counts and focus only; never submits or posts. */
 export interface DayProgressInput {
@@ -818,8 +792,6 @@ export interface TeamGoal { bidsSelf: number; bidsBidder: number; interviewsSelf
 export interface TeamWeekUser {
   userId: string;
   name: string | null;
-  /** Days the person has planned this week. */
-  plannedDays: number;
   exists: boolean;
   goal: TeamGoal;
   /** Missing from an older server. */

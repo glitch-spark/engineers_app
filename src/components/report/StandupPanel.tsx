@@ -62,7 +62,7 @@ export function StandupAnswers({ notes, blockers }: StandupInput) {
 }
 
 /** The day's counted numbers, and how the self bids stand against the day's pace. */
-function Facts({ day, own, today }: { day: DayPlan; own: boolean; today: boolean }) {
+function Facts({ day, own, today, past }: { day: DayPlan; own: boolean; today: boolean; past: boolean }) {
   const pace = day.pace ?? 0; // 0: no goal
   const left = pace - day.done.bidsSelf;
   const facts = [
@@ -85,7 +85,7 @@ function Facts({ day, own, today }: { day: DayPlan; own: boolean; today: boolean
       {pace > 0 && (
         <p className="text-sm">
           {left > 0
-            ? <span className="text-amber-700 dark:text-amber-400">{fmt(left)} to go{today ? ' today' : ''}</span>
+            ? <span className="text-amber-700 dark:text-amber-400">{fmt(left)} {past ? 'short' : `to go${today ? ' today' : ''}`}</span>
             : <span className="text-emerald-700 dark:text-emerald-400">Target met</span>}
         </p>
       )}
@@ -94,10 +94,10 @@ function Facts({ day, own, today }: { day: DayPlan; own: boolean; today: boolean
 }
 
 /** What stands in for the answers when nothing is posted and there is no form. */
-function emptyText(status: StandupStatus | null, planned: number, readOnly: boolean): string {
+function emptyText(status: StandupStatus | null, pace: number, readOnly: boolean): string {
   switch (status) {
     case null: return 'No standup is needed on a Sunday.';
-    case 'upcoming': return `${planned > 0 ? `${fmt(planned)} bids planned.` : 'No bids planned yet.'} ${
+    case 'upcoming': return `${pace > 0 ? `Target ${fmt(pace)} bids. ` : ''}${
       readOnly ? 'The standup comes in' : 'You write this standup'} at the end of the day.`;
     case 'later': return 'The standup opens at 6 PM Chicago time.';
     case 'due': return 'No standup posted yet.';
@@ -271,7 +271,7 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
         {error && (
           <InlineError title="Couldn't refresh this standup" error={error} onRetry={() => void mutate()} retrying={isValidating} />
         )}
-        {status !== 'upcoming' && <Facts day={day} own={!readOnly} today={date === clock.today} />}
+        {status !== 'upcoming' && <Facts day={day} own={!readOnly} today={date === clock.today} past={date < clock.today} />}
         <DayInterviews
           rounds={rounds} readOnly={readOnly} onSaved={roundSaved} now={now}
           describedBy={showForm && blocked && waiting > 0 ? BLOCK_ID : undefined}
@@ -310,7 +310,7 @@ function Standup({ date, userId, readOnly, onSaved, onDirtyChange }: Props) {
               </div>
             )}
           </>
-        ) : <p className="text-sm text-muted">{emptyText(status, day.targets.bidsSelf, readOnly)}</p>}
+        ) : <p className="text-sm text-muted">{emptyText(status, day.pace ?? 0, readOnly)}</p>}
       </>
     );
   }

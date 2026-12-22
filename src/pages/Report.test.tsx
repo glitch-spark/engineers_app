@@ -41,7 +41,6 @@ vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()),
   putDayPlan: vi.fn(),
   getTeamWeek: vi.fn(),
   putTeamWeek: vi.fn(),
-  getTeamDay: vi.fn(() => new Promise(() => {})),
 }));
 const never = () => new Promise<never>(() => {});
 beforeEach(() => {
@@ -52,7 +51,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
-  for (const read of [api.getWeekPlan, api.getTeamReport, api.getDayPlan, api.getTeamDay]) vi.mocked(read).mockReset().mockImplementation(never);
+  for (const read of [api.getWeekPlan, api.getTeamReport, api.getDayPlan]) vi.mocked(read).mockReset().mockImplementation(never);
   vi.mocked(api.putDayPlan).mockReset();
   auth.role = 'staff';
   grid.real = false;
@@ -108,7 +107,6 @@ const dayOf = (date: string, over: object = {}) => ({
 const serve = (week: object = {}) => {
   vi.mocked(api.getWeekPlan).mockImplementation(async (w) => weekOf(w, week) as never);
   vi.mocked(api.getDayPlan).mockImplementation(async (d) => dayOf(d) as never);
-  vi.mocked(api.getTeamDay).mockImplementation(async (day) => ({ day, weekPosted: {}, people: [] }));
   vi.mocked(api.getTeamReport).mockImplementation(async (weekStart) => ({ weekStart, users: [
     { userId: 'ana', name: 'Ana', email: null, goal: counts, satGoal: null, recapNotes: '', bidsWeekday: 0, bidsSaturday: 0,
       standupsPosted: 0, done: counts, itemsDone: 0, itemsTotal: 0, lastLoggedDate: null, hasWeeklyPlan: true },
@@ -479,7 +477,7 @@ describe('Report saving the goals', () => {
       return { weekStart, users: users.map((u) => ({ ...u, goal: { ...counts, interviewsSelf: interviews } })) };
     });
     vi.mocked(api.getTeamWeek).mockImplementation(async (weekStart) => ({ weekStart, users: [
-      { userId: 'ana', name: 'Ana', plannedDays: 0, exists: true, goal: { bidsSelf: 0, bidsBidder: 0, interviewsSelf: interviews }, satGoal: null },
+      { userId: 'ana', name: 'Ana', exists: true, goal: { bidsSelf: 0, bidsBidder: 0, interviewsSelf: interviews }, satGoal: null },
     ] }));
     vi.mocked(api.putTeamWeek).mockImplementation(async (_w, rows) => {
       interviews = rows[0].goal.interviewsSelf;

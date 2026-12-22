@@ -6,17 +6,14 @@ import { SWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
 import HomeNotes from './HomeNotes';
 
-vi.mock('../../api/endpoints', () => ({ getWeekPlan: vi.fn(), getDayPlan: vi.fn() }));
+vi.mock('../../api/endpoints', () => ({ getWeekPlan: vi.fn() }));
 
-/** A week's read: its notes and the days with a posted standup. */
-const week = (weekStart: string, recapNotes = '', posted: string[] = []) =>
-  ({ weekStart, recapNotes, days: ['16', '17', '18', '19'].map((d) => `2026-11-${d}`).concat(posted).filter((d, i, a) => a.indexOf(d) === i).sort()
-    .map((date) => ({ date, submitted: posted.includes(date) })) });
+/** A week's read: its notes. */
+const week = (weekStart: string, recapNotes = '') => ({ weekStart, recapNotes, days: [] });
 const weeks = (...all: ReturnType<typeof week>[]) =>
   vi.mocked(api.getWeekPlan).mockImplementation(async (monday) => (all.find((w) => w.weekStart === monday) ?? week(monday)) as never);
-const standup = (next: string) => vi.mocked(api.getDayPlan).mockImplementation(async (date) => ({ date, next }) as never);
 
-beforeEach(() => { weeks(); standup(''); });
+beforeEach(() => { weeks(); });
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 const show = (props: Partial<Parameters<typeof HomeNotes>[0]> = {}) => render(
@@ -32,45 +29,14 @@ describe('HomeNotes', () => {
     show();
     expect(await bullets('Week notes')).toEqual(['US roles first', 'Ask Lee']);
     expect(screen.queryByRole('link', { name: /Edit/ })).toBeNull();
-    expect(screen.queryByText('Plan for today')).toBeNull(); // no standup posted yet
-    expect(api.getDayPlan).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Plan for/)).toBeNull(); // the old "next" row is gone
   });
 
-  it("the plan for today is the last posted standup's next working day, never today's own", async () => {
-    weeks(week('2026-11-16', '', ['2026-11-16', '2026-11-17', '2026-11-18']));
-    standup('Prepare for Globex\n40 US bids');
-    show();
-    expect(await bullets('Plan for today')).toEqual(['Prepare for Globex', '40 US bids']);
-    expect(screen.getByText('From your standup on Tue, Nov 17')).toBeTruthy();
-    expect(api.getDayPlan).toHaveBeenCalledWith('2026-11-17', undefined);
-    expect(screen.queryByText('Week notes')).toBeNull();
-  });
-
-  it('on a Monday it comes from last week', async () => {
-    weeks(week('2026-11-16'), week('2026-11-09', 'Old notes', ['2026-11-13', '2026-11-14']));
-    standup('Start with EU');
-    show({ day: '2026-11-16', today: '2026-11-16' });
-    expect(await bullets('Plan for today')).toEqual(['Start with EU']);
-    expect(screen.getByText('From your standup on Sat, Nov 14')).toBeTruthy();
-    expect(screen.queryByText('Old notes')).toBeNull(); // last week's notes stay in last week
-  });
-
-  it('a Sunday has no plan row: that standup was about Monday', async () => {
-    weeks(week('2026-11-16', 'US roles first', ['2026-11-21']));
-    standup('For Monday');
-    show({ day: '2026-11-22', today: '2026-11-22' });
-    await screen.findByText('Week notes');
-    expect(api.getDayPlan).not.toHaveBeenCalled();
-  });
-
-  it("someone else's page on a past day: read for them, their words, no Edit", async () => {
-    weeks(week('2026-11-16', 'US roles first', ['2026-11-16']));
-    standup('Send bids');
+  it("someone else's page: their notes, read for them", async () => {
+    weeks(week('2026-11-16', 'US roles first'));
     show({ userId: 'u2', day: '2026-11-17' });
-    expect(await bullets('Plan for the day')).toEqual(['Send bids']);
-    expect(screen.getByText('From their standup on Mon, Nov 16')).toBeTruthy();
+    expect(await bullets('Week notes')).toEqual(['US roles first']);
     expect(api.getWeekPlan).toHaveBeenCalledWith('2026-11-16', 'u2', '2026-11-18');
-    expect(api.getDayPlan).toHaveBeenCalledWith('2026-11-16', 'u2');
     expect(screen.queryByRole('link')).toBeNull();
   });
 
@@ -87,9 +53,9 @@ describe('HomeNotes', () => {
   });
 
   it('nothing written: no rows at all', async () => {
-    weeks(week('2026-11-16', ' \n• ', ['2026-11-17']));
+    weeks(week('2026-11-16', ' \n• '));
     show();
-    await waitFor(() => expect(api.getDayPlan).toHaveBeenCalled());
+    await waitFor(() => expect(api.getWeekPlan).toHaveBeenCalled());
     expect(screen.getByRole('list', { name: 'Daily' }).textContent).toBe('');
   });
 
