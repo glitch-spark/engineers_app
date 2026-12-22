@@ -637,6 +637,8 @@ export interface DayPlan {
   progress: Record<string, ItemProgress>;
   focus: string[];
   /** Typed bids + interviews from the Interviews page. */
+  /** Catch-up target for self bids on the day; 0 = no goal. Missing from an older server. */
+  pace?: number;
   done: Counts;
   /** Bidder bids counted by the system (read-only). */
   bidsBidderAuto: number;
@@ -714,6 +716,8 @@ export interface WeekDaySummary {
   /** The standup was posted after its Chicago day. */
   late: boolean;
   goal: Counts;
+  /** Catch-up target for self bids; 0 = no goal. Missing from an older server. */
+  pace?: number;
   done: Counts;
   itemsDone: number;
   itemsTotal: number;
