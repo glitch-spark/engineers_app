@@ -586,4 +586,16 @@ describe('Report week note', () => {
     expect(await screen.findByRole('list', { name: 'Note for the team' })).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'Note for the team' })).toBeNull();
   });
+  it("does not show the old week's note for the week being stepped to", async () => {
+    serve({ recapNotes: 'Week one note' });
+    open('/plans?week=2026-12-21');
+    expect(((await screen.findByRole('textbox', { name: 'Note for the team' })) as HTMLTextAreaElement).value).toBe('Week one note');
+    let arrive!: () => void;
+    vi.mocked(api.getWeekPlan).mockImplementation((w) => new Promise((ok) => { arrive = () => ok(weekOf(w, { recapNotes: 'Week two note' }) as never); }));
+    await click(screen.getByRole('button', { name: /next week/i }));
+    await waitFor(() => expect(api.getWeekPlan).toHaveBeenCalledWith('2026-12-28', undefined, expect.anything()));
+    expect(screen.queryByRole('textbox', { name: 'Note for the team' })).toBeNull();
+    await act(async () => arrive());
+    expect(((await screen.findByRole('textbox', { name: 'Note for the team' })) as HTMLTextAreaElement).value).toBe('Week two note');
+  });
 });

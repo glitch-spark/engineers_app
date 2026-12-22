@@ -143,15 +143,15 @@ export default function ReportPage() {
           <InlineError title="Couldn't refresh this week" error={weekQuery.error} onRetry={() => void weekQuery.mutate()} retrying={weekQuery.isValidating} />
         )}
         <WeekGoalStrip week={weekQuery.data} today={clock.today} />
-        {/* Keyed on the week and person: another one starts from its own saved note. */}
-        <WeekNote
+        {/* Keyed on the week and person, and only once that week is in: a step keeps the old week's data on screen meanwhile. */}
+        {weekCurrent && <WeekNote
           key={`${week} ${who}`}
           week={week}
           weekKey={weekKey}
           text={weekQuery.data.recapNotes}
           readOnly={!!viewUser}
           onDirtyChange={setNoteDirty}
-        />
+        />}
         <DayRail days={railDays(weekQuery.data)} selected={day} onSelect={openDay} />
       </div>
     );

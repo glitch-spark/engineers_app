@@ -38,7 +38,19 @@ export default function WeekNote({ week, weekKey, text, readOnly = false, onDirt
   const report = useRef(onDirtyChange);
   report.current = onDirtyChange;
 
-  useEffect(() => () => { alive.current = false; clearTimeout(timer.current); report.current?.(false); }, []);
+  const saveNow = useRef<() => Promise<void>>();
+
+  // Set again on mount: StrictMode mounts, cleans up and mounts once more. Leaving with text not saved (no blur: the card
+  // goes away) saves it now, through the last render's `save`, so it goes to the week and person this note was shown for.
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      clearTimeout(timer.current);
+      if (latest.current !== saved.current) void saveNow.current?.();
+      alive.current = false;
+      report.current?.(false);
+    };
+  }, []);
 
   const save = async () => {
     clearTimeout(timer.current);
@@ -62,8 +74,10 @@ export default function WeekNote({ week, weekKey, text, readOnly = false, onDirt
     }
     // Typed while saving: the latest text goes next.
     // A failed save is not retried on its own: only Retry (or the next keystroke) tries again.
-    if (!failed && alive.current && latest.current !== saved.current) void save();
+    if (!failed && latest.current !== saved.current) void save();
   };
+
+  saveNow.current = save;
 
   if (readOnly) {
     if (!text.trim()) return null;

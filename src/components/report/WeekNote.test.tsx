@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
@@ -104,5 +105,31 @@ describe('WeekNote', () => {
   it("renders nothing for someone else's empty note", () => {
     const { container } = show({ readOnly: true, text: '  ' });
     expect(container.textContent).toBe('');
+  });
+
+  it('works in StrictMode: saves, says Saved, clears the guard', async () => {
+    render(
+      <StrictMode>
+        <SWRConfig value={{ provider: () => new Map() }}>
+          <WeekNote week={WEEK} weekKey={['week-plan', WEEK, 'me']} text="" onDirtyChange={onDirty} />
+        </SWRConfig>
+      </StrictMode>,
+    );
+    type('Hi');
+    await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Saved')).toBeTruthy();
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+  });
+
+  it('saves a pending note when it goes away, for its own week', async () => {
+    const { unmount } = show();
+    type('Pending');
+    unmount();
+    await flush();
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(put).toHaveBeenCalledWith(WEEK, 'Pending');
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(put).toHaveBeenCalledTimes(1);
   });
 });
