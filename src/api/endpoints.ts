@@ -759,6 +759,10 @@ export interface TeamRow {
   /** Self bids of the logged days, Mon-Fri and Saturday (Sunday's are only in `done`). */
   bidsWeekday: number;
   bidsSaturday: number;
+  /** Mon-Fri daily targets of the days before today (all five in a past week, 0 in a future one). */
+  planSoFar: number;
+  /** Today's self bids and pace; null unless this week holds today and it is Mon-Sat. */
+  today: { date: string; done: number; target: number } | null;
   /** @deprecated Nothing shows it since Plans became one page; the backend still sends it. */
   standupsPosted: number;
   done: Counts;

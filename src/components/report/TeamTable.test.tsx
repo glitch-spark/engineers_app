@@ -14,7 +14,7 @@ const WEEK = '2026-12-21';
 const ZERO = { bidsSelf: 0, bidsSelfUs: 0, bidsSelfEu: 0, bidsSelfLatam: 0, bidsBidder: 0, interviewsSelf: 0, interviewsCaller: 0 };
 const row = (name: string, over: Partial<TeamRow> = {}): TeamRow => ({
   userId: name, name, email: `${name}@x.com`, hasWeeklyPlan: true, lastLoggedDate: null, itemsDone: 0, itemsTotal: 0,
-  goal: ZERO, done: ZERO, satGoal: null, recapNotes: '', bidsWeekday: 0, bidsSaturday: 0, standupsPosted: 0, ...over,
+  goal: ZERO, done: ZERO, satGoal: null, recapNotes: '', bidsWeekday: 0, bidsSaturday: 0, planSoFar: 0, today: null, standupsPosted: 0, ...over,
 });
 const alice = (over: Partial<TeamRow> = {}) => row('Alice', {
   goal: { ...ZERO, bidsSelf: 1200, bidsBidder: 300, interviewsSelf: 6 }, satGoal: { bidsSelf: 200, bidsBidder: null },
@@ -83,31 +83,107 @@ describe('TeamTable', () => {
     expect(screen.getByText('Alice')).toBeTruthy();
   });
 
-  it('shows the four goals as done / goal and the notes, no standups column', async () => {
-    show([alice({ recapNotes: 'Lighter on Friday\nTwo final rounds' })]);
+  it('shows weekday bids, plan pill, today, bidder and interviews, and no notes column', async () => {
+    show([alice({ planSoFar: 835, today: { date: '2026-12-24', done: 60, target: 132 } })]);
     const row = await cells('Alice');
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
-      ['Person', 'Bids Mon to Fri', 'Bids Saturday', 'Bidder bids', 'Interviews', 'Notes']);
-    expect(row.slice(0, 4).map((c) => c.textContent)).toEqual(['595 / 1,000', '45 / 200', '155 / 300', '3 / 6']);
-    expect(within(row[4]).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Lighter on Friday', 'Two final rounds']);
+      ['Person', 'Weekday bids', 'vs plan', 'Today', 'Bidder bids', 'Interviews']);
+    expect(row.map((c) => c.textContent)).toEqual(['595 / 1,000', '240 behind', '60 / 132', '155 / 300', '3 / 6']);
+  });
+
+  it('words the pill: behind, ahead, on plan, no goal; plan so far 0 is on plan', async () => {
+    const goal = { ...ZERO, bidsSelf: 1200 };
+    show([
+      row('Behind', { goal, bidsWeekday: 100, planSoFar: 340 }),
+      row('Ahead', { goal, bidsWeekday: 390, planSoFar: 340 }),
+      row('Near', { goal, bidsWeekday: 335, planSoFar: 340 }),
+      row('Fresh', { goal, bidsWeekday: 0, planSoFar: 0 }),
+      row('Early', { goal, bidsWeekday: 4, planSoFar: 0 }),
+      row('Nogoal', { bidsWeekday: 7 }),
+    ]);
+    const pill = async (n: string) => (await texts(n))[1];
+    expect(await pill('Behind')).toBe('240 behind');
+    expect(await pill('Ahead')).toBe('50 ahead');
+    expect(await pill('Near')).toBe('On plan');
+    expect(await pill('Fresh')).toBe('On plan');
+    expect(await pill('Early')).toBe('4 ahead');
+    expect(await pill('Nogoal')).toBe('No goal set');
+  });
+
+  it('sorts the most behind first, people with no goal last, ties by name', async () => {
+    const goal = { ...ZERO, bidsSelf: 1200 };
+    show([
+      row('Zed', { goal, bidsWeekday: 100, planSoFar: 100 }),
+      row('Nogoal'),
+      row('Ahead', { goal, bidsWeekday: 300, planSoFar: 100 }),
+      row('Amy', { goal, bidsWeekday: 100, planSoFar: 100 }),
+      row('Behind', { goal, bidsWeekday: 0, planSoFar: 100 }),
+    ]);
+    await cells('Zed');
+    expect(screen.getAllByRole('rowheader').map((h) => h.textContent)).toEqual(
+      ['Behind', 'Amy', 'Zed', 'Ahead', 'Nogoal', 'Team']);
+  });
+
+  it('shows "—" for Today when there is none, and totals Today over the rows that have it', async () => {
+    show([
+      alice({ today: { date: '2026-12-24', done: 60, target: 132 } }),
+      row('Bob', { today: { date: '2026-12-24', done: 10, target: 100 } }),
+      row('Cy'),
+    ]);
+    expect((await texts('Cy'))[2]).toBe('—');
+    expect((await texts('Team'))[2]).toBe('70 / 232');
   });
 
   it('shows what a person with no goals did, without a goal', async () => {
     show([row('Bob', { bidsWeekday: 2, done: { ...ZERO, bidsSelf: 2 } })]);
-    expect(await texts('Bob')).toEqual(['2', '0', '0', '0', 'None']);
+    expect(await texts('Bob')).toEqual(['2', 'No goal set', '—', '0', '0']);
   });
 
-  it('reads a missing Saturday number as the even share, and 0 as no Saturday goal', async () => {
-    show([row('Even', { goal: { ...ZERO, bidsSelf: 600 } }), row('Zero', { goal: { ...ZERO, bidsSelf: 600 }, satGoal: { bidsSelf: 0, bidsBidder: null } })]);
-    expect((await texts('Even')).slice(0, 2)).toEqual(['0 / 500', '0 / 100']);
-    expect((await texts('Zero')).slice(0, 2)).toEqual(['0 / 600', '0']);
-  });
-
-  it('adds up the team in the last row', async () => {
+  it('adds up the team in the last row, vs plan empty', async () => {
     show([alice(), row('Bob', { goal: { ...ZERO, bidsSelf: 600 }, bidsWeekday: 5 }), row('Cy', { bidsSaturday: 10 })]);
     const head = await screen.findByRole('rowheader', { name: 'Team' });
     expect(head.closest('tfoot')).toBeTruthy();
-    expect(await texts('Team')).toEqual(['600 / 1,500', '55 / 300', '155 / 300', '3 / 6', '']);
+    expect(await texts('Team')).toEqual(['600 / 1,500', '', '—', '155 / 300', '3 / 6']);
+  });
+
+  describe('week notes', () => {
+    const noted = () => show([alice({ recapNotes: 'Lighter on Friday\nTwo final rounds' }), row('Bob')]);
+
+    it('previews the first line with "+1", and a person with no note has no button', async () => {
+      noted();
+      const btn = await screen.findByRole('button', { name: /Lighter on Friday/ });
+      expect(btn.textContent).toContain('+1');
+      expect(btn.getAttribute('aria-expanded')).toBe('false');
+      expect(within((await screen.findByRole('rowheader', { name: /Bob/ }))).getAllByRole('button')).toHaveLength(1);
+    });
+
+    it('click expands the full note in a row under the person, and "Hide note" collapses it, focus kept', async () => {
+      noted();
+      const btn = await screen.findByRole('button', { name: /Lighter on Friday/ });
+      btn.focus();
+      fireEvent.click(btn);
+      expect(btn.textContent).toContain('Hide note');
+      expect(btn.getAttribute('aria-expanded')).toBe('true');
+      expect(document.activeElement).toBe(btn);
+      const items = screen.getAllByRole('listitem');
+      expect(items.map((l) => l.textContent)).toEqual(['Lighter on Friday', 'Two final rounds']);
+      expect(items[0].closest('td')?.colSpan).toBe(6);
+      fireEvent.click(btn);
+      expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+      expect(btn.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('"Show all notes" expands every note, "Hide notes" closes them', async () => {
+      noted();
+      const all = await screen.findByRole('button', { name: 'Show all notes' });
+      fireEvent.click(all);
+      expect(all.getAttribute('aria-pressed')).toBe('true');
+      expect(all.textContent).toBe('Hide notes');
+      expect(screen.getAllByRole('listitem')).toHaveLength(2);
+      fireEvent.click(all);
+      expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+      expect(all.textContent).toBe('Show all notes');
+    });
   });
 
   it('offers "Set weekly goals" only to someone who can edit, also while the table loads', async () => {

@@ -109,7 +109,7 @@ const serve = (week: object = {}) => {
   vi.mocked(api.getDayPlan).mockImplementation(async (d) => dayOf(d) as never);
   vi.mocked(api.getTeamReport).mockImplementation(async (weekStart) => ({ weekStart, users: [
     { userId: 'ana', name: 'Ana', email: null, goal: counts, satGoal: null, recapNotes: '', bidsWeekday: 0, bidsSaturday: 0,
-      standupsPosted: 0, done: counts, itemsDone: 0, itemsTotal: 0, lastLoggedDate: null, hasWeeklyPlan: true },
+      planSoFar: 0, today: null, standupsPosted: 0, done: counts, itemsDone: 0, itemsTotal: 0, lastLoggedDate: null, hasWeeklyPlan: true },
   ] }));
 };
 const rail = async () => within(await screen.findByRole('group', { name: 'Day' })).getAllByRole('button');
