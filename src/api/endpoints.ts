@@ -4017,6 +4017,9 @@ export type ScrapedJob = {
   day: string;
   sites: { site: string; firstSeenAt: string }[];
   possibleDuplicate: boolean;
+  /** The day (YYYY-MM-DD) this job's company had a job approved: hidden from To review like a duplicate (shown by the
+   * Duplicates filter). Absent from an older server. */
+  companyRepeat?: string | null;
   manual: boolean;
   /** Who added a manual job (empty for scraped ones). */
   addedBy: string;
