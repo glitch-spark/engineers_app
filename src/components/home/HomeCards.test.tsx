@@ -140,10 +140,10 @@ describe('WeekTable (This week, read-only)', () => {
       expect(screen.queryByRole('table')).toBeNull();
       const items = within(screen.getByRole('list', { name: 'This week' })).getAllByRole('listitem');
       expect(items.map((li) => li.textContent)).toEqual([
-        'Mon 16410 / 400 bidsself 200 · bidder 210Old Co9:00 AM · Intro · selfnot marked',
-        'Tue 17380 / 400 bidsself 180 · bidder 200Hooli2:30 PM · Tech round 1 · caller Samcanceled',
-        'Wed 18 · today124 / 400 bidsself 60 · bidder 64Acme10:00 AM · Tech round 1 · selfpassedGlobex2:00 PM · Intro · callerscheduled',
-        'Thu 19target 400', 'Fri 20target 400',
+        'Mon 16410 / 400 bidsself 200 · bidder 210to-dos 1 of 1Old Co9:00 AM · Intro · selfnot marked',
+        'Tue 17380 / 400 bidsself 180 · bidder 200to-dos 0 of 1Hooli2:30 PM · Tech round 1 · caller Samcanceled',
+        'Wed 18 · today124 / 400 bidsself 60 · bidder 64to-dos 0 of 1Acme10:00 AM · Tech round 1 · selfpassedGlobex2:00 PM · Intro · callerscheduled',
+        'Thu 19400 planned', 'Fri 20400 planned',
       ]);
       expect(items[2].getAttribute('aria-current')).toBe('date');
       expect(screen.getByText(/^Week/).textContent).toBe('Week 914 of 2,000 bids · 3 of 4 interviews');

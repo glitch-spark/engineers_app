@@ -201,6 +201,7 @@ export default function MyHome({ userId, day: picked, readOnly = false }: { user
   const retryAll = () => retryable.forEach((id) => void retry(id));
 
   const dow = thisWeek ? dayDate(today).getDay() : 0; // 1 = Mon .. 6 = Sat; a past week has no days left
+  const weekday = dayDate(day).getDay() >= 1 && dayDate(day).getDay() <= 5; // Saturday's target is its goal share, not a pace
   const t = plan.targets;
   const bids = plan.bidsTotals ?? { // an older server: the same numbers from the day's own fields
     self: plan.done.bidsSelf, selfTarget: t.bidsSelf || null, bidder: plan.bidsBidderAuto, bidderTarget: t.bidsBidder || null,
@@ -316,7 +317,7 @@ export default function MyHome({ userId, day: picked, readOnly = false }: { user
             </div>
             <div className="mt-1 tabular-nums">
               <b className={`text-2xl ${bids.target ? (bidsOk ? REACHED : UNDER) : 'font-semibold text-strong'}`}>{num(bids.total)}</b>
-              {bids.target ? <span className="text-muted"> of {num(bids.target)} <span className="text-xs">(pace)</span></span> : <span className="text-xs text-muted"> · no target</span>}
+              {bids.target ? <span className="text-muted"> of {num(bids.target)}{weekday && <span className="text-xs"> (pace)</span>}</span> : <span className="text-xs text-muted"> · no target</span>}
             </div>
             {!!bids.target && (
               <div

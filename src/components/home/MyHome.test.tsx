@@ -461,6 +461,14 @@ describe('MyHome', () => {
     await act(async () => { release(); });
   });
 
+  it('Saturday\'s bid target is its goal share: no "(pace)"', async () => {
+    vi.setSystemTime(new Date('2026-11-21T12:00:00-06:00'));
+    setup(plan({ date: '2026-11-21', targets: { ...c, bidsSelf: 100 } }));
+    const bids = await screen.findByRole('group', { name: 'Bids' });
+    expect(bids.textContent).toContain('138 of 100self');
+    expect(bids.textContent).not.toContain('pace');
+  });
+
   it('sunday: no days left', async () => {
     vi.setSystemTime(new Date('2026-11-22T10:00:00-06:00'));
     setup(goals());

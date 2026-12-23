@@ -70,6 +70,11 @@ export default function WeekTable({ week, today }: { week: DashboardWeek; today:
       {Object.values(STATUS).filter(([word]) => used.includes(word)).map(([word, color]) => <li key={word} className={color}>{word}</li>)}
     </ul>
   );
+  /** "2 of 3" daily to-dos done on a day (the ones planned for it), or '' with none. */
+  const todosOn = (date: string) => {
+    const planned = routines.map((r) => r.days.find((d) => d.date === date)).filter((d) => d && !['none', 'future'].includes(d.state));
+    return planned.length ? `${planned.filter((d) => d?.state === 'done').length} of ${planned.length}` : '';
+  };
   if (phone) {
     return (
       <>
@@ -83,10 +88,12 @@ export default function WeekTable({ week, today }: { week: DashboardWeek; today:
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="font-semibold text-strong">{weekdayShort(date)} {dayDate(date).getDate()}{date === today && ' · today'}</span>
                   {d && (ahead
-                    ? <span className="text-xs text-muted">{d.target ? `target ${num(d.target)}` : 'no target'}</span>
+                    ? <span className="text-xs text-muted">{d.target ? `${num(d.target)} planned` : 'no target'}</span>
                     : <span className="tabular-nums"><b className={tone}>{num(d.done)}</b>{d.target ? <span className="text-xs text-muted"> / {num(d.target)} bids</span> : <span className="text-xs text-muted"> bids</span>}</span>)}
                 </div>
                 {d && !ahead && d.self !== undefined && <div className="text-xs text-muted">self {num(d.self)} · bidder {num(d.bidder)}</div>}
+                {/* an older week's daily to-dos, as the table's rows: how many of the day's were done */}
+                {!ahead && todosOn(date) && <div className="text-xs text-muted">to-dos {todosOn(date)}</div>}
                 {interviews.rounds?.filter((r) => r.date === date).map((r) => {
                   const [word, color] = statusOf(r, today);
                   return (

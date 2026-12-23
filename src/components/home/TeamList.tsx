@@ -115,8 +115,9 @@ export default function TeamList({ day, team, to }: { day: string; team: ReturnT
                   )}
                 </span>
                 {hasTodos && <span className="tabular-nums"><span className="text-muted md:sr-only">To-dos </span>{p.todos.total ? `${p.todos.done} of ${p.todos.total}` : '–'}</span>}
-                <span><span className="text-xs text-muted md:sr-only">Week vs plan </span>{week ? <span className={`${week.badge} whitespace-nowrap`}>{week.text}</span> : <span className="text-muted">–</span>}</span>
-                <span className="justify-self-end tabular-nums md:justify-self-start"><span className="text-muted md:sr-only">Waiting </span>{num(p.pending)}</span>
+                {/* on a phone two to a line: with a To-dos cell this one ends its line, else Waiting does */}
+                <span className={hasTodos ? 'justify-self-end md:justify-self-start' : ''}><span className="text-xs text-muted md:sr-only">Week vs plan </span>{week ? <span className={`${week.badge} whitespace-nowrap`}>{week.text}</span> : <span className="text-muted">–</span>}</span>
+                <span className={`tabular-nums ${hasTodos ? '' : 'justify-self-end md:justify-self-start'}`}><span className="text-muted md:sr-only">Waiting </span>{num(p.pending)}</span>
               </Link>
             </li>
           );
