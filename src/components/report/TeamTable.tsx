@@ -9,6 +9,7 @@ import { BulletList } from '../BulletField';
 import Button from '../Button';
 import { SkeletonTable } from '../LoadingSpinner';
 import { EmptyState, ErrorState, InlineError } from '../states';
+import { MarkIcon } from './WeekStandup';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 /** The name column stays in view when the table scrolls sideways (sm and wider; on a phone it would take most of the screen) (opaque, over the scrolled cells). */
@@ -135,7 +136,18 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
                   {open && (
                     <tr>
                       <td colSpan={COLS} className="bg-zinc-50/70 px-4 pb-3 pt-2.5 dark:bg-zinc-950/40">
-                        <BulletList text={user.recapNotes} label={`Week goals of ${user.name || user.email}`} />
+                        {user.standupGoals ? (
+                          <ul aria-label={`Week goals of ${user.name || user.email}`} className="space-y-1.5 text-sm text-strong">
+                            {user.standupGoals.map((g) => (
+                              <li key={g.text} className="flex items-start gap-2.5">
+                                <MarkIcon mark={g.mark} />
+                                <span className="min-w-0 break-words">{g.text}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <BulletList text={user.recapNotes} label={`Week goals of ${user.name || user.email}`} />
+                        )}
                       </td>
                     </tr>
                   )}

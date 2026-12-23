@@ -7,6 +7,7 @@ import GoalGrid from '../components/report/GoalGrid';
 import StandupPanel from '../components/report/StandupPanel';
 import TeamTable from '../components/report/TeamTable';
 import WeekNote from '../components/report/WeekNote';
+import WeekStandup from '../components/report/WeekStandup';
 import WeekGoalStrip from '../components/report/WeekGoalStrip';
 import WeekStepper from '../components/WeekStepper';
 import { SAVED, useUnsavedGuard } from '../components/LeaveGuard';
@@ -156,6 +157,12 @@ export default function ReportPage() {
             readOnly={!!viewUser}
             onDirtyChange={(d, failed = false) => { setNoteDirty(d); setNoteFailed(d && failed); }}
           />}
+          {/* Under the note, only for the week that is shown: the old week's goals are never editable under a new week. */}
+          {weekCurrent && (
+            <div className="mt-4 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+              <WeekStandup key={`${week} ${who}`} week={weekQuery.data} weekKey={weekKey} today={clock.today} readOnly={!!viewUser} />
+            </div>
+          )}
         </WeekGoalStrip>
         <DayRail days={railDays(weekQuery.data)} today={clock.today} selected={day} onSelect={openDay} />
       </div>

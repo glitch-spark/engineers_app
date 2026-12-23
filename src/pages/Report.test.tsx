@@ -40,6 +40,7 @@ vi.mock('../api/endpoints', async (orig) => ({ ...(await orig<object>()),
   getDayPlan: vi.fn(() => new Promise(() => {})),
   putDayPlan: vi.fn(),
   putWeekNote: vi.fn(),
+  putWeekStandup: vi.fn(),
   getTeamWeek: vi.fn(),
   putTeamWeek: vi.fn(),
 }));
@@ -564,6 +565,26 @@ describe('Report person page', () => {
     fireEvent.click(await day('Mon'));
     expect(await screen.findByRole('heading', { name: 'Mon, Dec 14 standup' })).toBeTruthy();
     expect(query()).toEqual({ week: '2026-12-14', user: 'other', day: '2026-12-14' });
+  });
+});
+
+describe('Report week standup', () => {
+  it('Mon to Fri it only says it opens Saturday', async () => {
+    serve({ recapNotes: 'Ship it' });
+    open('/plans');
+    expect(await screen.findByText('Opens Saturday')).toBeTruthy();
+  });
+  it('on Saturday a post shows the posted view and refreshes the team report', async () => {
+    vi.setSystemTime(new Date('2026-12-26T20:00:00Z')); // Saturday 2 PM in Chicago
+    serve({ recapNotes: 'Ship it', standup: null });
+    const posted = { goals: [{ text: 'Ship it', mark: 'done', why: '' }], extra: '', submittedAt: '2026-12-26T20:01:00Z', late: false };
+    vi.mocked(api.putWeekStandup).mockImplementation(async (w) => weekOf(w, { recapNotes: 'Ship it', standup: posted }) as never);
+    open('/plans');
+    const group = await screen.findByRole('group', { name: 'Ship it' });
+    fireEvent.click(within(group).getByLabelText('Done'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Post week standup' })); });
+    expect(api.putWeekStandup).toHaveBeenCalledWith('2026-12-21', { goals: [{ text: 'Ship it', mark: 'done' }], extra: '' });
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeTruthy();
   });
 });
 

@@ -183,6 +183,17 @@ describe('TeamTable', () => {
       expect(btn.getAttribute('aria-expanded')).toBe('false');
     });
 
+    it('shows an icon per goal once the week standup is posted', async () => {
+      show([alice({ recapNotes: 'Lighter on Friday\nTwo final rounds', standupGoals: [
+        { text: 'Lighter on Friday', mark: 'done' }, { text: 'Two final rounds', mark: 'not' },
+      ] })]);
+      fireEvent.click(await screen.findByRole('button', { name: 'Show goals of Alice' }));
+      const items = screen.getAllByRole('listitem');
+      expect(items.map((l) => l.textContent)).toEqual(['✓Lighter on Friday', '✕Two final rounds']);
+      expect(within(items[0]).getByRole('img', { name: 'Done' })).toBeTruthy();
+      expect(within(items[1]).getByRole('img', { name: 'Not done' })).toBeTruthy();
+    });
+
     it('"Show all goals" expands every note, "Hide goals" closes them', async () => {
       noted();
       const all = await screen.findByRole('button', { name: 'Show all goals' });

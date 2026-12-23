@@ -723,6 +723,16 @@ export interface WeekDaySummary {
   itemsTotal: number;
 }
 
+export type StandupMark = 'done' | 'partly' | 'not';
+export interface WeekStandupGoal { text: string; mark: StandupMark; why: string }
+/** The posted week standup; `late`: posted after the week's Saturday (Chicago). */
+export interface WeekStandup { goals: WeekStandupGoal[]; extra: string; submittedAt: string; late: boolean }
+export interface WeekStandupNumbers {
+  bids: { weekday: number; weekdayGoal: number; saturday: number; saturdayGoal: number; bidder: number; bidderGoal: number };
+  interviews: { done: number; goal: number; passed: number; rejected: number; waiting: number };
+}
+export interface WeekStandupInput { goals: { text: string; mark: StandupMark; why?: string }[]; extra?: string }
+
 export interface WeekPlan {
   weekStart: string;
   /** A saved plan exists. */
@@ -746,6 +756,9 @@ export interface WeekPlan {
   routineDays?: DashboardRoutineRow[];
   /** Missing from an older server. */
   satGoal?: SatGoal | null;
+  /** The week standup; null until posted. Missing from an older server. */
+  standup?: WeekStandup | null;
+  standupNumbers?: WeekStandupNumbers;
 }
 
 export interface TeamRow {
@@ -770,6 +783,8 @@ export interface TeamRow {
   itemsTotal: number;
   lastLoggedDate: string | null;
   hasWeeklyPlan: boolean;
+  /** The marks of the posted week standup; null until posted. Missing from an older server. */
+  standupGoals?: { text: string; mark: StandupMark }[] | null;
 }
 
 export const getDayPlan = (date: string, userId?: string) =>
@@ -795,6 +810,10 @@ export const getWeekPlan = (weekStart: string, userId?: string, today?: string) 
 /** Only the team note; the other fields of the week are kept. */
 export const putWeekNote = (weekStart: string, recapNotes: string) =>
   putJSON<WeekPlan>(`/weekly-plans/${weekStart}`, { recapNotes });
+
+/** Post or edit the own week standup (Saturday on); answers the week. */
+export const putWeekStandup = (weekStart: string, body: WeekStandupInput) =>
+  putJSON<WeekPlan>(`/weekly-plans/${weekStart}/standup`, body);
 
 export interface TeamGoal { bidsSelf: number; bidsBidder: number; interviewsSelf: number }
 export interface TeamWeekUser {
