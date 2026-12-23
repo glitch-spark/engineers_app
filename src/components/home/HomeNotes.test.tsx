@@ -27,7 +27,7 @@ describe('HomeNotes', () => {
   it("shows the week's notes as bullets, read-only: Plans has no notes form", async () => {
     weeks(week('2026-11-16', 'US roles first\nAsk Lee'));
     show();
-    expect(await bullets('Week goals')).toEqual(['US roles first', 'Ask Lee']);
+    expect(await bullets('Goals this week')).toEqual(['US roles first', 'Ask Lee']);
     expect(screen.queryByRole('link', { name: /Edit/ })).toBeNull();
     expect(screen.queryByText(/Plan for/)).toBeNull(); // the old "next" row is gone
   });
@@ -35,7 +35,7 @@ describe('HomeNotes', () => {
   it("someone else's page: their notes, read for them", async () => {
     weeks(week('2026-11-16', 'US roles first'));
     show({ userId: 'u2', day: '2026-11-17' });
-    expect(await bullets('Week goals')).toEqual(['US roles first']);
+    expect(await bullets('Goals this week')).toEqual(['US roles first']);
     expect(api.getWeekPlan).toHaveBeenCalledWith('2026-11-16', 'u2', '2026-11-18');
     expect(screen.queryByRole('link')).toBeNull();
   });
@@ -43,13 +43,13 @@ describe('HomeNotes', () => {
   it('more than five bullets: the first five, then the rest on a click', async () => {
     weeks(week('2026-11-16', 'a\nb\nc\nd\ne\nf\ng'));
     show();
-    expect(await bullets('Week goals')).toHaveLength(5);
-    const more = screen.getByRole('button', { name: 'Show 2 more week goals' });
+    expect(await bullets('Goals this week')).toHaveLength(5);
+    const more = screen.getByRole('button', { name: 'Show 2 more goals this week' });
     fireEvent.click(more);
-    expect(await bullets('Week goals')).toHaveLength(7);
+    expect(await bullets('Goals this week')).toHaveLength(7);
     expect(more.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(more);
-    expect(await bullets('Week goals')).toHaveLength(5);
+    expect(await bullets('Goals this week')).toHaveLength(5);
   });
 
   it('nothing written: no rows at all', async () => {
@@ -65,6 +65,6 @@ describe('HomeNotes', () => {
     expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load your goals");
     weeks(week('2026-11-16', 'US roles first'));
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await bullets('Week goals')).toEqual(['US roles first']);
+    expect(await bullets('Goals this week')).toEqual(['US roles first']);
   });
 });

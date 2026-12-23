@@ -81,7 +81,7 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
     const rows = data.users
       .map((user) => {
         const goal = weekGoals(user);
-        return { user, goal, plan: vsPlan(user.bidsWeekday, user.planSoFar, goal.weekday), notes: noteLines(user.recapNotes) };
+        return { user, goal, plan: vsPlan(user.bidsWeekday, user.planSoFar, goal.weekday), notes: [...new Set(noteLines(user.recapNotes))] };
       })
       .toSorted((a, b) => Number(!a.goal.weekday) - Number(!b.goal.weekday) || a.plan.diff - b.plan.diff
         || (a.user.name || a.user.email || '').localeCompare(b.user.name || b.user.email || ''));
@@ -137,7 +137,7 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
                     <tr>
                       <td colSpan={COLS} className="bg-zinc-50/70 px-4 pb-3 pt-2.5 dark:bg-zinc-950/40">
                         {user.standupGoals ? (
-                          <ul aria-label={`Week goals of ${user.name || user.email}`} className="space-y-1.5 text-sm text-strong">
+                          <ul aria-label={`Goals this week of ${user.name || user.email}`} className="space-y-1.5 text-sm text-strong">
                             {notes.map((text, i) => {
                               const mark = user.standupGoals?.find((g) => g.text === text)?.mark;
                               return (
@@ -149,7 +149,7 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
                             })}
                           </ul>
                         ) : (
-                          <BulletList text={user.recapNotes} label={`Week goals of ${user.name || user.email}`} />
+                          <BulletList text={user.recapNotes} label={`Goals this week of ${user.name || user.email}`} />
                         )}
                       </td>
                     </tr>

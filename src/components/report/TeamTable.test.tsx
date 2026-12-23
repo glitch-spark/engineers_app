@@ -205,6 +205,15 @@ describe('TeamTable', () => {
       expect(within(items[1]).queryByRole('img')).toBeNull();
     });
 
+    it('a goal line written twice is listed once', async () => {
+      show([alice({ recapNotes: 'Lighter on Friday\nLighter on Friday\nTwo final rounds', standupGoals: [
+        { text: 'Lighter on Friday', mark: 'done' }, { text: 'Two final rounds', mark: 'not' },
+      ] })]);
+      fireEvent.click(await screen.findByRole('button', { name: 'Show goals of Alice' }));
+      expect(screen.getAllByRole('listitem').map((l) => l.textContent)).toEqual(['✓Lighter on Friday', '✕Two final rounds']);
+      expect(screen.getByRole('list', { name: 'Goals this week of Alice' })).toBeTruthy();
+    });
+
     it('"Show all goals" expands every note, "Hide goals" closes them', async () => {
       noted();
       const all = await screen.findByRole('button', { name: 'Show all goals' });

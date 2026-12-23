@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { SWRConfig } from 'swr';
+import useSWR, { SWRConfig } from 'swr';
 import * as api from '../../api/endpoints';
+import { ApiError } from '../../api/client';
 import WeekStandup from './WeekStandup';
 
 vi.mock('../../api/endpoints', async (orig) => ({ ...(await orig<object>()), putWeekStandup: vi.fn() }));
@@ -110,6 +111,43 @@ describe('WeekStandup', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByText(/opens on Saturday/)).toBeTruthy();
     expect((postButton() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('a goal line written twice is one goal', async () => {
+    show({ recapNotes: 'Ship it\nShip it\nRest' });
+    expect(screen.getByText('Mark 2 more goals to post')).toBeTruthy();
+    mark('Ship it', 'Done');
+    mark('Rest', 'Not done');
+    fireEvent.click(postButton());
+    await waitFor(() => expect(put).toHaveBeenCalledWith(WEEK, { goals: [{ text: 'Ship it', mark: 'done' }, { text: 'Rest', mark: 'not' }], extra: '' }));
+  });
+
+  it('a 422 reloads the week so stale goal lines refresh', async () => {
+    const fetcher = vi.fn(async () => 'week');
+    const key = ['week-plan', WEEK, 'me'];
+    function Reader() { useSWR(key, fetcher); return null; }
+    put.mockRejectedValueOnce(new ApiError(422, null, 'Unknown goal: mark this week\'s goals'));
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <Reader />
+        <WeekStandup week={plan({ recapNotes: '' })} weekKey={key} today={SATURDAY} />
+      </SWRConfig>,
+    );
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    fireEvent.click(postButton());
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+  });
+
+  it('posted view tells the owner when the goals changed since posting, not a viewer', () => {
+    show({ standup: POSTED });
+    expect(screen.queryByText(/Goals changed since posting/)).toBeNull();
+    cleanup();
+    show({ standup: POSTED, recapNotes: `${GOALS}\nNew goal` });
+    expect(screen.getByText('Goals changed since posting. Edit to mark them.')).toBeTruthy();
+    cleanup();
+    show({ standup: POSTED, recapNotes: `${GOALS}\nNew goal` }, SATURDAY, true);
+    expect(screen.queryByText(/Goals changed since posting/)).toBeNull();
   });
 
   it('posted view: badge, score cards, goals with icons, reasons, Edit', () => {

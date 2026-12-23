@@ -41,7 +41,7 @@ export default function HomeNotes({ userId, day, today }: { userId?: string; day
 
   return (
     <>
-      {week.data && <NoteRow key={`week-${monday}`} name="Week goals" text={week.data.recapNotes ?? ''} />}
+      {week.data && <NoteRow key={`week-${monday}`} name="Goals this week" text={week.data.recapNotes ?? ''} />}
       {week.error && !week.data && (
         <li className="px-1 py-2">
           <InlineError title={`Couldn't load ${userId ? 'their' : 'your'} goals`} error={week.error} onRetry={() => void week.mutate()} retrying={week.isValidating} />

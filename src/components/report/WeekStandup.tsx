@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useSWRConfig, type Key } from 'swr';
 import * as api from '../../api/endpoints';
+import { ApiError } from '../../api/client';
 import type { StandupMark, WeekPlan, WeekStandup as Posted } from '../../api/endpoints';
 import { noteLines } from '../../lib/bullets';
 import { parseServerTime } from '../../lib/interviewTimezone';
@@ -96,7 +97,7 @@ export default function WeekStandup({ week, weekKey, today, readOnly = false }: 
   const { mutate } = useSWRConfig();
   const id = useId();
   const standup = week.standup ?? null;
-  const goals = noteLines(week.recapNotes);
+  const goals = [...new Set(noteLines(week.recapNotes))];
   const saturday = weekDates(week.weekStart)[5];
   const opened = today >= saturday;
 
@@ -126,7 +127,10 @@ export default function WeekStandup({ week, weekKey, today, readOnly = false }: 
     });
   }, {
     error: false,
-    onError: setError,
+    onError: (e) => {
+      setError(e);
+      if (e instanceof ApiError && e.status === 422) void mutate(weekKey); // the goal lines went stale: reload them
+    },
     onSuccess: (plan) => {
       void mutate(weekKey, plan, { revalidate: false });
       void mutate(['team-report', week.weekStart]);
@@ -172,6 +176,9 @@ export default function WeekStandup({ week, weekKey, today, readOnly = false }: 
             </ul>
           )}
           {standup.extra && <p className="whitespace-pre-line break-words text-sm text-strong">{standup.extra}</p>}
+          {!readOnly && (goals.length !== standup.goals.length || goals.some((g) => !standup.goals.some((p) => p.text === g))) && (
+            <p className="text-xs text-muted">Goals changed since posting. Edit to mark them.</p>
+          )}
         </div>
       </Section>
     );
