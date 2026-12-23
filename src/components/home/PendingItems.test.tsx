@@ -56,7 +56,13 @@ const show = (props: Partial<Parameters<typeof PendingItems>[0]> = {}) => render
   </SWRConfig>,
 );
 const asAdmin = (props: object = {}) => show({ mode: 'admin', userId: 'u7', ...props });
-const block = () => screen.findByRole('group', { name: /Pending items/ });
+/** The block, opened (it is folded at first). */
+const block = async () => {
+  const box = await screen.findByRole('group', { name: /^Waiting on/ });
+  const head = within(box).getAllByRole('button')[0];
+  if (head.getAttribute('aria-expanded') === 'false') fireEvent.click(head);
+  return box;
+};
 const rowsOf = (box: HTMLElement, group: string) => within(within(box).getByRole('list', { name: group })).getAllByRole('listitem');
 const buttons = (el: HTMLElement) => within(el).queryAllByRole('button').map((b) => b.textContent);
 
@@ -66,7 +72,7 @@ describe('PendingItems', () => {
     show();
     await waitFor(() => expect(api.getDashboardPending).toHaveBeenCalledWith(undefined));
     await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByText(/Pending items/)).toBeNull();
+    expect(screen.queryByText(/Waiting on/)).toBeNull();
   });
 
   it('owner: follow-ups alone do not make the block show (they are rows of Today)', async () => {
@@ -74,7 +80,7 @@ describe('PendingItems', () => {
     show();
     await waitFor(() => expect(api.getDashboardPending).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByText(/Pending items/)).toBeNull();
+    expect(screen.queryByText(/Waiting on/)).toBeNull();
   });
 
   it('admin: three groups with their counts, tags, texts, buttons and links; the heading counts them all', async () => {
@@ -82,7 +88,7 @@ describe('PendingItems', () => {
     asAdmin();
     const box = await block();
     expect(api.getDashboardPending).toHaveBeenCalledWith('u7');
-    expect(within(box).getByRole('heading', { name: 'Pending items 1 not marked' })).toBeTruthy();
+    expect(within(box).getByRole('heading', { name: 'Waiting on them 1 not marked' })).toBeTruthy();
     expect(within(box).getByText('4 interviews · 2 profiles · 2 bidders')).toBeTruthy();
     expect(within(box).getByText('Interviews (4)')).toBeTruthy();
     expect(within(box).getByText('Profiles (2)')).toBeTruthy();
@@ -141,14 +147,17 @@ describe('PendingItems', () => {
     expect(within(box).queryByRole('button', { name: /… \d+ more/ })).toBeNull();
   });
 
-  it('owner: its own panel, open at first; the heading is a button with the count; groups inside do not fold', async () => {
+  it('owner: "Waiting on you", its own panel, folded at first with the counts; the heading opens it; groups inside do not fold', async () => {
     const many = Array.from({ length: 8 }, (_, i) => ({ ...profiles[1], accountId: `p${i}`, name: `Profile ${i}` }));
     pending({ interviews: [round(), unknown], profiles: many });
     show();
-    const box = await block();
+    const box = await screen.findByRole('group', { name: /^Waiting on you/ });
     expect(box.className).toContain('panel');
-    const head = within(box).getByRole('button', { name: 'Pending items 1 not marked' });
+    const head = within(box).getByRole('button', { name: 'Waiting on you 1 not marked' });
     expect(within(box).getByText('1 interview · 8 profiles')).toBeTruthy(); // the follow-up is not counted
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    expect(within(box).queryByRole('list')).toBeNull();
+    fireEvent.click(head);
     expect(head.getAttribute('aria-expanded')).toBe('true');
     expect(rowsOf(box, 'Profiles')).toHaveLength(8);
     expect(within(box).getByText('Profiles (8)').tagName).toBe('DIV');
@@ -164,8 +173,8 @@ describe('PendingItems', () => {
     pending({ interviews: [unknown], profiles, bidders });
     asAdmin();
     const box = await block();
-    expect(within(box).getByText('Status unknown').className).toContain('red');
-    for (const tag of ['No interviews', 'Not bidding']) expect(within(box).getByText(tag).className).not.toContain('red');
+    expect(within(box).getByText('Status unknown').className).toContain('badge-danger');
+    for (const tag of ['No interviews', 'Not bidding']) expect(within(box).getByText(tag).className).not.toContain('danger');
     expect(within(box).getByRole('link', { name: 'KOPE AI' }).getAttribute('href')).toBe('/interviews?panel=iv0');
   });
 
@@ -195,7 +204,7 @@ describe('PendingItems', () => {
     pending({ interviews: [round(), { ...unknown, interviewId: 'ivt', roundId: 'rt', companyName: 'Globex', stage: 'tech1' }] });
     asAdmin({ today: [todayRound(), todayRound({ interviewId: 'ivu', roundId: 'ru', companyName: 'Fresh' }), todayRound({ interviewId: 'ivd', roundId: 'rd', companyName: 'Done', state: 'completed', status: 'completed' })] });
     const box = await block();
-    expect(within(box).getByRole('heading', { name: 'Pending items 2 not marked' })).toBeTruthy();
+    expect(within(box).getByRole('heading', { name: 'Waiting on them 2 not marked' })).toBeTruthy();
     const rows = rowsOf(box, 'Interviews');
     expect(rows.map((r) => r.textContent?.split(' · ')[0])).toEqual(['Status unknownGlobex', 'Status unknownFresh', 'Follow-up dueLiberty']);
     expect(rows[0].textContent).toContain('Globex · Tech round 1 · ended today 4:25 PM, not marked');
@@ -267,7 +276,7 @@ describe('PendingItems', () => {
     vi.mocked(api.getNeedsInput).mockRejectedValue(new Error('500'));
     show();
     await waitFor(() => expect(api.getNeedsInput).toHaveBeenCalled());
-    const alert = (await screen.findByText(/Couldn't load pending items/)).closest('[role="alert"]') as HTMLElement;
+    const alert = (await screen.findByText(/Couldn't load what is waiting/)).closest('[role="alert"]') as HTMLElement;
     expect(alert).toBeTruthy();
     const calls = vi.mocked(api.getDashboardPending).mock.calls.length;
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));

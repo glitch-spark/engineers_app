@@ -15,7 +15,7 @@ function NoteRow({ name, text }: { name: string; text: string }) {
   if (!lines.length) return null;
   const rest = lines.length - FIRST;
   return (
-    <li className="flex flex-wrap items-start gap-2 px-1 py-2 text-sm text-body">
+    <div className="flex flex-wrap items-start gap-2 px-1 py-2 text-sm text-body">
       <span className="w-4 shrink-0" />
       <span className="w-32 shrink-0 font-semibold text-strong">{name}</span>
       <div className="min-w-0 max-w-prose flex-1 basis-52">
@@ -26,13 +26,13 @@ function NoteRow({ name, text }: { name: string; text: string }) {
           </button>
         )}
       </div>
-    </li>
+    </div>
   );
 }
 
 /**
- * The person's goals for the week, as the last row of Home's day list (read-only: Plans no longer edits them). Text
- * only: no box, and not in the day's count. Left out when nothing is written. The cache is Plans' (`PLAN_KEYS`), so a
+ * The person's goals for the week, the last row of Home's Today, under its list (read-only: Plans no longer edits
+ * them). Text only: no box, and not in the day's count. Left out when nothing is written, so no empty row or list. The cache is Plans' (`PLAN_KEYS`), so a
  * save there shows here.
  */
 export default function HomeNotes({ userId, day, today }: { userId?: string; day: string; today: string }) {
@@ -43,9 +43,9 @@ export default function HomeNotes({ userId, day, today }: { userId?: string; day
     <>
       {week.data && <NoteRow key={`week-${monday}`} name="Goals this week" text={week.data.recapNotes ?? ''} />}
       {week.error && !week.data && (
-        <li className="px-1 py-2">
+        <div className="px-1 py-2">
           <InlineError title={`Couldn't load ${userId ? 'their' : 'your'} goals`} error={week.error} onRetry={() => void week.mutate()} retrying={week.isValidating} />
-        </li>
+        </div>
       )}
     </>
   );

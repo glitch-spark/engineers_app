@@ -186,9 +186,24 @@ describe('Home', () => {
     vi.mocked(api.getTeamToday).mockResolvedValue({ day: '2026-11-20', people: people.map((p) => ({ ...p, todos: { done: 0, total: 0 } })) } as never);
     renderIt();
     const puma = (await row(/Puma/)).textContent;
-    expect(puma).toMatch(/Behind on bids.*186 of 200.*Pending 10/);
+    expect(puma).toMatch(/Behind on bids.*186 of 200.*Waiting 10/);
     expect(puma).not.toContain('to-dos');
     expect(screen.queryByText(/To-dos/)).toBeNull();
+  });
+
+  it("week vs plan: Plans' pill as of the day, a dash on an older server", async () => {
+    vi.mocked(api.getTeamToday).mockResolvedValue({ day: '2026-11-20', people: [
+      { ...people[0], week: { bidsWeekday: 300, planSoFar: 400, goal: 500 } },
+      { ...people[1], week: { bidsWeekday: 410, planSoFar: 400, goal: 500 } },
+    ] } as never);
+    renderIt();
+    expect((await row(/Yuari/)).textContent).toMatch(/Week vs plan 100 behind.*Waiting 28/);
+    expect((await row(/Puma/)).textContent).toContain('Week vs plan On plan');
+    expect(screen.getByText('100 behind').className).toContain('badge-warning');
+    cleanup();
+    vi.mocked(api.getTeamToday).mockResolvedValue({ day: '2026-11-20', people } as never);
+    renderIt();
+    expect((await row(/Yuari/)).textContent).toMatch(/Week vs plan –/);
   });
 
   it('someone with no bid target is not "on track": the list says there is no target', async () => {

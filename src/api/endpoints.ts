@@ -1535,6 +1535,9 @@ export interface TeamToday {
     /** `done`/`target` = own and bidder bids together; the parts are missing on an older server. */
     bids: { done: number; target: number | null; self?: number; selfTarget?: number | null; bidder?: number; bidderTarget?: number | null };
     todos: { done: number; total: number };
+    /** Plans' vs-plan figures as of `day`: weekday self bids, the weekday targets of the days before it, the week's
+     * self-bid goal (0 = none). Missing on an older server. */
+    week?: { bidsWeekday: number; planSoFar: number; goal: number };
     pending: number;
     /** red = something overdue, amber = behind on bids or to-dos for the day, green = otherwise. */
     state: 'red' | 'amber' | 'green';

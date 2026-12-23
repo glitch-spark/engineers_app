@@ -11,10 +11,10 @@ import { daysWithoutResult, needsInputKey, shortDay, useNeedsInputActions } from
 import { asNeedsInput, roundKey, roundState, useNow } from './TodayRound';
 import { InlineError } from '../states';
 
-const RED = 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300';
-const AMBER = 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300';
-const BLUE = 'bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-400';
-const GREY = 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300';
+const RED = 'badge-danger';
+const AMBER = 'badge-warning';
+const BLUE = 'badge-info';
+const GREY = 'badge-neutral';
 const NEEDS: { need: NeedsInputItem['need']; tag: string; color: string }[] = [
   { need: 'outcome', tag: 'Status unknown', color: RED },
   { need: 'follow_up', tag: 'Follow-up due', color: AMBER },
@@ -76,9 +76,10 @@ export function usePending(mode: 'owner' | 'admin', userId: string | undefined, 
 }
 
 /**
- * What waits on one person: interviews that need an answer, and the flags on their profiles and bidders.
- * Open at first (user, 2026-12-21); its heading folds it, and folded it still says how many of each kind wait, and in red (kept for this
- * alone) how many interviews ended unmarked. `owner`: its own block on the person's Home (follow-up rows and `today`'s
+ * "Waiting on you" (on them, read by someone else): interviews that need an answer, and the flags on their profiles
+ * and bidders. Folded at first, under Today (Home redesign, 2026-12-23: today's work comes first); its heading opens
+ * it, and folded it still says how many of each kind wait, and in red (kept for this alone) how many interviews ended
+ * unmarked. `owner`: its own block on the person's Home (follow-up rows and `today`'s
  * unmarked rounds are rows of the Today list there, so they are not repeated). `admin`: on the admin's page for
  * `userId`, where the result buttons work but following up stays with the owner, and `today`'s unmarked
  * rounds are listed.
@@ -101,7 +102,7 @@ export default function PendingItems({
   const { tz } = useInterviewTimezone();
   const { rows, profiles, bidders, unmarkedToday, total, failed, error, retrying, retry } = usePending(mode, userId, today, apart);
   const { dialog, ask, button, resultButtons, outcomeButtons } = useNeedsInputActions(onSaved);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   // admin only: the groups folded, and the groups shown past their first rows
   const [folded, setFolded] = useState<string[]>([]);
   const [whole, setWhole] = useState<string[]>([]);
@@ -109,7 +110,7 @@ export default function PendingItems({
   if (failed) {
     return (
       <div className="panel p-4">
-        <InlineError title="Couldn't load pending items" error={error} onRetry={retry} retrying={retrying} />
+        <InlineError title="Couldn't load what is waiting" error={error} onRetry={retry} retrying={retrying} />
       </div>
     );
   }
@@ -161,7 +162,7 @@ export default function PendingItems({
 
   const line = (key: string, tag: string, color: string, who: ReactNode, text: string, end: ReactNode) => (
     <li key={key} className={LINE}>
-      <span className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-micro font-semibold ${color}`}>{tag}</span>
+      <span className={`whitespace-nowrap ${color}`}>{tag}</span>
       <span className="min-w-0 flex-1 basis-52 break-words">
         <span className="font-medium text-strong">{who}</span>
         <span className="text-muted"> · {text}</span>
@@ -207,7 +208,7 @@ export default function PendingItems({
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
         <h2 id={id} className="card-title">
           <button type="button" className="min-h-[24px] text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
-            <span aria-hidden>{open ? '▾ ' : '▸ '}</span>Pending items
+            <span aria-hidden>{open ? '▾ ' : '▸ '}</span>{mode === 'owner' ? 'Waiting on you' : 'Waiting on them'}
             {unmarked > 0 && <>{' '}<span className="badge-danger ml-1">{unmarked} not marked</span></>}
           </button>
         </h2>
