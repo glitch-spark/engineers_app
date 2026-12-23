@@ -214,6 +214,12 @@ describe('TeamTable', () => {
       expect(screen.getByRole('list', { name: 'Goals this week of Alice' })).toBeTruthy();
     });
 
+    it('a goal line written twice is listed once before the week standup is posted too', async () => {
+      show([alice({ recapNotes: 'Lighter on Friday\nLighter on Friday\nTwo final rounds' })]);
+      fireEvent.click(await screen.findByRole('button', { name: 'Show goals of Alice' }));
+      expect(screen.getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Lighter on Friday', 'Two final rounds']);
+    });
+
     it('"Show all goals" expands every note, "Hide goals" closes them', async () => {
       noted();
       const all = await screen.findByRole('button', { name: 'Show all goals' });
