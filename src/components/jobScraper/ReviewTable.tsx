@@ -5,6 +5,7 @@ import Button from '../Button';
 import Spinner from '../Spinner';
 import { ErrorState, TableStateRow } from '../states';
 import { safeHref } from '../../lib/safeHref';
+import { monthDay } from '../../lib/week';
 import CompanyLine, { ManualTag } from '../jobs/CompanyLine';
 import { JobTitle, OpenPostingsButton } from '../jobs/openPostings';
 import { DECIDED, jobFit, jobWarning, postedAge } from './reviewFacts';
@@ -38,10 +39,11 @@ export function keepShown<T>(shown: T[], next: T[], key: (t: T) => string, stays
   return [...out, ...next.filter((t) => !have.has(key(t)))];
 }
 
-/** The grey line under a job: applied, duplicate, closed, details state, who added or reviewed it. */
+/** The grey line under a job: applied, duplicate (or a company approved on an earlier day), closed, details state, who added or reviewed it. */
 export const jobNotes = (j: DayJob, showAssignee = false) => [
   showAssignee && j.assigneeName && `for ${j.assigneeName}`,
-  j.applied && 'Applied', j.possibleDuplicate && 'Possible duplicate', j.details === 'closed' && 'Closed',
+  j.applied && 'Applied', j.possibleDuplicate && 'Possible duplicate',
+  j.companyRepeat && `Company approved ${monthDay(j.companyRepeat)}`, j.details === 'closed' && 'Closed',
   j.details === 'failed' && 'Details failed', !j.title && (j.details === 'pending' || j.details === 'fetching') && 'Fetching details',
   j.manual && j.addedBy && `Added by ${j.addedBy}`,
   j.reviewBy && (j.reviewBy.startsWith('duplicate of ') ? j.reviewBy : `by ${j.reviewBy}`),
