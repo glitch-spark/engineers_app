@@ -17,7 +17,7 @@ function NoteRow({ name, text }: { name: string; text: string }) {
   return (
     <li className="flex flex-wrap items-start gap-2 px-1 py-2 text-sm text-body">
       <span className="w-4 shrink-0" />
-      <span className="w-24 shrink-0 font-semibold text-strong">{name}</span>
+      <span className="w-32 shrink-0 font-semibold text-strong">{name}</span>
       <div className="min-w-0 max-w-prose flex-1 basis-52">
         <BulletList label={name} text={(all ? lines : lines.slice(0, FIRST)).join('\n')} />
         {rest > 0 && (

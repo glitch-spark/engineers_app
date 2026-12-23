@@ -149,7 +149,7 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
                             })}
                           </ul>
                         ) : (
-                          <BulletList text={user.recapNotes} label={`Goals this week of ${user.name || user.email}`} />
+                          <BulletList text={notes.join('\n')} label={`Goals this week of ${user.name || user.email}`} />
                         )}
                       </td>
                     </tr>
