@@ -17,7 +17,7 @@ const show = (props: Partial<Parameters<typeof WeekNote>[0]> = {}) =>
       <WeekNote week={WEEK} weekKey={['week-plan', WEEK, 'me']} text="" onDirtyChange={onDirty} {...props} />
     </SWRConfig>,
   );
-const box = () => screen.getByLabelText('Note for the team') as HTMLTextAreaElement;
+const box = () => screen.getByLabelText('My goals this week') as HTMLTextAreaElement;
 const type = (value: string) => fireEvent.change(box(), { target: { value } });
 const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
 
@@ -31,7 +31,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 describe('WeekNote', () => {
   it('saves once, 1.2 s after the last keystroke, with only the note', async () => {
     show();
-    expect(screen.getByText('Your team sees this on Team')).toBeTruthy();
+    expect(screen.getByText('One goal per line · your team sees these')).toBeTruthy();
     type('Out Friday');
     expect(screen.getByText('Unsaved')).toBeTruthy();
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
@@ -41,14 +41,14 @@ describe('WeekNote', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
     expect(put).toHaveBeenCalledTimes(1);
     expect(put).toHaveBeenCalledWith(WEEK, 'Out Friday afternoon');
-    expect(screen.getByText('Saved')).toBeTruthy();
-    expect(onDirty).toHaveBeenLastCalledWith(false);
+    expect(screen.getByText('Saved · your team sees these')).toBeTruthy();
+    expect(onDirty).toHaveBeenLastCalledWith(false, false);
   });
 
   it('saves at once on blur, and says it is unsaved to the leave guard until then', async () => {
     show();
     type('Hello');
-    expect(onDirty).toHaveBeenLastCalledWith(true);
+    expect(onDirty).toHaveBeenLastCalledWith(true, false);
     fireEvent.blur(box());
     await flush();
     expect(put).toHaveBeenCalledTimes(1);
@@ -98,7 +98,20 @@ describe('WeekNote', () => {
     await flush();
     expect(put).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByText('Saved')).toBeTruthy();
+    expect(screen.getByText('Saved · your team sees these')).toBeTruthy();
+  });
+
+  it('keeps reporting failed when typing after a failed save, until a save succeeds', async () => {
+    put.mockRejectedValueOnce(new Error('boom'));
+    show();
+    type('One');
+    fireEvent.blur(box());
+    await flush();
+    type('One two');
+    expect(onDirty).toHaveBeenLastCalledWith(true, true);
+    fireEvent.blur(box());
+    await flush();
+    expect(onDirty).toHaveBeenLastCalledWith(false, false);
   });
 
   it("shows someone else's note read-only", () => {
@@ -123,8 +136,8 @@ describe('WeekNote', () => {
     type('Hi');
     await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
     expect(put).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Saved')).toBeTruthy();
-    expect(onDirty).toHaveBeenLastCalledWith(false);
+    expect(screen.getByText('Saved · your team sees these')).toBeTruthy();
+    expect(onDirty).toHaveBeenLastCalledWith(false, false);
   });
 
   it('saves a pending note when it goes away, for its own week', async () => {

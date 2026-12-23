@@ -31,7 +31,7 @@ function NoteRow({ name, text }: { name: string; text: string }) {
 }
 
 /**
- * The notes on the person's week, as the last row of Home's day list (read-only: Plans no longer edits them). Text
+ * The person's goals for the week, as the last row of Home's day list (read-only: Plans no longer edits them). Text
  * only: no box, and not in the day's count. Left out when nothing is written. The cache is Plans' (`PLAN_KEYS`), so a
  * save there shows here.
  */
@@ -41,10 +41,10 @@ export default function HomeNotes({ userId, day, today }: { userId?: string; day
 
   return (
     <>
-      {week.data && <NoteRow key={`week-${monday}`} name="Week notes" text={week.data.recapNotes ?? ''} />}
+      {week.data && <NoteRow key={`week-${monday}`} name="Week goals" text={week.data.recapNotes ?? ''} />}
       {week.error && !week.data && (
         <li className="px-1 py-2">
-          <InlineError title={`Couldn't load ${userId ? 'their' : 'your'} notes`} error={week.error} onRetry={() => void week.mutate()} retrying={week.isValidating} />
+          <InlineError title={`Couldn't load ${userId ? 'their' : 'your'} goals`} error={week.error} onRetry={() => void week.mutate()} retrying={week.isValidating} />
         </li>
       )}
     </>

@@ -160,19 +160,19 @@ describe('TeamTable', () => {
 
     it('previews the first line with "+1", and a person with no note has no button', async () => {
       noted();
-      const btn = await screen.findByRole('button', { name: 'Show note of Alice' });
+      const btn = await screen.findByRole('button', { name: 'Show goals of Alice' });
       expect(btn.textContent).toContain('+1');
       expect(btn.getAttribute('aria-expanded')).toBe('false');
       expect(within((await screen.findByRole('rowheader', { name: /Bob/ }))).getAllByRole('button')).toHaveLength(1);
     });
 
-    it('click expands the full note in a row under the person, and "Hide note" collapses it, focus kept', async () => {
+    it('click expands the full note in a row under the person, and "Hide goals" collapses it, focus kept', async () => {
       noted();
-      const btn = await screen.findByRole('button', { name: 'Show note of Alice' });
+      const btn = await screen.findByRole('button', { name: 'Show goals of Alice' });
       btn.focus();
       fireEvent.click(btn);
-      expect(btn.textContent).toContain('Hide note');
-      expect(btn.getAttribute('aria-label')).toBe('Hide note of Alice');
+      expect(btn.textContent).toContain('Hide goals');
+      expect(btn.getAttribute('aria-label')).toBe('Hide goals of Alice');
       expect(btn.getAttribute('aria-expanded')).toBe('true');
       expect(document.activeElement).toBe(btn);
       const items = screen.getAllByRole('listitem');
@@ -183,15 +183,15 @@ describe('TeamTable', () => {
       expect(btn.getAttribute('aria-expanded')).toBe('false');
     });
 
-    it('"Show all notes" expands every note, "Hide notes" closes them', async () => {
+    it('"Show all goals" expands every note, "Hide goals" closes them', async () => {
       noted();
-      const all = await screen.findByRole('button', { name: 'Show all notes' });
+      const all = await screen.findByRole('button', { name: 'Show all goals' });
       fireEvent.click(all);
-      expect(all.textContent).toBe('Hide notes');
+      expect(all.textContent).toBe('Hide goals');
       expect(screen.getAllByRole('listitem')).toHaveLength(2);
       fireEvent.click(all);
       expect(screen.queryAllByRole('listitem')).toHaveLength(0);
-      expect(all.textContent).toBe('Show all notes');
+      expect(all.textContent).toBe('Show all goals');
     });
   });
 

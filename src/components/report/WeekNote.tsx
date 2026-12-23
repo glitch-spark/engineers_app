@@ -9,11 +9,11 @@ const AUTOSAVE_MS = 1200;
 
 type Status = 'idle' | 'unsaved' | 'saving' | 'saved' | 'error';
 const STATUS: Record<Status, string> = {
-  idle: 'Your team sees this on Team', unsaved: 'Unsaved', saving: 'Saving…', saved: 'Saved', error: 'Not saved',
+  idle: 'One goal per line · your team sees these', unsaved: 'Unsaved', saving: 'Saving…', saved: 'Saved · your team sees these', error: 'Not saved',
 };
 
 /**
- * The week's "Note for the team": an own note autosaves (1.2 s after typing stops, and on blur), never with two saves
+ * The week's "My goals this week": an own note autosaves (1.2 s after typing stops, and on blur), never with two saves
  * in flight; someone else's shows read-only, or nothing when empty. `text` is read once: key the note on the week and
  * the person. `onDirtyChange(dirty, failed)` reports text not saved yet, and whether its last save failed, for the page's leave guards.
  */
@@ -33,6 +33,7 @@ export default function WeekNote({ week, weekKey, text, readOnly = false, onDirt
   const latest = useRef(text); // what is in the box
   const saved = useRef(text); // what the server has
   const busy = useRef(false);
+  const failed = useRef(false); // the last save failed: kept until a save succeeds, not cleared by typing
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const alive = useRef(true);
   const report = useRef(onDirtyChange);
@@ -56,25 +57,25 @@ export default function WeekNote({ week, weekKey, text, readOnly = false, onDirt
     clearTimeout(timer.current);
     if (busy.current || latest.current === saved.current) return;
     busy.current = true;
-    let failed = false;
     const sent = latest.current;
     setStatus('saving');
     setError(null);
     try {
       const plan = await api.putWeekNote(week, sent);
       saved.current = sent;
+      failed.current = false;
       void mutate(weekKey, plan, { revalidate: false });
       void mutate(['team-report', week]);
-      if (alive.current && latest.current === sent) { setStatus('saved'); report.current?.(false); }
+      if (alive.current && latest.current === sent) { setStatus('saved'); report.current?.(false, false); }
     } catch (e) {
-      failed = true;
+      failed.current = true;
       if (alive.current) { setStatus('error'); setError(e); report.current?.(true, true); }
     } finally {
       busy.current = false;
     }
     // Typed while saving: the latest text goes next.
     // A failed save is not retried on its own: only Retry (or the next keystroke) tries again.
-    if (!failed && latest.current !== saved.current) void save();
+    if (!failed.current && latest.current !== saved.current) void save();
   };
 
   saveNow.current = save;
@@ -83,8 +84,8 @@ export default function WeekNote({ week, weekKey, text, readOnly = false, onDirt
     if (!text.trim()) return null;
     return (
       <div>
-        <p className="mb-1.5 text-sm font-semibold text-strong">Note for the team</p>
-        <BulletList text={text} label="Note for the team" />
+        <p className="mb-1.5 text-sm font-semibold text-strong">Goals this week</p>
+        <BulletList text={text} label="Goals this week" />
       </div>
     );
   }
@@ -92,7 +93,7 @@ export default function WeekNote({ week, weekKey, text, readOnly = false, onDirt
   return (
     <div>
       <div className="mb-1.5 flex items-baseline justify-between gap-2">
-        <label htmlFor={id} className="text-sm font-semibold text-strong">Note for the team</label>
+        <label htmlFor={id} className="text-sm font-semibold text-strong">My goals this week</label>
         <span className="text-xs text-muted" aria-live="polite">{status === 'error' ? '' : STATUS[status]}</span>
       </div>
       <textarea
@@ -100,12 +101,12 @@ export default function WeekNote({ week, weekKey, text, readOnly = false, onDirt
         rows={1}
         maxLength={4000}
         value={value}
-        placeholder="Anything the team should know this week, like time off or what you're focusing on"
+        placeholder="One per line, like: finish the Globex take-home, learn GraphQL basics"
         onChange={(e) => {
           latest.current = e.target.value;
           setValue(e.target.value);
           setStatus(busy.current ? 'saving' : 'unsaved');
-          report.current?.(true);
+          report.current?.(true, failed.current);
           clearTimeout(timer.current);
           timer.current = setTimeout(() => void save(), AUTOSAVE_MS);
         }}
@@ -114,7 +115,7 @@ export default function WeekNote({ week, weekKey, text, readOnly = false, onDirt
         className="input block min-h-10 w-full resize-none [field-sizing:content] [@supports(not_(field-sizing:content))]:min-h-20"
       />
       {status === 'error' && (
-        <InlineError title="Couldn't save the note" error={error} onRetry={() => void save()} className="mt-2" />
+        <InlineError title="Couldn't save your goals" error={error} onRetry={() => void save()} className="mt-2" />
       )}
     </div>
   );

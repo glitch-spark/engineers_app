@@ -112,10 +112,10 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
                         {user.name || user.email}
                       </button>
                       {notes.length > 0 && (
-                        <button type="button" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} note of ${user.name || user.email}`} onClick={() => toggle(user.userId)}
+                        <button type="button" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} goals of ${user.name || user.email}`} onClick={() => toggle(user.userId)}
                           className="relative mt-0.5 flex max-w-[11rem] items-center gap-1 text-left text-xs font-normal text-muted hover:text-strong">
                           <span aria-hidden="true" className={`inline-block shrink-0 transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}>›</span>
-                          {open ? 'Hide note' : (
+                          {open ? 'Hide goals' : (
                             <>
                               <span className="truncate">{notes[0]}</span>
                               {notes.length > 1 && <span className="shrink-0 text-zinc-400 dark:text-zinc-500">+{notes.length - 1}</span>}
@@ -135,7 +135,7 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
                   {open && (
                     <tr>
                       <td colSpan={COLS} className="bg-zinc-50/70 px-4 pb-3 pt-2.5 dark:bg-zinc-950/40">
-                        <BulletList text={user.recapNotes} label={`Week note of ${user.name || user.email}`} />
+                        <BulletList text={user.recapNotes} label={`Week goals of ${user.name || user.email}`} />
                       </td>
                     </tr>
                   )}
@@ -171,7 +171,7 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
         <div className="flex items-center gap-2">
           {noteIds.length > 0 && (
             <Button variant="outline" onClick={() => setOpenIds(allNotes ? new Set() : new Set(noteIds))}>
-              {allNotes ? 'Hide notes' : 'Show all notes'}
+              {allNotes ? 'Hide goals' : 'Show all goals'}
             </Button>
           )}
           {canEdit && <Button ref={editRef} onClick={onEdit}>Set weekly goals</Button>}

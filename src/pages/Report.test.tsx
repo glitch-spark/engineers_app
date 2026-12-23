@@ -572,18 +572,18 @@ describe('Report week note', () => {
     serve({ recapNotes: 'Old' });
     vi.mocked(api.putWeekNote).mockImplementation(async (w, recapNotes) => weekOf(w, { recapNotes }) as never);
     open('/plans');
-    const note = (await screen.findByLabelText('Note for the team')) as HTMLTextAreaElement;
+    const note = (await screen.findByLabelText('My goals this week')) as HTMLTextAreaElement;
     expect(note.value).toBe('Old');
     fireEvent.change(note, { target: { value: 'Old, and more' } });
     await act(async () => { fireEvent.blur(note); });
     expect(api.putWeekNote).toHaveBeenCalledWith('2026-12-21', 'Old, and more');
-    expect(await screen.findByText('Saved')).toBeTruthy();
+    expect(await screen.findByText('Saved · your team sees these')).toBeTruthy();
   });
   it('a click right after typing is not held back: it goes, and the note is saved on the way', async () => {
     serve({ recapNotes: 'Old' });
     vi.mocked(api.putWeekNote).mockImplementation(async (w, recapNotes) => weekOf(w, { recapNotes }) as never);
     open('/plans?week=2026-12-21');
-    const note = (await screen.findByLabelText('Note for the team')) as HTMLTextAreaElement;
+    const note = (await screen.findByLabelText('My goals this week')) as HTMLTextAreaElement;
     fireEvent.change(note, { target: { value: 'Typed just now' } });
     // As in a browser: pressing the day blurs the note (the save starts), then the click lands while it is in flight.
     await act(async () => { fireEvent.blur(note); });
@@ -596,10 +596,23 @@ describe('Report week note', () => {
     serve({ recapNotes: 'Old' });
     vi.mocked(api.putWeekNote).mockRejectedValue(new Error('boom'));
     open('/plans?week=2026-12-21');
-    const note = (await screen.findByLabelText('Note for the team')) as HTMLTextAreaElement;
+    const note = (await screen.findByLabelText('My goals this week')) as HTMLTextAreaElement;
     fireEvent.change(note, { target: { value: 'Lost?' } });
     await act(async () => { fireEvent.blur(note); });
     await screen.findByRole('alert');
+    await click(await day('Tue'));
+    await answer('Cancel');
+    expect(query().day).toBeUndefined();
+  });
+  it('keeps asking after typing again on a failed save, as the unmount save may fail too', async () => {
+    serve({ recapNotes: 'Old' });
+    vi.mocked(api.putWeekNote).mockRejectedValue(new Error('boom'));
+    open('/plans?week=2026-12-21');
+    const note = (await screen.findByLabelText('My goals this week')) as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: 'Lost?' } });
+    await act(async () => { fireEvent.blur(note); });
+    await screen.findByRole('alert');
+    fireEvent.change(note, { target: { value: 'Lost? Still' } });
     await click(await day('Tue'));
     await answer('Cancel');
     expect(query().day).toBeUndefined();
@@ -608,25 +621,25 @@ describe('Report week note', () => {
     serve({ goal: counts, satGoal: null });
     open('/plans?week=2026-12-21');
     const card = (await screen.findByRole('region', { name: 'Weekly goals' }));
-    expect(within(card).getByLabelText('Note for the team')).toBeTruthy();
+    expect(within(card).getByLabelText('My goals this week')).toBeTruthy();
     expect(within(card).getByText(/No goal for this week yet/)).toBeTruthy();
   });
   it("shows a teammate's note read-only", async () => {
     serve({ recapNotes: 'Out Friday' });
     open('/plans?user=ana');
-    expect(await screen.findByRole('list', { name: 'Note for the team' })).toBeTruthy();
-    expect(screen.queryByRole('textbox', { name: 'Note for the team' })).toBeNull();
+    expect(await screen.findByRole('list', { name: 'Goals this week' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'My goals this week' })).toBeNull();
   });
   it("does not show the old week's note for the week being stepped to", async () => {
     serve({ recapNotes: 'Week one note' });
     open('/plans?week=2026-12-21');
-    expect(((await screen.findByRole('textbox', { name: 'Note for the team' })) as HTMLTextAreaElement).value).toBe('Week one note');
+    expect(((await screen.findByRole('textbox', { name: 'My goals this week' })) as HTMLTextAreaElement).value).toBe('Week one note');
     let arrive!: () => void;
     vi.mocked(api.getWeekPlan).mockImplementation((w) => new Promise((ok) => { arrive = () => ok(weekOf(w, { recapNotes: 'Week two note' }) as never); }));
     await click(screen.getByRole('button', { name: /next week/i }));
     await waitFor(() => expect(api.getWeekPlan).toHaveBeenCalledWith('2026-12-28', undefined, expect.anything()));
-    expect(screen.queryByRole('textbox', { name: 'Note for the team' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'My goals this week' })).toBeNull();
     await act(async () => arrive());
-    expect(((await screen.findByRole('textbox', { name: 'Note for the team' })) as HTMLTextAreaElement).value).toBe('Week two note');
+    expect(((await screen.findByRole('textbox', { name: 'My goals this week' })) as HTMLTextAreaElement).value).toBe('Week two note');
   });
 });
