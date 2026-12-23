@@ -65,14 +65,15 @@ describe('WeekTable (This week, read-only)', () => {
     expect(within(table).queryByRole('button')).toBeNull();
   });
 
-  it('Bids: each day against its target, days to come as a dash, then the self and bidder rows', () => {
+  it('Bids: each day against its target, days to come with the target they need (muted), then the self and bidder rows', () => {
     show(full());
-    expect(cells('Bids')).toEqual(['410', '380, under target', '124, under target', '–', '–', '914, under target', '2,000']);
+    expect(cells('Bids')).toEqual(['410', '380, under target', '124, under target', '400 planned', '400 planned', '914, under target', '2,000']);
+    expect(within(rowOf('Bids')).getAllByRole('cell')[3].className).toContain('text-muted');
     const [mon, tue] = within(rowOf('Bids')).getAllByRole('cell');
     expect(mon.className).toContain('emerald');
     expect(tue.className).toContain('amber');
-    expect(cells('self')).toEqual(['200', '180', '60', '–', '–', '440', '1,000']);
-    expect(cells('bidder')).toEqual(['210', '200', '64', '–', '–', '474', '–']);
+    expect(cells('self')).toEqual(['200', '180', '60', '', '', '440', '1,000']);
+    expect(cells('bidder')).toEqual(['210', '200', '64', '', '', '474', '–']);
   });
 
   it("Interviews: each day lists its rounds with the time, stage, who takes it and the status in words", () => {
@@ -84,9 +85,11 @@ describe('WeekTable (This week, read-only)', () => {
       'Acme10:00 AM · Tech round 1 · selfpassedGlobex2:00 PM · Intro · callerscheduled',
       '–', '–', '3, under target', '4',
     ]);
-    expect(screen.getByText('Old Co').parentElement?.className).toContain('amber'); // scheduled on a day before today
-    expect(screen.getByText('Globex').parentElement?.className).toContain('sky');
-    expect(screen.getByText('Acme').parentElement?.className).toContain('emerald');
+    // the badge colours (status only, no violet)
+    expect(screen.getByText('Old Co').parentElement?.className).toContain('badge-warning'); // scheduled on a day before today
+    expect(screen.getByText('Globex').parentElement?.className).toContain('badge-info');
+    expect(screen.getByText('Acme').parentElement?.className).toContain('badge-success');
+    expect(screen.getByText('Hooli').parentElement?.className).toContain('badge-neutral');
     expect(screen.getByText('Hooli').className).toContain('line-through');
     expect(screen.getByRole('link', { name: 'Acme' }).getAttribute('href')).toBe('/interviews?panel=i1');
   });
@@ -112,17 +115,46 @@ describe('WeekTable (This week, read-only)', () => {
     ]);
   });
 
-  it('the legend names every colour', () => {
+  it('the legend names only the colours the week uses, in a fixed order', () => {
     show(full());
     expect(within(screen.getByRole('list', { name: 'Interview colours' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(
-      ['scheduled', 'not marked', 'completed', 'completed · followed up', 'passed', 'rejected', 'no answer', 'canceled'],
+      ['scheduled', 'not marked', 'passed', 'canceled'],
     );
+  });
+
+  it('a week without interviews has no legend', () => {
+    show(week({ bids: bids() }));
+    expect(screen.queryByRole('list', { name: 'Interview colours' })).toBeNull();
+  });
+
+  describe('on a phone', () => {
+    beforeEach(() => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === '(max-width: 767px)', media: query, addEventListener: () => {}, removeEventListener: () => {},
+      }));
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('the week is a list of days, not a table that scrolls sideways', () => {
+      show(full());
+      expect(screen.queryByRole('table')).toBeNull();
+      const items = within(screen.getByRole('list', { name: 'This week' })).getAllByRole('listitem');
+      expect(items.map((li) => li.textContent)).toEqual([
+        'Mon 16410 / 400 bidsself 200 · bidder 210Old Co9:00 AM · Intro · selfnot marked',
+        'Tue 17380 / 400 bidsself 180 · bidder 200Hooli2:30 PM · Tech round 1 · caller Samcanceled',
+        'Wed 18 · today124 / 400 bidsself 60 · bidder 64Acme10:00 AM · Tech round 1 · selfpassedGlobex2:00 PM · Intro · callerscheduled',
+        'Thu 19target 400', 'Fri 20target 400',
+      ]);
+      expect(items[2].getAttribute('aria-current')).toBe('date');
+      expect(screen.getByText(/^Week/).textContent).toBe('Week 914 of 2,000 bids · 3 of 4 interviews');
+      expect(screen.getByRole('link', { name: 'Acme' }).getAttribute('href')).toBe('/interviews?panel=i1');
+    });
   });
 
   it('an older server (days, but no self / bidder / rounds / routine rows): the rows show what they have', () => {
     show(week({ bids: bids() }));
-    expect(cells('Bids')).toEqual(['410', '400', '124, under target', '–', '–', '734, under target', '2,000']);
-    expect(cells('self')).toEqual(['–', '–', '–', '–', '–', '0', '–']);
+    expect(cells('Bids')).toEqual(['410', '400', '124, under target', '400 planned', '400 planned', '734, under target', '2,000']);
+    expect(cells('self')).toEqual(['–', '–', '–', '', '', '0', '–']);
     expect(cells(/^Interviews/)).toEqual(['', '', '', '', '', '5, under target', '10']);
     expect(screen.queryByText('Daily to-dos')).toBeNull();
   });

@@ -6,15 +6,16 @@ import { zonedParts } from '../../lib/interviewTimezone';
 import { inertWhile } from '../../lib/motion';
 import { APP_TZ, appToday } from '../../lib/timezone';
 import { dayLabel } from '../../lib/week';
+import { vsPlan } from '../report/TeamTable';
 import { EmptyState, ErrorState } from '../states';
 
 type Person = TeamToday['people'][number];
 const num = (n: number) => n.toLocaleString('en-US');
 const ofTarget = (done: number, target?: number | null) => (target == null ? num(done) : `${num(done)} of ${num(target)}`);
 const BADGE = { red: 'badge-danger', amber: 'badge-warning', green: 'badge-success' } as const;
-/** Person, status, bids, (to-dos,) pending; stacked on a phone. */
-const COLS = 'md:grid-cols-[minmax(7rem,1fr)_14rem_minmax(9rem,1.3fr)_6rem]';
-const COLS_TODOS = 'md:grid-cols-[minmax(7rem,1fr)_14rem_minmax(9rem,1.3fr)_5rem_6rem]';
+/** Person, today's status, bids today, (to-dos,) week vs plan, waiting; stacked on a phone. */
+const COLS = 'md:grid-cols-[minmax(7rem,1fr)_13rem_minmax(9rem,1.3fr)_8rem_5rem]';
+const COLS_TODOS = 'md:grid-cols-[minmax(7rem,1fr)_13rem_minmax(9rem,1.3fr)_5rem_8rem_5rem]';
 
 /** The team's day (admins only), shared by the list and the status beside a picked person's name. */
 export const useTeamToday = (day: string, enabled: boolean) =>
@@ -44,7 +45,9 @@ export const teamRowId = (userId: string) => `team-${userId}`;
 
 /**
  * An admin's Home with nobody picked: the whole team on the picked day, who needs attention first (the server's
- * order). A row is a link to the person's page. `Pending` is always as of now, whatever the day.
+ * order). A row is a link to the person's page. Bids today are against the day's catch-up pace (the person's Home
+ * and standup show the same target); Week vs plan is Plans' pill, as of the day. `Waiting` is always as of now,
+ * whatever the day.
  */
 export default function TeamList({ day, team, to }: { day: string; team: ReturnType<typeof useTeamToday>; to: (userId: string) => string }) {
   const { data, error, isValidating, mutate } = team;
@@ -81,12 +84,13 @@ export default function TeamList({ day, team, to }: { day: string; team: ReturnT
       </header>
       {/* Each row says its own labels to a screen reader; on a phone they are visible instead of these heads. */}
       <div aria-hidden="true" className={`hidden gap-4 bg-zinc-50 px-4 py-2 text-xs text-muted md:grid dark:bg-zinc-900 ${cols}`}>
-        {['Person', 'Status', 'Bids', ...(hasTodos ? ['To-dos'] : []), 'Pending now'].map((h) => <span key={h}>{h}</span>)}
+        {['Person', 'Today', 'Bids today', ...(hasTodos ? ['To-dos'] : []), 'Week vs plan', 'Waiting'].map((h) => <span key={h}>{h}</span>)}
       </div>
       <ul aria-label="Team">
         {data.people.map((p) => {
           const { done, target } = p.bids;
           const bar = target !== null && done >= target ? 'bg-emerald-600' : bidsCount(shown) ? 'bg-amber-500' : 'bg-sky-600';
+          const week = p.week && vsPlan(p.week.bidsWeekday, p.week.planSoFar, p.week.goal);
           return (
             <li key={p.userId} className="border-t border-zinc-100 dark:border-zinc-800">
               <Link
@@ -97,7 +101,7 @@ export default function TeamList({ day, team, to }: { day: string; team: ReturnT
                 <span className="min-w-0 break-words font-semibold text-strong">{p.name}</span>
                 <span className="justify-self-end md:justify-self-start"><TeamStatus person={p} day={shown} /></span>
                 <span className="col-span-2 tabular-nums md:col-span-1">
-                  <span className="text-muted md:sr-only">Bids </span>
+                  <span className="text-muted md:sr-only">Bids today </span>
                   <b className="font-semibold text-strong">{num(done)}</b>{target !== null && ` of ${num(target)}`}
                   {!!target && (
                     <span aria-hidden="true" className="mt-1 block h-1.5 overflow-hidden rounded bg-zinc-100 dark:bg-zinc-800">
@@ -111,7 +115,8 @@ export default function TeamList({ day, team, to }: { day: string; team: ReturnT
                   )}
                 </span>
                 {hasTodos && <span className="tabular-nums"><span className="text-muted md:sr-only">To-dos </span>{p.todos.total ? `${p.todos.done} of ${p.todos.total}` : '–'}</span>}
-                <span className={`tabular-nums ${hasTodos ? 'justify-self-end md:justify-self-start' : ''}`}><span className="text-muted md:sr-only">Pending </span>{num(p.pending)}</span>
+                <span><span className="text-xs text-muted md:sr-only">Week vs plan </span>{week ? <span className={`${week.badge} whitespace-nowrap`}>{week.text}</span> : <span className="text-muted">–</span>}</span>
+                <span className="justify-self-end tabular-nums md:justify-self-start"><span className="text-muted md:sr-only">Waiting </span>{num(p.pending)}</span>
               </Link>
             </li>
           );

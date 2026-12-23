@@ -22,7 +22,7 @@ const HEAD_CELLS = ['Weekday bids', 'vs plan', 'Today', 'Bidder bids', 'Intervie
 const COLS = HEAD_CELLS.length + 1;
 
 /** Weekday bids against the daily targets so far: ahead / on plan / behind by more than 5% of the plan so far. */
-function vsPlan(done: number, plan: number, goal: number): { text: string; badge: string; diff: number } {
+export function vsPlan(done: number, plan: number, goal: number): { text: string; badge: string; diff: number } {
   const diff = done - plan;
   if (!goal) return { text: 'No goal set', badge: 'badge-neutral', diff };
   if (diff > 0 && diff > 0.05 * plan) return { text: `${fmt(diff)} ahead`, badge: 'badge-success', diff };

@@ -58,21 +58,23 @@ function TodaySkeleton() {
 }
 const LINE = 'flex flex-wrap items-center gap-2 px-1 py-2 text-sm text-body';
 const NAME = 'w-24 shrink-0 font-semibold text-strong';
-const AMOUNT = 'min-w-0 flex-1 basis-52 tabular-nums';
-const WEEK = 'whitespace-nowrap text-xs text-muted';
+const CARD = 'min-w-0 rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950/60';
+const CARD_HEAD = 'flex items-center gap-2 text-xs text-muted';
 
 /**
- * A person's own Home (user, 2026-11-21): what waits on them, today's to-do list (every row has a box;
- * all ticked = good to go), then the week as a read-only table with the weekly goals under it. Fed by the day read,
+ * A person's own Home (user, 2026-11-21; redesigned 2026-12-23): Today first (bids and interviews as two cards that
+ * tick themselves, today's rounds, the follow-ups, the week's goals; every row with a box ticked = good to go), then
+ * what has waited from before ("Waiting on you", folded), the week as a read-only table, the pipeline. Bid targets
+ * are the day's catch-up pace, as the standup's. Fed by the day read,
  * the week read and the pending read; after any save the page reads them again.
  *
  * With `userId` it is the admin's view of that person: the same page, read for them. Their to-dos, goals and
  * follow-ups are theirs to tick, so those boxes are disabled. `day` (admin only; default today) is the day the first
  * block shows and whose week the table shows: a past day lists what was done, with no follow-ups and no result
- * buttons (those are about now, and stay in Pending items).
+ * buttons (those are about now, and stay in Waiting on them).
  *
  * `readOnly` (a teammate reading someone's Home, user 2026-11-24): the same view with no answer buttons at all,
- * neither on today's rounds nor in Pending items.
+ * neither on today's rounds nor in Waiting on them.
  */
 export default function MyHome({ userId, day: picked, readOnly = false }: { userId?: string; day?: string; readOnly?: boolean }) {
   const who = userId ? [userId] : []; // own Home keeps its keys, so nothing it shares a cache with changes
@@ -98,8 +100,9 @@ export default function MyHome({ userId, day: picked, readOnly = false }: { user
   const weekCurrent = useDataFor([today, who, thisWeek ? '' : mondayOf(day)], week.data); // false: kept from another week
   const pipeline = useSWR(['person-pipeline', userId ?? ''], () => api.getInterviewPipeline(userId));
   const [pipelineOpen, setPipelineOpen] = useState(false); // reference, not a to-do: one line until opened
+  const [regionsOpen, setRegionsOpen] = useState(false); // the bids by location, under the bids card
   const rounds = plan?.todayInterviews ?? [];
-  const nowRounds = isToday ? rounds : []; // what the day block answers for Pending items: only today's
+  const nowRounds = isToday ? rounds : []; // what the day block answers for Waiting on you: only today's
   const { followUps, total: older, loading: pendingLoading } = usePending(mode, userId, nowRounds, isToday);
   // What the page shows besides the day: the week and the pending items (follow-ups included).
   const refreshRest = () => globalMutate((key) => Array.isArray(key) && ['home-week', 'home-pending', 'interviews-needs-input', 'person-pipeline', 'team-today'].includes(key[0]));
@@ -134,8 +137,8 @@ export default function MyHome({ userId, day: picked, readOnly = false }: { user
   if (error && (!plan || plan.date !== day)) {
     return <ErrorState title="Couldn't load today" error={error} onRetry={() => void mutate()} retrying={isValidating} />;
   }
-  // Today waits for the pending read too: Pending items sits above it, so arriving later it would push the to-dos
-  // down under the pointer.
+  // Today waits for the pending read too: its follow-ups are rows of Today, so arriving later they would push the
+  // rows down under the pointer.
   if (!plan || pendingLoading) return <TodaySkeleton />;
 
   const settleAutosave = () => {
@@ -193,6 +196,9 @@ export default function MyHome({ userId, day: picked, readOnly = false }: { user
     setLocal((l) => ({ ...l, [id]: r }));
     save(id, r);
   };
+  // the autosave line's Retry: every save that failed, again (a row typed again since is saving on its own)
+  const retryable = [...Object.keys(failedUntick), ...Object.keys(failed).filter((id) => !local[id])];
+  const retryAll = () => retryable.forEach((id) => void retry(id));
 
   const dow = thisWeek ? dayDate(today).getDay() : 0; // 1 = Mon .. 6 = Sat; a past week has no days left
   const t = plan.targets;
@@ -263,10 +269,10 @@ export default function MyHome({ userId, day: picked, readOnly = false }: { user
       </Fragment>
     );
   };
-  // A self-ticking box: the real (disabled) checkbox is kept for screen readers, the drawn one shows green once
+  // A self-ticking box ("ticks itself" is written beside it): the real (disabled) checkbox is kept for screen readers, the drawn one shows green once
   // ticked and dashed until then, as in the prototype (a disabled native box is always grey).
   const autoBox = (name: string, checked: boolean) => (
-    <span className="relative inline-flex h-4 w-4 shrink-0" title="Ticks itself">
+    <span className="relative inline-flex h-4 w-4 shrink-0">
       <input type="checkbox" disabled checked={checked} readOnly aria-label={`${name} — ticks itself`} className="sr-only" />
       <span
         aria-hidden
@@ -280,7 +286,6 @@ export default function MyHome({ userId, day: picked, readOnly = false }: { user
   return (
     <>
       {dialog}
-      <PendingItems mode={mode} userId={userId} today={nowRounds} apart={isToday} onSaved={refresh} readOnly={readOnly} />
       {/* A day step keeps this day on screen, dimmed and out of reach, until the next one is in. */}
       <section className="panel refresh-region p-4" aria-busy={dayStale || undefined} {...inertWhile(dayStale)}>
         <header className="flex flex-wrap items-baseline justify-between gap-2">
@@ -294,99 +299,113 @@ export default function MyHome({ userId, day: picked, readOnly = false }: { user
         {/* The autosave line: always on the page (empty at first), so each change of its text is announced. */}
         <p role="status" className={`min-h-[1rem] text-right text-xs ${autosave === 'failed' ? 'text-red-700 dark:text-red-400' : 'text-muted'}`}>
           {autosave ? AUTOSAVE_TEXT[autosave] : ''}
+          {autosave === 'failed' && retryable.length > 0 && <>{' · '}<button type="button" className="min-h-[24px] underline" onClick={retryAll}>Retry</button></>}
         </p>
         {!plan.weekSaved ? (
-          <p className="mt-2 text-sm text-muted">
+          <p className="mt-1 text-sm text-muted">
             {!thisWeek ? 'No goal was set for this week.' : !userId ? 'No goal for this week yet. Your admin sets it.' : 'No goal for this week yet.'}
             {thisWeek && userId && !readOnly && <>{' '}<Link to="/plans?view=setup" className="link underline">Set weekly goals</Link></>}
           </p>
-        ) : !boxes.length && <p className="mt-2 text-sm text-muted">No bid target or interviews for this day.</p>}
-        <ul aria-label="Daily" className="mt-2 divide-y divide-zinc-100 dark:divide-zinc-800">
-          <li className={LINE}>
-            {bids.target ? autoBox('Bids target reached', bidsOk) : <span className="w-4 shrink-0" />}
-            <span className={NAME}>Bids</span>
-            <div className={AMOUNT}>
-              <b className={bids.target ? (bidsOk ? REACHED : UNDER) : 'font-semibold text-strong'}>{num(bids.total)}</b>
-              {bids.target ? ` of ${num(bids.target)}` : ''}
-              <span className="text-xs text-muted">
-                {' · '}self <b className="text-body">{num(bids.self)}</b>{bids.selfTarget ? ` / ${num(bids.selfTarget)}` : ''}
-                {' · '}bidder <b className="text-body">{num(bids.bidder)}</b>{bids.bidderTarget ? ` / ${num(bids.bidderTarget)}` : ''}
-                {bidderSplit(plan.bidsTotals?.bidderApproved, plan.bidsTotals?.bidderPending, 'approved')}
-              </span>
-              {!!bids.target && (
-                <div
-                  role="progressbar"
-                  aria-label="Bids today"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={Math.min(100, Math.round((bids.total / bids.target) * 100))}
-                  className="mt-1 h-1.5 max-w-xs overflow-hidden rounded bg-zinc-100 dark:bg-zinc-800"
-                >
-                  <div className={`h-full ${bidsOk ? 'bg-emerald-600' : 'bg-amber-500'}`} style={{ width: `${Math.min(100, (bids.total / bids.target) * 100)}%` }} />
-                </div>
-              )}
+        ) : !boxes.length && <p className="mt-1 text-sm text-muted">No bid target or interviews for this day.</p>}
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          <div role="group" aria-label="Bids" className={CARD}>
+            <div className={CARD_HEAD}>
+              {bids.target ? autoBox('Bids target reached', bidsOk) : null}
+              <span>Bids {isToday ? 'today' : 'that day'}</span>
+              {!!bids.target && <span className="ml-auto">ticks itself</span>}
             </div>
-            {weekBids && <span className={WEEK}>{thisWeek ? 'this week' : 'that week'} {num(weekBids.total)}{weekBids.target ? ` of ${num(weekBids.target)}` : ''}</span>}
-          </li>
-          {!!plan.bidsByRegion?.length && (
-            <li className="border-t-0 pb-2 pl-7"><div className="border-l-2 border-zinc-200 pl-3 dark:border-zinc-700">
-              {/* Scrolls sideways on a phone instead of widening the page (as WeekTable); keyboard users can scroll it. */}
-              <div className="overflow-x-auto" role="region" aria-label="Bids by location, scrolls sideways" tabIndex={0}>
-              <table aria-label="Bids by location" className="w-full max-w-md whitespace-nowrap text-xs tabular-nums text-body">
-                <thead>
-                  <tr>
-                    {['Location', 'Self', 'Bidder', 'Total'].map((h) => (
-                      <th key={h} scope="col" className="px-2 py-0.5 text-right font-medium text-muted first:pl-0 first:text-left">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {plan.bidsByRegion.map((r) => (
-                    <tr key={r.region}>
-                      <th scope="row" className="py-0.5 text-left font-normal">{r.region}</th>
-                      <td className={`px-2 text-right ${r.selfTarget && r.self < r.selfTarget ? UNDER : ''}`}>
-                        {num(r.self)}{r.selfTarget ? ` / ${num(r.selfTarget)}` : ''}
-                      </td>
-                      <td className="px-2 text-right">{num(r.bidder)}{bidderSplit(r.bidderApproved, r.bidderPending, '✓')}</td>
-                      <td className="px-2 text-right">{num(r.total)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="mt-1 tabular-nums">
+              <b className={`text-2xl ${bids.target ? (bidsOk ? REACHED : UNDER) : 'font-semibold text-strong'}`}>{num(bids.total)}</b>
+              {bids.target ? <span className="text-muted"> of {num(bids.target)} <span className="text-xs">(pace)</span></span> : <span className="text-xs text-muted"> · no target</span>}
+            </div>
+            {!!bids.target && (
+              <div
+                role="progressbar"
+                aria-label={isToday ? 'Bids today' : 'Bids that day'}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.min(100, Math.round((bids.total / bids.target) * 100))}
+                className="mt-2 h-1.5 overflow-hidden rounded bg-zinc-200 dark:bg-zinc-800"
+              >
+                <div className={`h-full ${bidsOk ? 'bg-emerald-600' : 'bg-amber-500'}`} style={{ width: `${Math.min(100, (bids.total / bids.target) * 100)}%` }} />
               </div>
-            </div></li>
-          )}
-          <li className={LINE}>
-            {hasRounds ? autoBox("Today's interviews all marked", interviewsOk) : <span className="w-4 shrink-0" />}
-            <span className={NAME}>Interviews</span>
-            <div className={AMOUNT}>
-              {!marked ? `${plan.interviews.self + plan.interviews.caller}${intTarget > 0 ? ` of ${intTarget}` : ''}` : (
-                <>
-                  {!marked.total ? <span className="text-muted">none today</span>
-                    : <><b className={interviewsOk ? REACHED : UNDER}>{marked.marked} of {marked.total}</b> marked</>}
-                  <span className="text-xs text-muted">
-                    {' · '}self <b className="text-body">{rounds.filter((r) => r.who.kind === 'self').length}</b>
-                    {' · '}caller <b className="text-body">{rounds.filter((r) => r.who.kind !== 'self').length}</b>
-                  </span>
-                </>
+            )}
+            <div className="mt-1.5 text-xs text-muted">
+              self <b className="text-body">{num(bids.self)}</b>{bids.selfTarget ? ` / ${num(bids.selfTarget)}` : ''}
+              {' · '}bidder <b className="text-body">{num(bids.bidder)}</b>{bids.bidderTarget ? ` / ${num(bids.bidderTarget)}` : ''}
+              {bidderSplit(plan.bidsTotals?.bidderApproved, plan.bidsTotals?.bidderPending, 'approved')}
+              {!!plan.bidsByRegion?.length && (
+                <>{' · '}<button type="button" className="min-h-[24px] underline" aria-expanded={regionsOpen} onClick={() => setRegionsOpen(!regionsOpen)}>by location</button></>
               )}
             </div>
-            {w && <span className={WEEK}>{thisWeek ? 'this week' : 'that week'} {w.interviews.done}{w.interviews.target ? ` of ${w.interviews.target} planned` : ''}</span>}
-          </li>
-          {rounds.length > 0 && (
-            <li className="border-t-0 pb-2">
-              <ul aria-label="Today's interviews" className="ml-7 divide-y divide-zinc-100 border-l-2 dark:divide-zinc-800 border-zinc-200 dark:border-zinc-700">
-                {rounds.map((iv) => (
-                  <TodayRound key={roundKey(iv)} iv={iv} now={now} tz={tz}>
-                    {/* an old round with no id of its own can't be answered from here: the Interviews page handles it */}
-                    {!readOnly && isToday && roundState(iv, now) === 'unmarked' && !!iv.roundId && (
-                      <div className="mt-1.5 flex flex-wrap gap-2">{outcomeButtons(asNeedsInput(iv))}</div>
-                    )}
-                  </TodayRound>
-                ))}
-              </ul>
-            </li>
-          )}
+            {regionsOpen && !!plan.bidsByRegion?.length && (
+              // Scrolls sideways on a phone instead of widening the page (as WeekTable); keyboard users can scroll it.
+              <div className="mt-2 overflow-x-auto" role="region" aria-label="Bids by location, scrolls sideways" tabIndex={0}>
+                <table aria-label="Bids by location" className="w-full whitespace-nowrap text-xs tabular-nums text-body">
+                  <thead>
+                    <tr>
+                      {['Location', 'Self', 'Bidder', 'Total'].map((h) => (
+                        <th key={h} scope="col" className="px-2 py-0.5 text-right font-medium text-muted first:pl-0 first:text-left">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {plan.bidsByRegion.map((r) => (
+                      <tr key={r.region}>
+                        <th scope="row" className="py-0.5 text-left font-normal">{r.region}</th>
+                        <td className={`px-2 text-right ${r.selfTarget && r.self < r.selfTarget ? UNDER : ''}`}>
+                          {num(r.self)}{r.selfTarget ? ` / ${num(r.selfTarget)}` : ''}
+                        </td>
+                        <td className="px-2 text-right">{num(r.bidder)}{bidderSplit(r.bidderApproved, r.bidderPending, '✓')}</td>
+                        <td className="px-2 text-right">{num(r.total)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          <div role="group" aria-label="Interviews" className={CARD}>
+            <div className={CARD_HEAD}>
+              {hasRounds ? autoBox("Today's interviews all marked", interviewsOk) : null}
+              <span>Interviews {isToday ? 'today' : 'that day'}</span>
+              {hasRounds && <span className="ml-auto">ticks itself</span>}
+            </div>
+            <div className="mt-1 tabular-nums">
+              {!marked ? (
+                <b className="text-2xl font-semibold text-strong">{plan.interviews.self + plan.interviews.caller}{intTarget > 0 && <span className="text-base font-normal text-muted"> of {intTarget}</span>}</b>
+              ) : !marked.total ? <span className="text-sm text-muted">none {isToday ? 'today' : 'that day'}</span> : (
+                <><b className={`text-2xl ${interviewsOk ? REACHED : UNDER}`}>{marked.marked}</b><span className="text-muted"> of {marked.total} marked</span></>
+              )}
+            </div>
+            {!!marked?.total && (
+              <div className="mt-1.5 text-xs text-muted">
+                self <b className="text-body">{rounds.filter((r) => r.who.kind === 'self').length}</b>
+                {' · '}caller <b className="text-body">{rounds.filter((r) => r.who.kind !== 'self').length}</b>
+              </div>
+            )}
+            {w && weekBids && (
+              <div className="mt-2 text-xs text-muted">
+                {thisWeek ? 'This week' : 'That week'} <b className="text-body">{num(weekBids.total)}</b>{weekBids.target ? ` of ${num(weekBids.target)}` : ''} bids
+                {' · '}<b className="text-body">{w.interviews.done}</b>{w.interviews.target ? ` of ${w.interviews.target}` : ''} interviews
+                {daysLeft && ` · ${daysLeft}`}
+              </div>
+            )}
+          </div>
+        </div>
+        {rounds.length > 0 && (
+          <ul aria-label="Today's interviews" className="mt-3 divide-y divide-zinc-100 border-l-2 border-zinc-200 dark:divide-zinc-800 dark:border-zinc-700">
+            {rounds.map((iv) => (
+              <TodayRound key={roundKey(iv)} iv={iv} now={now} tz={tz}>
+                {/* an old round with no id of its own can't be answered from here: the Interviews page handles it */}
+                {!readOnly && isToday && roundState(iv, now) === 'unmarked' && !!iv.roundId && (
+                  <div className="mt-1.5 flex flex-wrap gap-2">{outcomeButtons(asNeedsInput(iv))}</div>
+                )}
+              </TodayRound>
+            ))}
+          </ul>
+        )}
+        {(followUps.length > 0 || daily.length > 0) && <ul aria-label="Daily" className="mt-2 divide-y divide-zinc-100 dark:divide-zinc-800">
           {followUps.map((row, i) => {
             const days = daysWithoutResult(row);
             return (
@@ -408,13 +427,13 @@ export default function MyHome({ userId, day: picked, readOnly = false }: { user
                   <Link to={`/interviews?panel=${row.interviewId}`} className="font-medium text-strong hover:underline">{row.companyName || 'Untitled company'}</Link> · {stageLabel(row.stage)}
                   <span className="text-muted"> · {days === null ? 'no result yet' : `no result for ${days} days`}</span>
                 </span>
-                {i === 0 && <span className="rounded-full border border-zinc-200 px-2 py-0.5 text-micro text-muted dark:border-zinc-700">{userId ? 'theirs to tick' : 'tick when you have followed up'}</span>}
+                {i === 0 && <span className="text-micro text-muted">{userId ? 'theirs to tick' : 'tick when you have followed up'}</span>}
               </li>
             );
           })}
           {daily.map(row)}
-          <HomeNotes userId={userId} day={day} today={today} />
-        </ul>
+        </ul>}
+        <div className="mt-1 border-t border-zinc-100 empty:hidden dark:border-zinc-800"><HomeNotes userId={userId} day={day} today={today} /></div>
         {plan.weekSaved && boxes.length > 0 && toGo === 0 && (
           <p role="status" className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
             <span aria-hidden>✓ </span>{userId ? 'All done for the day.'
@@ -423,6 +442,8 @@ export default function MyHome({ userId, day: picked, readOnly = false }: { user
           </p>
         )}
       </section>
+      {/* What waits from before today: folded under Today (the day's own work comes first). */}
+      <PendingItems mode={mode} userId={userId} today={nowRounds} apart={isToday} onSaved={refresh} readOnly={readOnly} />
       <section className="panel refresh-region p-4" aria-busy={weekStale || undefined}>
         <header className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-base font-semibold text-heading">{thisWeek ? 'This week' : 'Week'} · {monthDay(monday)} – {monthDay(addDays(monday, 5))}</h2>

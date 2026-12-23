@@ -18,7 +18,7 @@ afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 const show = (props: Partial<Parameters<typeof HomeNotes>[0]> = {}) => render(
   <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-    <MemoryRouter><ul aria-label="Daily"><HomeNotes day="2026-11-18" today="2026-11-18" {...props} /></ul></MemoryRouter>
+    <MemoryRouter><div data-testid="today"><HomeNotes day="2026-11-18" today="2026-11-18" {...props} /></div></MemoryRouter>
   </SWRConfig>,
 );
 const bullets = async (name: string) => within(await screen.findByRole('list', { name })).getAllByRole('listitem').map((l) => l.textContent);
@@ -56,7 +56,7 @@ describe('HomeNotes', () => {
     weeks(week('2026-11-16', ' \n• '));
     show();
     await waitFor(() => expect(api.getWeekPlan).toHaveBeenCalled());
-    expect(screen.getByRole('list', { name: 'Daily' }).textContent).toBe('');
+    expect(screen.getByTestId('today').textContent).toBe('');
   });
 
   it('a failed read says so, with Retry', async () => {

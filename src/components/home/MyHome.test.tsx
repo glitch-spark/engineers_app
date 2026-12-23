@@ -100,9 +100,11 @@ describe('MyHome', () => {
     expect(api.putDayProgress).toHaveBeenLastCalledWith('2026-11-18', { results: { r2: { done: false, value: 31 } } });
     expect(input.value).toBe('10');
     // The failure is announced on the row (an alert) and in the autosave status line.
-    expect((await screen.findByRole('alert')).textContent).toMatch(/Couldn.t save Email outreach/);
-    expect(screen.getByText("Couldn't save").getAttribute('role')).toBe('status');
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/Couldn.t save Email outreach/);
+    const line = screen.getByText(/^Couldn't save/);
+    expect([line.getAttribute('role'), line.textContent]).toEqual(['status', "Couldn't save · Retry"]);
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
     await act(async () => {});
     expect(api.putDayProgress).toHaveBeenCalledTimes(2);
     expect(api.putDayProgress).toHaveBeenLastCalledWith('2026-11-18', { results: { r2: { done: false, value: 31 } } });
@@ -182,7 +184,7 @@ describe('MyHome', () => {
     expect(api.putDayProgress).toHaveBeenLastCalledWith('2026-11-18', { results: { r2: { done: false, value: 20 } } });
   });
 
-  it('Today waits for the pending read, so Pending items never pushes the to-dos down', async () => {
+  it('Today waits for the pending read, so its follow-up rows never push the rows down', async () => {
     let answer: (v: unknown) => void = () => {};
     vi.mocked(api.getDashboardPending).mockImplementation(() => new Promise((r) => { answer = r; }) as never);
     setup(plan());
@@ -204,6 +206,20 @@ describe('MyHome', () => {
     expect(api.getDayPlan).toHaveBeenCalledTimes(1); // the save's answer is the day
   });
 
+  it("the autosave line's Retry sends every failed save again", async () => {
+    setup(plan());
+    const input = (await screen.findByLabelText('Email outreach')) as HTMLInputElement;
+    vi.mocked(api.putDayProgress).mockRejectedValueOnce(new Error('boom'));
+    fireEvent.change(input, { target: { value: '31' } });
+    await act(async () => { vi.advanceTimersByTime(800); });
+    const line = await screen.findByText(/^Couldn't save/);
+    fireEvent.click(within(line).getByRole('button', { name: 'Retry' }));
+    await act(async () => {});
+    expect(api.putDayProgress).toHaveBeenCalledTimes(2);
+    expect(api.putDayProgress).toHaveBeenLastCalledWith('2026-11-18', { results: { r2: { done: false, value: 31 } } });
+    await waitFor(() => expect(screen.getByText('Saved')).toBeTruthy());
+  });
+
   it('shows a skeleton while loading and a retry on error', async () => {
     vi.mocked(api.getDayPlan).mockRejectedValue(new Error('boom'));
     cache = new Map();
@@ -216,7 +232,7 @@ describe('MyHome', () => {
     expect(await screen.findByText(/Couldn.t load today/)).toBeTruthy();
     vi.mocked(api.getDayPlan).mockResolvedValue(plan() as never);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect((await screen.findByRole('list', { name: 'Daily' })).textContent).toContain('138 of 200 · self 52 / 80 · bidder 86 / 120');
+    expect((await screen.findByRole('group', { name: 'Bids' })).textContent).toContain('138 of 200 (pace)self 52 / 80 · bidder 86 / 120');
   });
 
   it('has no chips and no update links', async () => {
@@ -257,12 +273,13 @@ describe('MyHome', () => {
     expect(screen.getByText('Weekly to-dos').parentElement?.textContent).toBe('Weekly to-dos · 0 of 2 done');
   });
 
-  it('with no to-dos: only the bid and interview rows, no "Weekly to-dos" heading and no empty list', async () => {
+  it('with no to-dos: only the bid and interview cards, no "Weekly to-dos" heading and no empty list', async () => {
     setup(plan({ items: [] }));
     await screen.findByRole('heading', { name: /^This week/ });
     expect(screen.queryByText(/to-dos/i)).toBeNull();
     expect(screen.queryByRole('list', { name: 'Weekly to-dos' })).toBeNull();
-    for (const list of screen.getAllByRole('list')) expect(list.children.length).toBeGreaterThan(0);
+    expect(screen.queryByRole('list', { name: 'Daily' })).toBeNull(); // no follow-up and no routine: no list at all
+    for (const list of screen.queryAllByRole('list')) expect(list.children.length).toBeGreaterThan(0);
     expect(head(/^Today/)).not.toMatch(/0 of 0/);
   });
 
@@ -542,6 +559,7 @@ describe("MyHome read-only: a teammate reading someone's Home", () => {
     const [round] = within(await screen.findByRole('list', { name: "Today's interviews" })).getAllByRole('listitem');
     expect(round.textContent).toContain('Globex');
     expect(within(round).queryByRole('button')).toBeNull(); // the round is theirs to answer
+    fireEvent.click(await screen.findByRole('button', { name: /^Waiting on them/ }));
     const pending = await screen.findByRole('list', { name: 'Interviews' });
     expect(pending.textContent).toContain('Acme');
     expect(within(pending).queryByRole('button')).toBeNull();
@@ -564,65 +582,72 @@ describe("MyHome as the admin's view of a person", () => {
     show(undefined, plan({ todayInterviews: [], interviewsMarked: { marked: 0, total: 0 } }));
     expect(await screen.findByRole('heading', { name: 'Today · Wed, Nov 18' })).toBeTruthy();
     expect(await screen.findByRole('checkbox', { name: 'I followed up with Acme' })).toBeTruthy();
-    expect(screen.queryByText(/Pending items/)).toBeNull(); // the follow-up was its only row
+    expect(screen.queryByText(/Waiting on/)).toBeNull(); // the follow-up was its only row
   });
 
-  it('a past day: read for that day and its week, read-only, with the follow-up back in Pending items and no result buttons', async () => {
+  it('a past day: read for that day and its week, read-only, with the follow-up back in Waiting on them and no result buttons', async () => {
     const ended = iv({ roundId: 'r-old', state: 'unmarked', status: 'scheduled', scheduledAt: '2026-11-10T16:00:00Z', endsAt: '2026-11-10T16:45:00Z' });
     show('2026-11-10', plan({ date: '2026-11-10', todayInterviews: [ended], interviewsMarked: { marked: 0, total: 1 } }));
     expect(await screen.findByRole('heading', { name: 'Tue, Nov 10' })).toBeTruthy();
     expect(api.getDayPlan).toHaveBeenCalledWith('2026-11-10', 'u2');
     expect(api.getDashboardWeek).toHaveBeenCalledWith({ today: '2026-11-18', userId: 'u2', weekOf: '2026-11-10' });
     expect(((await screen.findByLabelText('Bidder Management')) as HTMLInputElement).disabled).toBe(true);
-    const daily = screen.getByRole('list', { name: 'Daily' });
-    expect(within(daily).queryByRole('checkbox', { name: /I followed up/ })).toBeNull();
-    expect(within(daily).queryByRole('button', { name: 'Passed' })).toBeNull(); // the old round is listed, not answered here
-    expect(within(daily).getByText(/Acme/)).toBeTruthy();
-    const pending = await screen.findByRole('group', { name: /Pending items/ });
+    expect(screen.queryByRole('checkbox', { name: /I followed up/ })).toBeNull();
+    const rounds = screen.getByRole('list', { name: "Today's interviews" });
+    expect(within(rounds).queryByRole('button', { name: 'Passed' })).toBeNull(); // the old round is listed, not answered here
+    expect(within(rounds).getByText(/Acme/)).toBeTruthy();
+    const pending = await screen.findByRole('group', { name: /^Waiting on them/ });
+    fireEvent.click(within(pending).getAllByRole('button')[0]);
     expect(within(pending).getByText('Follow-up due')).toBeTruthy();
     expect(screen.getByRole('heading', { name: /^Week · / })).toBeTruthy();
   });
 });
 
-describe('MyHome: Bids and Interviews rows', () => {
+describe('MyHome: the Bids and Interviews cards', () => {
   const daily = () => screen.findByRole('list', { name: 'Daily' });
-  const rowOf = async (name: string) => within(await daily()).getByText(name).closest('li') as HTMLElement;
+  /** A card: Bids or Interviews, with its self-ticking box. */
+  const rowOf = async (name: 'Bids' | 'Interviews') => screen.findByRole('group', { name });
+  const regions = async () => {
+    fireEvent.click(within(await rowOf('Bids')).getByRole('button', { name: 'by location' }));
+    return screen.getByRole('table', { name: 'Bids by location' });
+  };
   const AUTO_BIDS = 'Bids target reached — ticks itself';
   const AUTO_INTERVIEWS = "Today's interviews all marked — ticks itself";
   const DONE = "All done for today. You're good to go.";
 
-  it('Bids under the target: total of target, self and bidder against theirs, a bar, the week, and an unticked box that cannot be ticked', async () => {
+  it('Bids under the target: total of the pace target, self and bidder against theirs, a bar, and an unticked box that says it ticks itself', async () => {
     setup(plan({ targets: { ...c, bidsSelf: 80, bidsBidder: 195 }, done: { ...c, bidsSelf: 38 }, bidsBidderAuto: 86 }));
     const row = await rowOf('Bids');
-    expect(row.textContent).toContain('124 of 275 · self 38 / 80 · bidder 86 / 195');
+    expect(row.textContent).toContain('Bids todayticks itself124 of 275 (pace)self 38 / 80 · bidder 86 / 195');
     expect(within(row).getByText('124').className).toContain('amber');
     const box = within(row).getByRole('checkbox', { name: AUTO_BIDS }) as HTMLInputElement;
     expect(box.checked).toBe(false);
     expect(box.disabled).toBe(true);
     expect(within(row).getByRole('progressbar').getAttribute('aria-valuenow')).toBe('45');
-    expect(await within(row).findByText('this week 914 of 2,000')).toBeTruthy();
+    expect(await within(await rowOf('Interviews')).findByText(/This week/)).toBeTruthy();
   });
 
   it('Bids ticks itself at the target', async () => {
     setup(plan({ targets: { ...c, bidsSelf: 100 }, done: { ...c, bidsSelf: 60 }, bidsBidderAuto: 45 }));
     const row = await rowOf('Bids');
-    expect(row.textContent).toContain('105 of 100 · self 60 / 100 · bidder 45');
+    expect(row.textContent).toContain('105 of 100 (pace)self 60 / 100 · bidder 45');
     expect(within(row).getByText('105').className).toContain('emerald');
     expect((within(row).getByRole('checkbox', { name: AUTO_BIDS }) as HTMLInputElement).checked).toBe(true);
   });
 
-  it('Bids without a target: the counts alone, no box: nothing to reach', async () => {
+  it('Bids without a target: the counts alone, no box and no "ticks itself": nothing to reach', async () => {
     setup(plan({ targets: { ...c } }));
     const row = await rowOf('Bids');
-    expect(row.textContent).toContain('138 · self 52 · bidder 86');
+    expect(row.textContent).toContain('138 · no targetself 52 · bidder 86');
     expect(row.textContent).not.toContain(' of 0');
+    expect(row.textContent).not.toContain('ticks itself');
     expect(within(row).queryByRole('checkbox')).toBeNull();
     expect(within(row).queryByRole('progressbar')).toBeNull();
   });
 
-  it("Bids use the day's totals when the server sends them", async () => {
+  it("Bids use the day's totals when the server sends them (the pace targets)", async () => {
     setup(plan({ bidsTotals: { self: 60, selfTarget: 50, bidder: 85, bidderTarget: null, total: 145, target: 150 } }));
-    expect((await rowOf('Bids')).textContent).toContain('145 of 150 · self 60 / 50 · bidder 85');
+    expect((await rowOf('Bids')).textContent).toContain('145 of 150 (pace)self 60 / 50 · bidder 85');
     expect((await rowOf('Bids')).textContent).not.toContain('approved'); // an older server: no split
   });
 
@@ -632,8 +657,7 @@ describe('MyHome: Bids and Interviews rows', () => {
       bidsByRegion: [{ region: 'US', self: 0, selfTarget: null, bidder: 107, bidderApproved: 95, bidderPending: 12, total: 107 }],
     }));
     expect((await rowOf('Bids')).textContent).toContain('bidder 107 / 200 (95 approved · 12 pending)');
-    const table = within(await daily()).getByRole('table', { name: 'Bids by location' });
-    expect(within(table).getAllByRole('row')[1].children[2].textContent).toBe('107 (95 ✓ · 12 pending)');
+    expect(within(await regions()).getAllByRole('row')[1].children[2].textContent).toBe('107 (95 ✓ · 12 pending)');
   });
 
   it('Bids split: nothing pending shows approved only; all pending keeps both; no bids no split', async () => {
@@ -647,21 +671,25 @@ describe('MyHome: Bids and Interviews rows', () => {
     expect((await rowOf('Bids')).textContent).not.toContain('approved');
   });
 
-  it('the week numbers fall back to the whole-week count on an older server, and leave out a target that is not set', async () => {
+  it('the week line: bids and interviews against the week, falling back to the whole-week count on an older server', async () => {
+    setup(plan());
+    expect((await within(await rowOf('Interviews')).findByText(/This week/)).textContent).toBe('This week 914 of 2,000 bids · 3 of 4 interviews · 4 days left');
+    cleanup();
     const w = week();
     vi.mocked(api.getDashboardWeek).mockResolvedValue(week({
       bids: { ...w.bids, week: undefined, byDay: undefined }, interviews: { ...w.interviews, target: null, rounds: undefined },
     }) as never);
     setup(plan({ todayInterviews: [], interviewsMarked: { marked: 0, total: 0 } }));
-    expect(await within(await rowOf('Bids')).findByText('this week 934 of 2,100')).toBeTruthy();
-    expect(within(await rowOf('Interviews')).getByText('this week 3')).toBeTruthy();
+    expect((await within(await rowOf('Interviews')).findByText(/This week/)).textContent).toBe('This week 934 of 2,100 bids · 3 interviews · 4 days left');
     expect(screen.queryByRole('table')).toBeNull(); // no days: no week table
   });
 
-  it('the location table shows whenever the day has a location', async () => {
+  it('the location table opens from the bids card whenever the day has a location', async () => {
     const us = { region: 'US', self: 60, selfTarget: 50, bidder: 85, total: 145 };
     setup(plan({ bidsByRegion: [us, { region: 'EU', self: 22, selfTarget: 30, bidder: 35, total: 57 }, { region: 'Latam', self: 10, selfTarget: null, bidder: 0, total: 10 }] }));
-    const table = within(await daily()).getByRole('table', { name: 'Bids by location' });
+    expect(screen.queryByRole('table', { name: 'Bids by location' })).toBeNull(); // folded at first
+    const table = await regions();
+    expect(within(await rowOf('Bids')).getByRole('button', { name: 'by location' }).getAttribute('aria-expanded')).toBe('true');
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Location', 'Self', 'Bidder', 'Total']);
     expect(within(table).getAllByRole('row').slice(1).map((r) => [...r.children].map((x) => x.textContent))).toEqual([
       ['US', '60 / 50', '85', '145'], ['EU', '22 / 30', '35', '57'], ['Latam', '10', '0', '10'],
@@ -669,20 +697,19 @@ describe('MyHome: Bids and Interviews rows', () => {
     expect(within(table).getByText('22 / 30').className).toContain('amber');
     expect(within(table).getByText('60 / 50').className).not.toContain('amber');
     cleanup();
-    setup(plan({ bidsByRegion: [us] })); // one location: still shown
-    expect(within(within(await daily()).getByRole('table', { name: 'Bids by location' })).getAllByRole('row')).toHaveLength(2);
+    setup(plan({ bidsByRegion: [us] })); // one location: still there
+    expect(within(await regions()).getAllByRole('row')).toHaveLength(2);
     cleanup();
     setup(plan({ bidsByRegion: [] }));
-    await daily();
-    expect(screen.queryByRole('table', { name: 'Bids by location' })).toBeNull();
+    expect(within(await rowOf('Bids')).queryByRole('button', { name: 'by location' })).toBeNull();
   });
 
-  it('Interviews with none today: says so, with no box, and the week against what is planned', async () => {
+  it('Interviews with none today: says so, with no box', async () => {
     setup(plan({ todayInterviews: [], interviewsMarked: { marked: 0, total: 0 } }));
     const row = await rowOf('Interviews');
-    expect(row.textContent).toContain('none today · self 0 · caller 0');
+    expect(row.textContent).toContain('Interviews todaynone today');
+    expect(row.textContent).not.toContain('ticks itself');
     expect(within(row).queryByRole('checkbox')).toBeNull();
-    expect(await within(row).findByText('this week 3 of 4 planned')).toBeTruthy();
   });
 
   it('Interviews partly marked: unticked, with who takes them', async () => {
@@ -691,7 +718,7 @@ describe('MyHome: Bids and Interviews rows', () => {
       interviewsMarked: { marked: 1, total: 2 },
     }));
     const row = await rowOf('Interviews');
-    expect(row.textContent).toContain('1 of 2 marked · self 1 · caller 1');
+    expect(row.textContent).toContain('1 of 2 markedself 1 · caller 1');
     const box = within(row).getByRole('checkbox', { name: AUTO_INTERVIEWS }) as HTMLInputElement;
     expect(box.checked).toBe(false);
     expect(box.disabled).toBe(true);
@@ -700,7 +727,7 @@ describe('MyHome: Bids and Interviews rows', () => {
   it('Interviews all marked: ticked', async () => {
     setup(plan({ todayInterviews: [iv(), iv({ roundId: 'r-b', state: 'passed', status: 'passed' })], interviewsMarked: { marked: 2, total: 2 } }));
     const row = await rowOf('Interviews');
-    expect(row.textContent).toContain('2 of 2 marked · self 2 · caller 0');
+    expect(row.textContent).toContain('2 of 2 markedself 2 · caller 0');
     expect((within(row).getByRole('checkbox', { name: AUTO_INTERVIEWS }) as HTMLInputElement).checked).toBe(true);
   });
 
@@ -768,13 +795,18 @@ describe('MyHome: Bids and Interviews rows', () => {
     expect(screen.queryByRole('link', { name: 'Set weekly goals' })).toBeNull();
   });
 
-  it("the week's notes are the last row of the day list, with no box and not counted", async () => {
+  it("the week's goals are the last row of Today, after its list, with no box and not counted", async () => {
     vi.mocked(api.getWeekPlan).mockResolvedValue({ weekStart: '2026-11-16', recapNotes: 'US roles first', days: [] } as never);
-    setup(plan({ items: [] }));
+    setup(plan());
     const note = await screen.findByText('US roles first');
     const daily = screen.getByRole('list', { name: 'Daily' });
-    expect(daily.lastElementChild?.contains(note)).toBe(true);
-    expect(within(daily.lastElementChild as HTMLElement).queryByRole('checkbox')).toBeNull();
+    expect(daily.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(daily.contains(note)).toBe(false);
+    const goals = screen.getByRole('list', { name: 'Goals this week' }).parentElement?.parentElement as HTMLElement;
+    expect(within(goals).queryByRole('checkbox')).toBeNull();
+    cleanup();
+    setup(plan({ items: [] }));
+    await screen.findByText('US roles first');
     expect(head(/^Today/)).toBe('Today · Wed, Nov 180 of 1 done · 1 to go'); // the bids
   });
 
@@ -803,7 +835,7 @@ describe('MyHome: Bids and Interviews rows', () => {
   it('an old response without the interviews fields still shows the count it has, with no box', async () => {
     setup(plan());
     const row = await rowOf('Interviews');
-    expect(row.textContent).toContain('2 of 2');
+    expect(row.textContent).toContain('Interviews today2 of 2');
     expect(row.textContent).not.toContain('marked');
     expect(within(row).queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('list', { name: "Today's interviews" })).toBeNull();
@@ -952,7 +984,7 @@ describe("MyHome: today's interviews", () => {
   });
 });
 
-describe('MyHome: Pending items and Follow up', () => {
+describe('MyHome: Waiting on you and Follow up', () => {
   const round = (o: object = {}) => ({
     interviewId: 'iv1', roundId: 'r1', companyName: 'Acme', profileName: 'John D', ownerId: 'me', ownerName: 'Me',
     stage: 'intro', status: 'completed', scheduledAt: '2026-11-10T15:00:00Z', endsAt: '2026-11-10T16:00:00Z', need: 'follow_up', ...o,
@@ -960,29 +992,37 @@ describe('MyHome: Pending items and Follow up', () => {
   const outcome = (n: number) => round({ interviewId: `o${n}`, roundId: `o${n}`, companyName: `Out ${n}`, status: 'scheduled', need: 'outcome' });
   const waiting = (interviews: object[], rest: object = {}) =>
     vi.mocked(api.getDashboardPending).mockResolvedValue({ interviews, profiles: [], bidders: [], counts: {}, ...rest } as never);
-  const block = () => screen.findByRole('group', { name: /Pending items/ });
+  /** Waiting on you, opened (it is folded at first). */
+  const block = async () => {
+    const box = await screen.findByRole('group', { name: /^Waiting on you/ });
+    const fold = within(box).getAllByRole('button')[0];
+    if (fold.getAttribute('aria-expanded') === 'false') fireEvent.click(fold);
+    return box;
+  };
   const tickOf = (company: string) => screen.findByRole('checkbox', { name: `I followed up with ${company}` }) as Promise<HTMLInputElement>;
 
-  it('Pending items is hidden when nothing waits, and there is no Follow up row', async () => {
+  it('Waiting on you is hidden when nothing waits, and there is no Follow up row', async () => {
     setup(plan());
     await screen.findByLabelText('Bidder Management');
     await waitFor(() => expect(api.getDashboardPending).toHaveBeenCalledWith(undefined));
     await act(async () => {});
-    expect(screen.queryByText(/Pending items|Follow up/)).toBeNull();
+    expect(screen.queryByText(/Waiting on you|Follow up/)).toBeNull();
   });
 
-  it('Pending items is its own block above Today, open; the follow-ups are rows of Today with a box', async () => {
+  it('Waiting on you is its own block under Today, folded with its counts; the follow-ups are rows of Today with a box', async () => {
     waiting([round(), round({ interviewId: 'iv2', roundId: 'r2', companyName: 'Initech', stage: 'final' }), outcome(1)], {
       profiles: [{ accountId: 'a2', name: 'Theo Deng', kind: 'no_bids', idleDays: 21, capped: false, bids: null, tailorScore: null }],
       bidders: [{ bidderId: 'b1', name: 'Ali', kind: 'not_bidding', days: 2, recent: null, before: null }],
     });
     setup(plan());
-    const box = await block();
+    const box = await screen.findByRole('group', { name: /^Waiting on you/ });
     const today = screen.getByRole('heading', { name: /^Today/ });
-    expect(today.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(today.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // Today first
     expect(box.contains(today) || today.closest('section')?.contains(box)).toBe(false);
-    const fold = within(box).getByRole('button', { name: 'Pending items 1 not marked' });
-    expect(fold.getAttribute('aria-expanded')).toBe('true');
+    const fold = within(box).getByRole('button', { name: 'Waiting on you 1 not marked' });
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(within(box).getByText('1 interview · 1 profile · 1 bidder')).toBeTruthy();
+    fireEvent.click(fold);
     expect(within(box).getAllByRole('list').map((l) => l.getAttribute('aria-label'))).toEqual(['Interviews', 'Profiles', 'Bidders']);
     expect(box.textContent).not.toContain('Acme');
 
@@ -998,7 +1038,7 @@ describe('MyHome: Pending items and Follow up', () => {
     expect(head(/^Today/)).toBe('Today · Wed, Nov 180 of 5 done · 5 to go');
   });
 
-  it("Pending items does not repeat today's unmarked rounds: they are answered in the Today list", async () => {
+  it("Waiting on you does not repeat today's unmarked rounds: they are answered in Today", async () => {
     waiting([round(), outcome(1), outcome(2)]);
     setup(plan({
       todayInterviews: [iv({ interviewId: 'o1', roundId: 'o1', state: 'unmarked', status: 'scheduled' })],
