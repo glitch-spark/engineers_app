@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useSWRConfig, type Key } from 'swr';
 import * as api from '../../api/endpoints';
 import type { StandupMark, WeekPlan, WeekStandup as Posted } from '../../api/endpoints';
@@ -74,7 +74,7 @@ function Scores({ week, done, total }: { week: WeekPlan; done: number; total: nu
       )}
       {total > 0 && (
         <div className={card}>
-          <Metric label="My goals" done={done} target={total} />
+          <Metric label="My goals" done={done} target={total} status={done >= total ? 'All done ✓' : `${done} of ${total} done`} />
         </div>
       )}
     </div>
@@ -105,7 +105,14 @@ export default function WeekStandup({ week, weekKey, today, readOnly = false }: 
   const [error, setError] = useState<unknown>(null);
   const formOpen = !readOnly && opened && (!standup || editing);
   const dirty = formOpen && snapshot(form, goals) !== snapshot(fromPosted(standup), goals);
-  useUnsavedGuard(dirty);
+  // `query`: a week or person step only changes the query string, and remounts this form through its key.
+  useUnsavedGuard(dirty, { query: true });
+  // After a post (or Cancel) the submit button is gone: focus goes to Edit.
+  const editRef = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (refocus.current && editRef.current) { editRef.current.focus(); refocus.current = false; }
+  });
 
   const { run, pending } = useAsyncAction(async () => {
     setError(null);
@@ -123,6 +130,7 @@ export default function WeekStandup({ week, weekKey, today, readOnly = false }: 
     onSuccess: (plan) => {
       void mutate(weekKey, plan, { revalidate: false });
       void mutate(['team-report', week.weekStart]);
+      refocus.current = true;
       setEditing(false);
     },
   });
@@ -145,15 +153,15 @@ export default function WeekStandup({ week, weekKey, today, readOnly = false }: 
     const done = standup.goals.filter((g) => g.mark === 'done').length;
     return (
       <Section
-        badge={<><span className="badge-success">Posted {postedAt(standup.submittedAt)}</span>{standup.late && <span className="badge-warning">Late</span>}</>}
-        action={!readOnly && <Button variant="outline" size="sm" onClick={() => { setForm(fromPosted(standup)); setEditing(true); }}>Edit</Button>}
+        badge={<PostedBadges standup={standup} />}
+        action={!readOnly && <Button ref={editRef} variant="outline" size="sm" onClick={() => { setForm(fromPosted(standup)); setEditing(true); }}>Edit</Button>}
       >
         <div className="space-y-4">
           <Scores week={week} done={done} total={standup.goals.length} />
           {standup.goals.length > 0 && (
             <ul aria-label="Goals of the week" className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
-              {standup.goals.map((g) => (
-                <li key={g.text} className="flex items-start gap-2.5 px-3 py-2.5">
+              {standup.goals.map((g, i) => (
+                <li key={i} className="flex items-start gap-2.5 px-3 py-2.5">
                   <MarkIcon mark={g.mark} />
                   <div className="min-w-0">
                     <div className={`break-words text-sm ${g.mark === 'done' ? 'text-muted line-through' : 'text-strong'}`}>{g.text}</div>
@@ -174,7 +182,7 @@ export default function WeekStandup({ week, weekKey, today, readOnly = false }: 
   const markedDone = goals.filter((g) => form.marks[g] === 'done').length;
   const patch = (p: Partial<Form>) => setForm((f) => ({ ...f, ...p }));
   const badge = standup
-    ? <span className="badge-success">Posted {postedAt(standup.submittedAt)}</span>
+    ? <PostedBadges standup={standup} />
     : today > saturday ? <span className="badge-warning">Late</span> : <span className="badge-info">Due Sat 6 PM</span>;
 
   return (
@@ -187,7 +195,7 @@ export default function WeekStandup({ week, weekKey, today, readOnly = false }: 
           {goals.map((g, i) => {
             const m = form.marks[g];
             return (
-              <fieldset key={g} className="rounded-lg border border-zinc-200 p-2.5 dark:border-zinc-800">
+              <fieldset key={i} className="rounded-lg border border-zinc-200 p-2.5 dark:border-zinc-800">
                 <legend className="sr-only">{g}</legend>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span aria-hidden className="flex min-w-0 max-w-full items-start gap-2.5 text-sm text-strong">
@@ -228,7 +236,7 @@ export default function WeekStandup({ week, weekKey, today, readOnly = false }: 
         {error != null && <InlineError title="Couldn't post the week standup" error={error} />}
         <div className="flex flex-wrap items-center justify-end gap-3">
           {unmarked > 0 && <span id={hint} className="text-xs text-muted">Mark {unmarked} more goal{unmarked > 1 ? 's' : ''} to post</span>}
-          {standup && <Button variant="outline" disabled={pending} onClick={() => { setEditing(false); setError(null); }}>Cancel</Button>}
+          {standup && <Button variant="outline" disabled={pending} onClick={() => { refocus.current = true; setEditing(false); setError(null); }}>Cancel</Button>}
           <Button type="submit" busy={pending} busyLabel={standup ? 'Saving…' : 'Posting…'} disabled={unmarked > 0} aria-describedby={unmarked > 0 ? hint : undefined}>
             {standup ? 'Save changes' : 'Post week standup'}
           </Button>
@@ -236,6 +244,10 @@ export default function WeekStandup({ week, weekKey, today, readOnly = false }: 
       </form>
     </Section>
   );
+}
+
+function PostedBadges({ standup }: { standup: Posted }) {
+  return <><span className="badge-success">Posted {postedAt(standup.submittedAt)}</span>{standup.late && <span className="badge-warning">Late</span>}</>;
 }
 
 function Section({ badge, action, children }: { badge?: React.ReactNode; action?: React.ReactNode; children: React.ReactNode }) {

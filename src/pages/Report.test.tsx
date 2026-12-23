@@ -588,6 +588,20 @@ describe('Report week standup', () => {
   });
 });
 
+describe('Report week standup guard', () => {
+  it('a marked goal is not lost to a week step without asking', async () => {
+    vi.setSystemTime(new Date('2026-12-26T20:00:00Z')); // Saturday 2 PM in Chicago
+    serve({ recapNotes: 'Ship it', standup: null });
+    open('/plans');
+    fireEvent.click(within(await screen.findByRole('group', { name: 'Ship it' })).getByLabelText('Done'));
+    const before = query();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous week' }));
+    await answer('Cancel');
+    expect(query()).toEqual(before);
+    expect((within(screen.getByRole('group', { name: 'Ship it' })).getByLabelText('Done') as HTMLInputElement).checked).toBe(true);
+  });
+});
+
 describe('Report week note', () => {
   it('is on Mine, saves on blur, and a note left unsaved asks before leaving', async () => {
     serve({ recapNotes: 'Old' });

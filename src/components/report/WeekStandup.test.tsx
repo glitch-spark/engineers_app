@@ -122,7 +122,6 @@ describe('WeekStandup', () => {
     expect(screen.getByText('Did caching, not sharding')).toBeTruthy();
     expect(screen.getByText('Finish the Globex take-home').className).toMatch(/line-through/);
     expect(screen.getByText('Busy week')).toBeTruthy();
-    expect(screen.getByText('2 to go')).toBeTruthy();
     expect(screen.queryByRole('group')).toBeNull();
   });
 
@@ -141,6 +140,33 @@ describe('WeekStandup', () => {
     fireEvent.click(postButton());
     await waitFor(() => expect(put).toHaveBeenCalled());
     expect(put.mock.calls[0][1].goals[1]).toEqual({ text: 'Prep system design', mark: 'done' });
+  });
+
+  it('the goals card reads "N of M done", and "All done ✓" when every goal is', () => {
+    show({ standup: POSTED });
+    expect(screen.getByText('1 of 3 done')).toBeTruthy();
+    cleanup();
+    show({ standup: { ...POSTED, goals: POSTED.goals.map((g) => ({ ...g, mark: 'done' as const })) } });
+    expect(screen.getByText('All done ✓')).toBeTruthy();
+  });
+
+  it('after a post focus moves to Edit', async () => {
+    const { rerender } = show({ recapNotes: '' });
+    fireEvent.click(postButton());
+    await waitFor(() => expect(put).toHaveBeenCalled());
+    // The week read is replaced by the answer (what the page's SWR cache does).
+    rerender(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <WeekStandup week={plan({ recapNotes: '', standup: { ...POSTED, goals: [] } })} weekKey={['week-plan', WEEK, 'me']} today={SATURDAY} />
+      </SWRConfig>,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' })));
+  });
+
+  it('keeps the Late badge while editing a late post', () => {
+    show({ standup: { ...POSTED, late: true } });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByText('Late')).toBeTruthy();
   });
 
   it('Cancel leaves edit mode', () => {

@@ -194,6 +194,17 @@ describe('TeamTable', () => {
       expect(within(items[1]).getByRole('img', { name: 'Not done' })).toBeTruthy();
     });
 
+    it('lists the current note lines: a line added after the post has no icon, a deleted one is gone', async () => {
+      show([alice({ recapNotes: 'Lighter on Friday\nAdded later', standupGoals: [
+        { text: 'Lighter on Friday', mark: 'partly' }, { text: 'Deleted since', mark: 'done' },
+      ] })]);
+      fireEvent.click(await screen.findByRole('button', { name: 'Show goals of Alice' }));
+      const items = screen.getAllByRole('listitem');
+      expect(items.map((l) => l.textContent)).toEqual(['Lighter on Friday', 'Added later']);
+      expect(within(items[0]).getByRole('img', { name: 'Partly done' })).toBeTruthy();
+      expect(within(items[1]).queryByRole('img')).toBeNull();
+    });
+
     it('"Show all goals" expands every note, "Hide goals" closes them', async () => {
       noted();
       const all = await screen.findByRole('button', { name: 'Show all goals' });

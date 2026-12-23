@@ -20,8 +20,8 @@ const TONE: Record<Tone, { bar: string; text: string }> = {
 };
 
 /** A number against its target: value, bar and status text. The bar is decoration: the numbers and status are already text. */
-export default function Metric({ label, done, target, closed, future, extra, big }: {
-  label?: string; done: number; target: number; closed?: boolean; future?: boolean; extra?: ReactNode; big?: boolean;
+export default function Metric({ label, done, target, closed, future, extra, big, status }: {
+  label?: string; /** Replaces the status text; the tone and bar stay. */ status?: string; done: number; target: number; closed?: boolean; future?: boolean; extra?: ReactNode; big?: boolean;
 }) {
   const s = metricStatus(done, target, { closed, future });
   const ratio = future || !target ? 0 : Math.min(done / target, 1);
@@ -44,7 +44,7 @@ export default function Metric({ label, done, target, closed, future, extra, big
         </div>
       )}
       <div className="flex min-h-4 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-        <span className={TONE[s.tone].text}>{s.text}</span>{extra}
+        <span className={TONE[s.tone].text}>{status ?? s.text}</span>{extra}
       </div>
     </div>
   );

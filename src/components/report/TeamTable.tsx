@@ -138,12 +138,15 @@ export default function TeamTable({ week, onOpenUser, canEdit, onEdit, editRef }
                       <td colSpan={COLS} className="bg-zinc-50/70 px-4 pb-3 pt-2.5 dark:bg-zinc-950/40">
                         {user.standupGoals ? (
                           <ul aria-label={`Week goals of ${user.name || user.email}`} className="space-y-1.5 text-sm text-strong">
-                            {user.standupGoals.map((g) => (
-                              <li key={g.text} className="flex items-start gap-2.5">
-                                <MarkIcon mark={g.mark} />
-                                <span className="min-w-0 break-words">{g.text}</span>
-                              </li>
-                            ))}
+                            {notes.map((text, i) => {
+                              const mark = user.standupGoals?.find((g) => g.text === text)?.mark;
+                              return (
+                                <li key={i} className="flex items-start gap-2.5">
+                                  {mark ? <MarkIcon mark={mark} /> : <span aria-hidden className="h-5 w-5 shrink-0" />}
+                                  <span className="min-w-0 break-words">{text}</span>
+                                </li>
+                              );
+                            })}
                           </ul>
                         ) : (
                           <BulletList text={user.recapNotes} label={`Week goals of ${user.name || user.email}`} />
