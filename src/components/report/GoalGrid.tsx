@@ -12,7 +12,9 @@ import { SkeletonTable } from '../LoadingSpinner';
 import Modal from '../Modal';
 import { EmptyState, ErrorState } from '../states';
 import { useUnsavedGuard } from '../LeaveGuard';
-import { NUMBER_FIELD } from './WeekTable';
+
+/** A number input without spinners, its digits right-aligned. */
+const NUMBER_FIELD = 'w-24 text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 
 /** What the admin types per person, as text so a half-typed number stays on screen. */
 type Row = Record<Field, string>;
@@ -43,11 +45,6 @@ function toRow(u: TeamWeekUser, r: Row): TeamWeekRowIn {
   if (sat !== was.saturday || (was.evenSat && weekday !== was.weekday)) row.satGoal = { bidsSelf: sat, bidsBidder: u.satGoal?.bidsBidder ?? null };
   return row;
 }
-
-const planText = (u: TeamWeekUser) =>
-  !u.goal.bidsSelf && !u.goal.bidsBidder && !u.goal.interviewsSelf ? '—'
-    : u.plannedDays >= 6 ? 'All six days planned'
-      : u.plannedDays > 0 ? `${u.plannedDays} of 6 days planned` : 'No days planned yet';
 
 const TD = 'px-3 py-2 align-middle';
 const PIN = 'sticky left-0 z-10 bg-white dark:bg-zinc-950';
@@ -234,7 +231,6 @@ export default function GoalGrid({ week, onDirtyChange, onCancel, onSaved }: {
                   </th>
                 ))}
                 <th scope="col" className="px-3 py-2 text-right font-medium">All own bids</th>
-                <th scope="col" className="px-3 py-2 text-left font-medium">Their plan</th>
               </tr>
             </thead>
             <tbody>
@@ -270,7 +266,6 @@ export default function GoalGrid({ week, onDirtyChange, onCancel, onSaved }: {
                       );
                     })}
                     <td className={`${TD} text-right text-strong`}>{fmt(num(r.weekday) + num(r.sat))}</td>
-                    <td className={`${TD} whitespace-nowrap text-muted`}>{planText(u)}</td>
                   </tr>
                 );
               })}
@@ -280,13 +275,12 @@ export default function GoalGrid({ week, onDirtyChange, onCancel, onSaved }: {
                 <th scope="row" className={`${TD} ${PIN} px-4 text-left text-strong`}>Team</th>
                 {COLS.map((c) => <td key={c.field} className={`${TD} text-right text-strong`}>{fmt(totals(c.field))}</td>)}
                 <td className={`${TD} text-right text-strong`}>{fmt(totals('weekday') + totals('sat'))}</td>
-                <td className={TD} />
               </tr>
             </tfoot>
           </table>
         </div>
       </fieldset>
-      <p className="text-xs text-muted">Amber numbers changed since last week. Each person splits their own week into days.</p>
+      <p className="text-xs text-muted">Amber numbers changed since last week.</p>
 
       <Modal
         open={!!bulk}

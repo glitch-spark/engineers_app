@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import useSWR, { useSWRConfig } from 'swr';
+import useSWR from 'swr';
 import PageHeader from '../components/PageHeader';
-import DayStrip from '../components/report/DayStrip';
+import DayRail from '../components/report/DayRail';
 import GoalGrid from '../components/report/GoalGrid';
-import MyWeek from '../components/report/MyWeek';
 import StandupPanel from '../components/report/StandupPanel';
-import TeamStandups from '../components/report/TeamStandups';
 import TeamTable from '../components/report/TeamTable';
+import WeekNote from '../components/report/WeekNote';
+import WeekStandup from '../components/report/WeekStandup';
 import WeekGoalStrip from '../components/report/WeekGoalStrip';
 import WeekStepper from '../components/WeekStepper';
 import { SAVED, useUnsavedGuard } from '../components/LeaveGuard';
@@ -16,29 +16,35 @@ import { inertWhile } from '../lib/motion';
 import { useAuth } from '../auth/useAuth';
 import * as api from '../api/endpoints';
 import { parseDateParam, weekLabel } from '../lib/reportWeek';
-import { PLAN_KEYS, planView } from '../lib/planView';
-import { dayStatus, STATUS_LABEL, standupClock, useStandupClock } from '../lib/standup';
+import { planView } from '../lib/planView';
+import { dayStatus, standupClock, useStandupClock } from '../lib/standup';
 import { addDays, dayDate, mondayOf } from '../lib/week';
-import { weekDates } from '../lib/weekSplit';
+import { interviewsOf, weekDates } from '../lib/weekSplit';
 import { useTeamLookup } from '../lib/useFirstTeamMember';
 import { useDataFor } from '../lib/useDataFor';
 
 /** Query parameters to change; null takes one out. */
 type Patch = Record<string, string | null>;
 
-/** Plans: the week's goals and plan (Weekly) and the standups (Daily), for one person or the team. The URL says which. */
+/** Plans, one page: a person's week goals, their days and the picked day's standup; or the team's week. The URL says which. */
 export default function ReportPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const [params] = useSearchParams();
   const { key, search: query } = useLocation();
   const navigate = useNavigate();
-  const { mutate } = useSWRConfig();
   const clock = useStandupClock();
 
   // Whichever form is open reports here: every change of the URL then asks first, Back and links included.
   const [dirty, setDirty] = useState(false);
-  useUnsavedGuard(dirty, { query: true });
+  // The week note reports apart: both would overwrite one flag. Only the guard reads it; the standup's own uses of `dirty`
+  // (below) stay about the standup form.
+  const [noteDirty, setNoteDirty] = useState(false);
+  const [noteFailed, setNoteFailed] = useState(false);
+  // The note saves by itself, also when its week is left (unmount flush), so an in-app move never needs asking while a
+  // save is pending or in flight; only a failed save can lose text. Closing the tab or leaving the route always asks.
+  useUnsavedGuard(dirty || noteFailed, { query: true });
+  useUnsavedGuard(noteDirty);
 
   // The date a URL without a week or day stands for. Read on every move, never at midnight, nor when a link leads to the
   // URL already shown (which asks nothing): that would switch the day or week under someone typing.
@@ -52,15 +58,14 @@ export default function ReportPage() {
   const thisWeek = mondayOf(clock.today);
   const view = params.get('view');
   // Everyone reads the team's pages; only owners write (admins have no plan of their own and write none).
-  const { viewUser, readOnly, teamView, tab } = planView({
-    isAdmin, userId: user?.id, user: params.get('user'), view, tab: params.get('tab'), day: dayParam,
-  });
+  const { viewUser, readOnly, teamView } = planView({ isAdmin, userId: user?.id, user: params.get('user'), view });
   const setup = isAdmin && teamView && view === 'setup';
 
   const search = (patch: Patch) => {
     const next = new URLSearchParams(params);
-    // The shown tab and week are written out: a move must not fall back on another week once midnight has passed.
-    for (const [name, value] of Object.entries({ tab: tab === 'daily' ? tab : null, week, ...patch })) {
+    // The shown week is written out: a move must not fall back on another week once midnight has passed. The old
+    // Weekly / Daily `tab` goes.
+    for (const [name, value] of Object.entries({ tab: null, week, ...patch })) {
       if (value) next.set(name, value);
       else next.delete(name);
     }
@@ -73,10 +78,7 @@ export default function ReportPage() {
     'aria-current': current ? 'page' as const : undefined,
   });
   const goWeek = (to: string) => go({ week: to, day: null });
-  const openDay = (date: string) => go({ tab: 'daily', day: date });
-  // Switching tabs keeps the week, the person and Mine / Team, but not the goal inputs.
-  const tabLink = (to: 'weekly' | 'daily') =>
-    linkTo({ tab: to === 'daily' ? to : null, day: null, ...(setup ? { view: null } : {}) }, to === tab);
+  const openDay = (date: string) => go({ day: date });
 
   // A move can take the focused control away: back from the goal inputs focus goes to the button that opened them,
   // else to the page (as after a dialog).
@@ -99,41 +101,75 @@ export default function ReportPage() {
   // After a failed step to another week or person SWR still holds the previous one's data: not the asked answer.
   const weekCurrent = useDataFor(weekKey, weekQuery.data);
 
-  const saveWeek = async (body: api.MyWeekInput) => {
-    await api.putWeekPlan(week, body);
-    void mutate((k) => Array.isArray(k) && PLAN_KEYS.includes(k[0]));
-  };
-
   // The names for "Viewing <name>", for everyone (staff open teammates' pages too).
   const { data: usersData } = useTeamLookup();
   const viewedName = usersData?.users.find((u) => u._id === viewUser);
 
-  /** One person's days with their standup status; no status until the asked week is in. */
-  const personDays = () => {
-    const days = weekCurrent ? weekQuery.data?.days : undefined;
-    const sunday = addDays(week, 6);
-    const dates = weekDates(week);
-    if (day === sunday || days?.some((d) => d.date === sunday)) dates.push(sunday);
+  /** A week's days on the rail: Mon-Sat, and Sunday when it is the asked day or has an entry. */
+  const railDays = (plan: api.WeekPlan) => {
+    const sunday = addDays(plan.weekStart, 6);
+    const dates = weekDates(plan.weekStart);
+    if (day === sunday || plan.days.some((d) => d.date === sunday)) dates.push(sunday);
     return dates.map((date) => {
-      const entry = days?.find((d) => d.date === date);
-      const status = days ? dayStatus({ date, submitted: !!entry?.submitted, late: !!entry?.late }, clock) : null;
-      return { date, note: status ? STATUS_LABEL[status] : '' };
+      const entry = plan.days.find((d) => d.date === date);
+      return {
+        date,
+        done: entry?.done.bidsSelf ?? 0,
+        pace: entry?.pace ?? 0,
+        interviews: entry ? interviewsOf(entry.done) : 0,
+        missed: dayStatus({ date, submitted: !!entry?.submitted, late: !!entry?.late }, clock) === 'missed',
+      };
     });
   };
 
-  // The forms are keyed on the query, as that is what the leave question guards: what was given up is gone at once, also
-  // when the new URL shows the same week or day.
-  const daily = () => (teamView ? <TeamStandups date={day} onSelectDay={openDay} /> : (
-    <>
-      <DayStrip days={personDays()} selected={day} onSelect={openDay} />
-      {weekQuery.error && (!weekQuery.data || !weekCurrent) && (
-        <InlineError title="Couldn't load this week's standups" error={weekQuery.error} onRetry={() => void weekQuery.mutate()} retrying={weekQuery.isValidating} />
-      )}
-      <StandupPanel key={query} date={day} userId={viewUser} readOnly={readOnly} onDirtyChange={setDirty} />
-    </>
-  ));
+  /** The goals and the days come from the week's read, so they load and fail together. */
+  const weekPart = () => {
+    if (weekQuery.error && (!weekQuery.data || !weekCurrent)) {
+      return <ErrorState title="Couldn't load this week" error={weekQuery.error} onRetry={() => void weekQuery.mutate()} retrying={weekQuery.isValidating} />;
+    }
+    if (!weekQuery.data) {
+      return (
+        <div className="space-y-4" aria-busy="true">
+          <span role="status" className="sr-only">Loading the week…</span>
+          <div aria-hidden="true" className="panel space-y-3 p-4">
+            <div className="skeleton h-5 w-32 animate-pulse" />
+            {Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton h-8 w-full animate-pulse" />)}
+          </div>
+          <div aria-hidden="true" className="grid grid-cols-3 gap-2 md:grid-cols-6">
+            {Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton h-20 animate-pulse rounded-lg" />)}
+          </div>
+        </div>
+      );
+    }
+    // A week step keeps the shown week, its days included, on screen (dimmed, inert) until the next one is in.
+    return (
+      <div className="refresh-region space-y-4" aria-busy={weekStale || undefined} {...inertWhile(weekStale)}>
+        {weekQuery.error && (
+          <InlineError title="Couldn't refresh this week" error={weekQuery.error} onRetry={() => void weekQuery.mutate()} retrying={weekQuery.isValidating} />
+        )}
+        <WeekGoalStrip week={weekQuery.data} today={clock.today}>
+          {/* Keyed on the week and person, and only once that week is in: a step keeps the old week's data on screen meanwhile. */}
+          {weekCurrent && <WeekNote
+            key={`${week} ${who}`}
+            week={week}
+            weekKey={weekKey}
+            text={weekQuery.data.recapNotes}
+            readOnly={!!viewUser}
+            onDirtyChange={(d, failed = false) => { setNoteDirty(d); setNoteFailed(d && failed); }}
+          />}
+          {/* Under the note, only for the week that is shown: the old week's goals are never editable under a new week. */}
+          {weekCurrent && (
+            <div className="mt-4 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+              <WeekStandup key={`${week} ${who}`} week={weekQuery.data} weekKey={weekKey} today={clock.today} readOnly={!!viewUser} />
+            </div>
+          )}
+        </WeekGoalStrip>
+        <DayRail days={railDays(weekQuery.data)} today={clock.today} selected={day} onSelect={openDay} />
+      </div>
+    );
+  };
 
-  const weekly = () => {
+  const content = () => {
     if (setup) {
       return (
         <GoalGrid
@@ -157,43 +193,21 @@ export default function ReportPage() {
         />
       );
     }
-    if (weekQuery.error && (!weekQuery.data || !weekCurrent)) {
-      return <ErrorState title="Couldn't load this week" error={weekQuery.error} onRetry={() => void weekQuery.mutate()} retrying={weekQuery.isValidating} />;
-    }
-    if (!weekQuery.data) {
-      return (
-        <div className="panel space-y-3 p-4" aria-busy="true">
-          <span role="status" className="sr-only">Loading the week plan…</span>
-          <div aria-hidden="true" className="flex items-center gap-3">
-            <div className="skeleton h-9 w-9 animate-pulse rounded-lg" />
-            <div className="skeleton h-5 w-32 animate-pulse" />
-          </div>
-          {Array.from({ length: 4 }, (_, i) => <div key={i} aria-hidden="true" className="skeleton h-8 w-full animate-pulse" />)}
-        </div>
-      );
-    }
+    // The standup is keyed on the query, as that is what the leave question guards: what was given up is gone at once,
+    // also when the new URL shows the same day.
     return (
-      <div className="refresh-region space-y-4" aria-busy={weekStale || undefined} {...inertWhile(weekStale)}>
-        {weekQuery.error && (
-          <InlineError title="Couldn't refresh this week" error={weekQuery.error} onRetry={() => void weekQuery.mutate()} retrying={weekQuery.isValidating} />
-        )}
-        <WeekGoalStrip week={weekQuery.data} today={clock.today} />
-        <MyWeek key={query} week={weekQuery.data} readOnly={readOnly} onSave={saveWeek} onOpenDay={openDay} onDirtyChange={setDirty} />
-      </div>
+      <>
+        {weekPart()}
+        <StandupPanel key={query} date={day} userId={viewUser} readOnly={readOnly} onDirtyChange={setDirty} />
+      </>
     );
   };
 
-  const tabClass = (on: boolean) => `tab-nav-link ${on ? 'tab-nav-link-active' : 'tab-nav-link-inactive'}`;
   const viewClass = (on: boolean) => `segmented-btn ${on ? 'segmented-btn-active-neutral' : ''}`;
 
   return (
     <div className="space-y-4">
       <PageHeader title="Plans" />
-
-      <nav className="tab-nav" aria-label="Plan period">
-        <Link {...tabLink('weekly')} className={tabClass(tab === 'weekly')}>Weekly</Link>
-        <Link {...tabLink('daily')} className={tabClass(tab === 'daily')}>Daily</Link>
-      </nav>
 
       <div className="toolbar flex flex-wrap items-center gap-2">
         <WeekStepper
@@ -218,7 +232,7 @@ export default function ReportPage() {
         )}
       </div>
 
-      {tab === 'daily' ? daily() : weekly()}
+      {content()}
     </div>
   );
 }

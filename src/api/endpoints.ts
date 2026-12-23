@@ -636,14 +636,17 @@ export interface DayPlan {
   items: DayItem[];
   progress: Record<string, ItemProgress>;
   focus: string[];
+  /** Catch-up target for self bids on the day; 0 = no goal. Missing from an older server. */
+  pace?: number;
   /** Typed bids + interviews from the Interviews page. */
   done: Counts;
   /** Bidder bids counted by the system (read-only). */
   bidsBidderAuto: number;
   interviews: DayInterviews;
-  /** The standup's three answers, one plain line per bullet; "" when not written. */
+  /** The standup's two answers, one plain line per bullet; "" when not written. */
   notes: string;
   blockers: string;
+  /** @deprecated "What is next?" was dropped; the backend still sends the old text. */
   next: string;
   /** When the standup was posted (UTC, no offset), and whether that was after its Chicago day. */
   submittedAt: string | null;
@@ -704,7 +707,6 @@ export interface TodayInterview {
 export interface StandupInput {
   notes: string;
   blockers: string;
-  next: string;
 }
 
 export interface WeekDaySummary {
@@ -714,10 +716,22 @@ export interface WeekDaySummary {
   /** The standup was posted after its Chicago day. */
   late: boolean;
   goal: Counts;
+  /** Catch-up target for self bids; 0 = no goal. Missing from an older server. */
+  pace?: number;
   done: Counts;
   itemsDone: number;
   itemsTotal: number;
 }
+
+export type StandupMark = 'done' | 'partly' | 'not';
+export interface WeekStandupGoal { text: string; mark: StandupMark; why: string }
+/** The posted week standup; `late`: posted after the week's Saturday (Chicago). */
+export interface WeekStandup { goals: WeekStandupGoal[]; extra: string; submittedAt: string; late: boolean }
+export interface WeekStandupNumbers {
+  bids: { weekday: number; weekdayGoal: number; saturday: number; saturdayGoal: number; bidder: number; bidderGoal: number };
+  interviews: { done: number; goal: number; passed: number; rejected: number; waiting: number };
+}
+export interface WeekStandupInput { goals: { text: string; mark: StandupMark; why?: string }[]; extra?: string }
 
 export interface WeekPlan {
   weekStart: string;
@@ -736,20 +750,15 @@ export interface WeekPlan {
   days: WeekDaySummary[];
   /** @deprecated Every person plans their own week now; kept for one release. */
   plansOwnWeek: boolean;
-  /** ISO date (Mon-Sat) -> planned bids; `{}` = the even Mon-Sat split. Missing from an older server. */
+  /** @deprecated Plans no longer splits the week into days; the day's target is `pace`. */
   dayBids?: Record<string, number>;
   /** Each routine's state per day of the week, as Home's grid. Missing from an older server. */
   routineDays?: DashboardRoutineRow[];
   /** Missing from an older server. */
   satGoal?: SatGoal | null;
-}
-
-/** The person's own side of the week. */
-export interface MyWeekInput {
-  /** ISO date (Mon-Sat of the week) -> planned bids; `{}` = the even split. */
-  dayBids: Record<string, number>;
-  /** Clean text (one plain line per bullet), up to 4,000 characters. */
-  recapNotes: string;
+  /** The week standup; null until posted. Missing from an older server. */
+  standup?: WeekStandup | null;
+  standupNumbers?: WeekStandupNumbers;
 }
 
 export interface TeamRow {
@@ -763,13 +772,19 @@ export interface TeamRow {
   /** Self bids of the logged days, Mon-Fri and Saturday (Sunday's are only in `done`). */
   bidsWeekday: number;
   bidsSaturday: number;
-  /** Standups posted Mon-Sat. */
+  /** Mon-Fri daily targets of the days before today (all five in a past week, 0 in a future one). */
+  planSoFar: number;
+  /** Today's self bids and pace; null unless this week holds today and it is Mon-Sat. */
+  today: { date: string; done: number; target: number } | null;
+  /** @deprecated Nothing shows it since Plans became one page; the backend still sends it. */
   standupsPosted: number;
   done: Counts;
   itemsDone: number;
   itemsTotal: number;
   lastLoggedDate: string | null;
   hasWeeklyPlan: boolean;
+  /** The marks of the posted week standup; null until posted. Missing from an older server. */
+  standupGoals?: { text: string; mark: StandupMark }[] | null;
 }
 
 export const getDayPlan = (date: string, userId?: string) =>
@@ -777,33 +792,6 @@ export const getDayPlan = (date: string, userId?: string) =>
 
 export const putDayPlan = (date: string, body: StandupInput) =>
   putJSON<DayPlan>(`/daily-plans/${date}`, body);
-
-/** One person's standup on the team's day; the answers are "" when not written. */
-export interface TeamDayPerson {
-  userId: string;
-  name: string | null;
-  /** Self bids: done, and planned for the day. */
-  bids: number;
-  planned: number;
-  bidderBids: number;
-  /** Interviews held, their own and by a caller. */
-  interviews: number;
-  submitted: boolean;
-  late: boolean;
-  notes: string;
-  blockers: string;
-  next: string;
-}
-
-export interface TeamDay {
-  day: string;
-  /** Each Mon-Sat date of the day's week -> standups posted. */
-  weekPosted: Record<string, number>;
-  /** Every active person but the admins, by name. */
-  people: TeamDayPerson[];
-}
-
-export const getTeamDay = (day: string) => apiFetch<TeamDay>(`/daily-plans/team/${day}`);
 
 /** Draft save from Home: ticks, counts and focus only; never submits or posts. */
 export interface DayProgressInput {
@@ -819,15 +807,18 @@ export const deleteDayPlan = (date: string) => del<{ message: string }>(`/daily-
 export const getWeekPlan = (weekStart: string, userId?: string, today?: string) =>
   apiFetch<WeekPlan>(`/weekly-plans/${weekStart}${qs({ userId, today })}`);
 
-export const putWeekPlan = (weekStart: string, body: MyWeekInput) =>
-  putJSON<WeekPlan>(`/weekly-plans/${weekStart}`, body);
+/** Only the team note; the other fields of the week are kept. */
+export const putWeekNote = (weekStart: string, recapNotes: string) =>
+  putJSON<WeekPlan>(`/weekly-plans/${weekStart}`, { recapNotes });
+
+/** Post or edit the own week standup (Saturday on); answers the week. */
+export const putWeekStandup = (weekStart: string, body: WeekStandupInput) =>
+  putJSON<WeekPlan>(`/weekly-plans/${weekStart}/standup`, body);
 
 export interface TeamGoal { bidsSelf: number; bidsBidder: number; interviewsSelf: number }
 export interface TeamWeekUser {
   userId: string;
   name: string | null;
-  /** Days the person has planned this week. */
-  plannedDays: number;
   exists: boolean;
   goal: TeamGoal;
   /** Missing from an older server. */

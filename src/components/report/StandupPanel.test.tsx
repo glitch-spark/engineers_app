@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import useSWR, { SWRConfig, useSWRConfig } from 'swr';
-import type { DayPlan, StandupInput } from '../../api/endpoints';
+import type { DayPlan, StandupInput, TodayInterview } from '../../api/endpoints';
 import { ApiError } from '../../api/client';
+import { friendlyMessage } from '../../lib/notify';
 import StandupPanel from './StandupPanel';
 
-const api = vi.hoisted(() => ({ getDayPlan: vi.fn(), putDayPlan: vi.fn(), deleteDayPlan: vi.fn() }));
+const api = vi.hoisted(() => ({ getDayPlan: vi.fn(), putDayPlan: vi.fn(), deleteDayPlan: vi.fn(), updateInterviewStage: vi.fn() }));
 vi.mock('../../api/endpoints', () => api);
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock('../../lib/notify', async (orig) => {
@@ -25,6 +27,13 @@ const plan = (over: Partial<DayPlan> = {}): DayPlan => ({
   interviews: { self: 1, caller: 2, stages: { self: {}, caller: {} } },
   notes: '', blockers: '', next: '', submittedAt: null, late: false, loggedAt: null, submitted: false, weekSaved: true, ...over,
 });
+const round = (o: Partial<TodayInterview> = {}): TodayInterview => ({
+  interviewId: 'iv-a', roundId: 'r-a', companyName: 'Acme', profileName: 'Backend', stage: 'tech1', status: 'scheduled', state: 'unmarked',
+  scheduledAt: '2026-12-23T20:00:00Z', endsAt: '2026-12-23T21:00:00Z', rescheduledTo: null,
+  who: { kind: 'self', name: null, assigned: true, confirmed: false }, steps: [{ stage: 'tech1', state: 'today' }], ...o,
+});
+const BLOCK1 = 'Answer 1 interview on the Plans page before posting your standup.';
+const ANSWERS = ['Completed', 'Passed', 'Rejected', 'Rescheduled', 'Canceled'];
 const posted = (over: Partial<DayPlan> = {}) => plan({
   notes: 'Bids on US roles\nOne intro call', blockers: 'Login fails', next: 'Follow up', submitted: true, submittedAt: '2026-12-24T00:05:00', ...over,
 });
@@ -52,10 +61,12 @@ const setup = (props: Partial<Props> = {}) => {
   const onDirtyChange = vi.fn();
   const cache = new Map();
   const ui = (p: Partial<Props>) => (
-    <SWRConfig value={{ provider: () => cache, dedupingInterval: 0, shouldRetryOnError: false }}>
-      <Refresh />
-      <StandupPanel date={WED} readOnly={false} onSaved={onSaved} onDirtyChange={onDirtyChange} {...props} {...p} />
-    </SWRConfig>
+    <MemoryRouter>
+      <SWRConfig value={{ provider: () => cache, dedupingInterval: 0, shouldRetryOnError: false }}>
+        <Refresh />
+        <StandupPanel date={WED} readOnly={false} onSaved={onSaved} onDirtyChange={onDirtyChange} {...props} {...p} />
+      </SWRConfig>
+    </MemoryRouter>
   );
   const { rerender, unmount } = render(ui({}));
   return { onSaved, onDirtyChange, unmount, show: (p: Partial<Props>) => rerender(ui(p)) };
@@ -64,14 +75,49 @@ const did = () => screen.findByLabelText(/^What did you do today/) as Promise<HT
 const box = (name: RegExp) => screen.getByLabelText(name) as HTMLTextAreaElement;
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 const click = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
-const loaded = () => screen.findByText('Interviews');
+/** The one-line facts: "18 of 50 bids [pill] · Bidder 40 · 3 interviews". */
+const loaded = () => screen.findByText((_, el) => el?.tagName === 'P' && /Bidder .* interview/.test(el.textContent ?? ''));
+/** Opens the blockers box behind "+ Add a blocker". */
+const blockers = async () => { await click('+ Add a blocker'); return box(/^Any blockers/); };
 
 describe('StandupPanel states', () => {
-  it('shows bids done and planned, bidder bids and interviews', async () => {
+  it('shows bids done against the pace, bidder bids and interviews', async () => {
+    stored[WED] = plan({ pace: 50, done: { ...counts, bidsSelf: 18, interviewsSelf: 1, interviewsCaller: 2 } });
     setup();
-    const facts = (await loaded()).closest('dl')!;
-    expect(within(facts).getAllByRole('definition').map((d) => d.textContent)).toEqual(['175 of 1,200 planned', '40', '3']);
+    const facts = await loaded();
+    expect(facts.textContent).toBe('18 of 50 bids32 to go·Bidder 40 ·3 interviews');
     expect(api.getDayPlan).toHaveBeenCalledWith(WED, undefined);
+  });
+
+  it('says the target is met, and says nothing about pace without a goal', async () => {
+    stored[TUE] = plan({ date: TUE, pace: 50, done: { ...counts, bidsSelf: 50 } });
+    const { show } = setup({ date: TUE });
+    expect(await screen.findByText('Done ✓')).toBeTruthy();
+    stored[TUE] = plan({ date: TUE, pace: 50, done: { ...counts, bidsSelf: 20 } });
+    await act(async () => { await refresh(); });
+    expect(await screen.findByText('30 short')).toBeTruthy(); // a past day falls short, it has nothing left "to go"
+    stored[WED] = plan({ pace: 0 });
+    show({ date: WED });
+    expect(await screen.findByText('175')).toBeTruthy();
+    expect(screen.queryByText(/to go|Done/)).toBeNull();
+  });
+
+  it('has no "What is next?" box, and keeps blockers behind "+ Add a blocker"', async () => {
+    setup();
+    await did();
+    expect(screen.queryByLabelText(/What is next/)).toBeNull();
+    expect(screen.queryByLabelText(/^Any blockers/)).toBeNull();
+    const b = await blockers();
+    expect(document.activeElement).toBe(b);
+  });
+
+  it('shows a stored blocker without the link', async () => {
+    stored[WED] = posted();
+    setup();
+    await screen.findByText('Login fails');
+    await click('Edit standup');
+    expect(box(/^Any blockers/).value).toBe('• Login fails');
+    expect(screen.queryByRole('button', { name: '+ Add a blocker' })).toBeNull();
   });
 
   it('is closed before 6 PM today, and opens at 6 PM without a reload', async () => {
@@ -106,11 +152,20 @@ describe('StandupPanel states', () => {
     expect(screen.getByText('Missed')).toBeTruthy();
   });
 
-  it('a future day has the plan and no form', async () => {
-    setup({ date: THU });
-    expect(await screen.findByText(/^1,200 bids planned\./)).toBeTruthy();
+  it('a future day has its pace target and no form', async () => {
+    stored[THU] = plan({ date: THU, pace: 240 });
+    const { show } = setup({ date: THU });
+    const facts = await loaded();
+    expect(facts.textContent).toBe('Target 240 bids·Bidder — ·3 interviews');
+    expect(screen.getByText('You write this standup at the end of the day.')).toBeTruthy();
     expect(screen.getByText('Upcoming')).toBeTruthy();
     expect(screen.queryByRole('form')).toBeNull();
+    expect(screen.queryByText(/planned/)).toBeNull();
+    stored[THU] = plan({ date: THU, pace: 0 });
+    await act(async () => { await refresh(); });
+    show({ date: THU });
+    expect(await screen.findByText('You write this standup at the end of the day.')).toBeTruthy();
+    expect((await loaded()).textContent).toContain('No target');
   });
 
   it('a Sunday shows its numbers with no status and no form', async () => {
@@ -138,7 +193,7 @@ describe('StandupPanel states', () => {
     expect(screen.queryByRole('form')).toBeNull();
   });
 
-  it.each([[TUE, 'No standup was posted.'], [WED, 'No standup posted yet.'], [THU, /^1,200 bids planned/]])('readOnly never shows a form (%s)', async (date, text) => {
+  it.each([[TUE, 'No standup was posted.'], [WED, 'No standup posted yet.'], [THU, 'The standup comes in at the end of the day.']])('readOnly never shows a form (%s)', async (date, text) => {
     setup({ date, readOnly: true, userId: 'u2' });
     expect(await screen.findByText(text)).toBeTruthy();
     expect(screen.queryByRole('form')).toBeNull();
@@ -185,13 +240,13 @@ describe('StandupPanel posting', () => {
       end = () => ok(stored[d] = posted({ date: d, ...body }));
     }));
     type(await did(), '• one\n• two\n• ');
-    type(box(/^What is next/), '• more');
+    type(await blockers(), '• more');
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
     const form = screen.getByRole('form');
     fireEvent.submit(form);
     fireEvent.submit(form);
     await act(async () => end());
-    expect(api.putDayPlan.mock.calls).toEqual([[WED, { notes: 'one\ntwo', blockers: '', next: 'more' }]]);
+    expect(api.putDayPlan.mock.calls).toEqual([[WED, { notes: 'one\ntwo', blockers: 'more' }]]);
     expect(toast.success).toHaveBeenCalledWith('Standup posted');
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
@@ -205,7 +260,7 @@ describe('StandupPanel posting', () => {
     const first = await did();
     fireEvent.focus(first);
     expect(first.value).toBe('• ');
-    type(box(/^Any blockers/), 'stuck');
+    type(await blockers(), 'stuck');
     await click('Post standup');
     expect(screen.getByText('Write what you did today.')).toBeTruthy();
     expect(document.activeElement).toBe(first);
@@ -217,7 +272,7 @@ describe('StandupPanel posting', () => {
   it('refuses an answer over 2,000 characters, at that answer, and keeps the text', async () => {
     setup();
     type(await did(), 'ok');
-    const next = box(/^What is next/);
+    const next = await blockers();
     type(next, 'x'.repeat(2001));
     await click('Post standup');
     expect(api.putDayPlan).not.toHaveBeenCalled();
@@ -306,7 +361,7 @@ describe('StandupPanel editing and deleting', () => {
     await click('Edit standup');
     type(box(/^Any blockers/), '');
     await click('Save changes');
-    expect(api.putDayPlan.mock.calls).toEqual([[WED, { notes: 'Bids on US roles\nOne intro call', blockers: '', next: 'Follow up' }]]);
+    expect(api.putDayPlan.mock.calls).toEqual([[WED, { notes: 'Bids on US roles\nOne intro call', blockers: '' }]]);
     expect(toast.success).toHaveBeenCalledWith('Standup updated');
   });
 
@@ -434,5 +489,113 @@ describe('StandupPanel moving on', () => {
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
     unmount();
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe('StandupPanel interviews of the day', () => {
+  beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
+
+  it('lists the rounds; an unanswered one has the five answers, one without its own id a link', async () => {
+    stored[WED] = plan({ todayInterviews: [
+      round(), round({ interviewId: 'iv-b', roundId: '', companyName: 'Beta' }), round({ interviewId: 'iv-c', roundId: 'r-c', companyName: 'Gamma', state: 'completed' }),
+    ] });
+    setup();
+    const list = await screen.findByRole('list', { name: 'Interviews' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+    const acme = within(list).getByRole('group', { name: /Acme/ });
+    expect(within(acme).getAllByRole('button').map((b) => b.textContent)).toEqual(ANSWERS);
+    expect(within(list).getByRole('link', { name: 'Answer on the Interviews page' }).getAttribute('href')).toBe('/interviews?panel=iv-b');
+    expect(screen.getAllByText('2 to update')).toHaveLength(1); // once, on the facts line
+  });
+
+  it('readOnly lists the rounds without answers', async () => {
+    stored[WED] = plan({ todayInterviews: [round()] });
+    setup({ readOnly: true, userId: 'u2' });
+    expect(await screen.findAllByText('1 to update')).toHaveLength(1);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('an answer refreshes the day', async () => {
+    stored[WED] = plan({ todayInterviews: [round()] });
+    api.updateInterviewStage.mockImplementation(async () => { stored[WED] = plan({ todayInterviews: [round({ state: 'completed' })] }); });
+    setup();
+    await screen.findAllByText('1 to update');
+    await click('Completed');
+    await waitFor(() => expect(screen.queryAllByText('1 to update')).toHaveLength(0));
+    expect(api.updateInterviewStage).toHaveBeenCalledWith('iv-a', 'r-a', { status: 'completed' });
+  });
+
+  it('does not post with an unanswered round: says why beside Post, focuses the round, keeps the text', async () => {
+    stored[WED] = plan({ todayInterviews: [round({ state: 'completed' }), round({ roundId: 'r-b' })] });
+    setup();
+    type(await did(), 'mine');
+    await click('Post standup');
+    expect(api.putDayPlan).not.toHaveBeenCalled();
+    const post = screen.getByRole('button', { name: 'Post standup' });
+    expect(post.hasAttribute('disabled')).toBe(false);
+    expect(document.getElementById(post.getAttribute('aria-describedby')!)!.textContent).toBe(BLOCK1);
+    const group = document.getElementById('round-iv-a:r-b')!;
+    await waitFor(() => expect(document.activeElement).toBe(within(group).getAllByRole('button')[0]));
+    expect(group.scrollIntoView).toHaveBeenCalled();
+    expect((await did()).value).toContain('mine');
+  });
+
+  it('a refused post turns the reason red and tells the focused round why; it resets once posted', async () => {
+    stored[WED] = plan({ todayInterviews: [round()] });
+    api.updateInterviewStage.mockImplementation(async () => { stored[WED] = plan({ todayInterviews: [round({ state: 'completed' })] }); });
+    setup();
+    type(await did(), 'mine');
+    expect(screen.getByText(BLOCK1).className).toContain('text-amber-700');
+    await click('Post standup');
+    const why = screen.getByText(BLOCK1);
+    expect(why.className).toContain('text-red-600');
+    expect(document.getElementById('round-iv-a:r-a')!.getAttribute('aria-describedby')).toBe(why.id);
+    await click('Completed');
+    await waitFor(() => expect(screen.queryByText(BLOCK1)).toBeNull());
+    await click('Post standup');
+    expect(api.putDayPlan).toHaveBeenCalledTimes(1);
+    stored[WED] = posted({ todayInterviews: [round({ roundId: 'r-b' })] }); // a later round ended meanwhile
+    await act(async () => { await refresh(); });
+    await click('Edit standup');
+    expect(screen.getByText(BLOCK1).className).toContain('text-amber-700');
+    expect(document.getElementById('round-iv-a:r-b')!.hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('Save changes on an edited standup is held back the same way', async () => {
+    stored[WED] = posted({ todayInterviews: [round()] });
+    setup();
+    await screen.findByText('Login fails');
+    await click('Edit standup');
+    type(await did(), 'changed');
+    await click('Save changes');
+    expect(api.putDayPlan).not.toHaveBeenCalled();
+    expect(screen.getByText(BLOCK1).className).toContain('text-red-600');
+    expect((await did()).value).toContain('changed');
+  });
+
+  it('says how many rounds wait', async () => {
+    stored[WED] = plan({ todayInterviews: [round(), round({ roundId: 'r-b' })] });
+    setup();
+    await did();
+    expect(screen.getByText('Answer 2 interviews on the Plans page before posting your standup.')).toBeTruthy();
+    expect((await loaded()).textContent).toContain('2 to update');
+  });
+
+  it('shows no "to update" chip when nothing waits', async () => {
+    setup();
+    await did();
+    expect(screen.queryByText(/to update/)).toBeNull();
+  });
+
+  it('a post the server refuses shows its reason and keeps the text', async () => {
+    setup();
+    const refused = new ApiError(409, { detail: BLOCK1 }, BLOCK1);
+    api.putDayPlan.mockRejectedValueOnce(refused);
+    type(await did(), 'mine');
+    await click('Post standup');
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    const [err, fallback] = toast.error.mock.calls[0];
+    expect(friendlyMessage(err, fallback)).toBe(BLOCK1);
+    expect((await did()).value).toContain('mine');
   });
 });

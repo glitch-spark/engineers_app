@@ -9,17 +9,16 @@ afterEach(cleanup);
 const counts = { bidsSelf: 0, bidsSelfUs: 0, bidsSelfEu: 0, bidsSelfLatam: 0, bidsBidder: 0, interviewsSelf: 0, interviewsCaller: 0 };
 const DATES = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26'];
 const WEDNESDAY = DATES[2];
-const split = (bids: number[]) => Object.fromEntries(DATES.map((d, i) => [d, bids[i]]));
 const days = (done: number[]) => done.map((n, i) => ({
   date: DATES[i], logged: true, submitted: false, late: false, goal: counts, done: { ...counts, bidsSelf: n }, itemsDone: 0, itemsTotal: 0,
 }));
-// Goal: 1,000 Mon to Fri + 200 Saturday, 300 bidder, 6 interviews. Planned to Wednesday 640, done 595.
+// Goal: 1,000 Mon to Fri + 200 Saturday, 300 bidder, 6 interviews. Done 595 by Wednesday.
 const week = (over: Partial<WeekPlan> = {}): WeekPlan => ({
   weekStart: DATES[0], exists: true, draft: false, userId: 'u',
   goal: { ...counts, bidsSelf: 1200, bidsBidder: 300, interviewsSelf: 6 },
   done: { ...counts, bidsSelf: 595, bidsBidder: 155, interviewsSelf: 2, interviewsCaller: 1 },
   routines: [], weeklyGoals: [], progress: {}, recapNotes: '', stages: { self: {}, caller: {} },
-  days: days([230, 190, 175]), plansOwnWeek: true, dayBids: split([220, 220, 200, 200, 160, 200]),
+  days: days([230, 190, 175]), plansOwnWeek: true, dayBids: {},
   satGoal: { bidsSelf: 200, bidsBidder: null }, ...over,
 });
 const show = (over: Partial<WeekPlan> = {}, today = WEDNESDAY) => {
@@ -28,56 +27,44 @@ const show = (over: Partial<WeekPlan> = {}, today = WEDNESDAY) => {
 };
 
 describe('WeekGoalStrip', () => {
-  it("shows the four goals, and how far the Mon to Fri bids are from what was planned to date", () => {
+  it('lays the goals out as four tiles', () => {
+    show();
+    expect(screen.getByRole('list').className).toMatch(/grid-cols-2.*lg:grid-cols-4/);
+  });
+
+  it('shows the four goals with how many are to go, never a plan to be behind or ahead of', () => {
     expect(show()).toEqual([
-      'Bids Mon to Fri595 / 1,00045 behind plan',
-      'Bids Saturday0 / 200200 to go',
+      'Bids Mon to Fri595 / 1,000405 to go',
+      'Bids Saturday— / 200Target 200',
       'Bidder bids155 / 300145 to go',
       'Interviews3 / 63 to go',
     ]);
-  });
-
-  it('says ahead of plan and on plan', () => {
-    expect(show({ days: days([230, 230, 200]) })[0]).toContain('20 ahead of plan');
     cleanup();
-    expect(show({ days: days([220, 220, 200]) })[0]).toContain('On plan');
-  });
-
-  it('expects the even split when the person has planned no day', () => {
-    expect(show({ dayBids: {} })[0]).toContain('5 behind plan'); // 200 a day
-  });
-
-  it("counts a posted day at its frozen target, not the stored plan", () => {
-    const posted = days([230, 190, 175]).map((d, i) => (i === 0 ? { ...d, submitted: true, goal: { ...counts, bidsSelf: 300 } } : d));
-    expect(show({ days: posted })[0]).toContain('125 behind plan');
-  });
-
-  it('does not read as behind on a Monday the person left unplanned', () => {
-    expect(show({ days: days([0]), dayBids: split([0, 300, 300, 200, 200, 200]) }, DATES[0])[0]).toContain('1,000 to go');
+    expect(show({ dayBids: { [DATES[0]]: 900 } })[0]).toBe('Bids Mon to Fri595 / 1,000405 to go'); // an old per-day plan is ignored
   });
 
   it('says how many are to go in a week that has not started', () => {
     const rows = show({ days: [], done: counts }, '2026-12-20');
-    expect(rows[0]).toContain('1,000 to go');
-    expect(rows.join()).not.toMatch(/behind|short/);
+    expect(rows[0]).toContain('Target 1,000');
+    expect(rows.join()).not.toMatch(/short/);
   });
 
-  it('says how short of the goal a finished week ended, however little was planned', () => {
-    const rows = show({ dayBids: split([100, 100, 100, 0, 0, 0]) }, '2026-12-28');
-    expect(rows[0]).toContain('405 short of goal');
-    expect(rows[1]).toContain('200 short of goal');
-    expect(rows[3]).toContain('3 short of goal');
+  it('says how short of the goal a finished week ended', () => {
+    const rows = show({}, '2026-12-28');
+    expect(rows[0]).toContain('405 short');
+    expect(rows[1]).toContain('200 short');
+    expect(rows[3]).toContain('3 short');
   });
 
   it('on Saturday, Mon to Fri is over but the rest is still to go', () => {
     const rows = show({}, DATES[5]);
-    expect(rows[0]).toContain('405 short of goal');
+    expect(rows[0]).toContain('405 short');
     expect(rows[1]).toContain('200 to go');
   });
 
-  it('says Goal reached when the goal is met', () => {
-    expect(show({ days: days([500, 500, 50, 0, 0, 200]) }).slice(0, 2)).toEqual([
-      'Bids Mon to Fri1,050 / 1,000Goal reached', 'Bids Saturday200 / 200Goal reached',
+  it('says Done when the goal is met', () => {
+    expect(show({ days: days([500, 500, 50, 0, 0, 200]) }, DATES[5]).slice(0, 2)).toEqual([
+      'Bids Mon to Fri1,050 / 1,000Done ✓', 'Bids Saturday200 / 200Done ✓',
     ]);
   });
 
@@ -103,18 +90,9 @@ describe('WeekGoalStrip', () => {
     expect(screen.queryByRole('progressbar')).toBeNull();
   });
 
-  it('labels the progress bars for screen readers', () => {
+  it('keeps the bars decorative so the numbers are not read twice', () => {
     show();
-    const bar = screen.getByRole('progressbar', { name: 'Bids Mon to Fri' });
-    expect(bar.getAttribute('aria-valuetext')).toBe('595 of 1,000');
-    expect(bar.getAttribute('aria-valuenow')).toBe('595');
-    expect(bar.getAttribute('aria-valuemax')).toBe('1000');
-  });
-
-  it('keeps aria-valuenow within aria-valuemax when over the goal', () => {
-    show({ days: days([1100]) });
-    const bar = screen.getByRole('progressbar', { name: 'Bids Mon to Fri' });
-    expect(bar.getAttribute('aria-valuenow')).toBe('1000');
-    expect(bar.getAttribute('aria-valuetext')).toBe('1,100 of 1,000');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(document.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThanOrEqual(4);
   });
 });

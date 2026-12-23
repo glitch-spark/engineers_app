@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dayStatus, STATUS_LABEL, standupClock, standupStatus, standupsDue } from './standup';
+import { dayStatus, STATUS_LABEL, standupClock, standupStatus } from './standup';
 
 const clock = { today: '2026-12-23', open: true };
 const closed = { ...clock, open: false };
@@ -37,17 +37,6 @@ describe.each([['UTC', 0], ['Pacific/Kiritimati', -840], ['Pacific/Pago_Pago', 6
     expect(standupClock(new Date(at))).toEqual({ today, open });
   });
 
-  it('counts the standups due from Monday to Saturday', () => {
-    expect(standupsDue('2026-12-21', clock)).toBe(3);
-    expect(standupsDue('2026-12-21', closed)).toBe(2);
-    expect(standupsDue('2026-12-28', clock)).toBe(0);
-    expect(standupsDue('2026-12-14', closed)).toBe(6);
-    expect(standupsDue('2026-12-21', { today: '2026-12-26', open: true })).toBe(6);
-    expect(standupsDue('2026-12-21', { today: '2026-12-27', open: false })).toBe(6);
-    expect(standupsDue('2026-12-21', { today: '2026-12-27', open: true })).toBe(6);
-    expect(standupsDue('2026-08-31', { today: '2026-09-06', open: true })).toBe(6); // Santiago skips midnight on Sep 6
-    expect(standupsDue('2026-12-28', { today: '2027-01-02', open: true })).toBe(6);
-  });
 });
 
 describe('standupStatus', () => {

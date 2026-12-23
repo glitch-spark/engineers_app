@@ -1,0 +1,59 @@
+import type { ReactNode } from 'react';
+
+const fmt = (n: number) => n.toLocaleString('en-US');
+
+export type Tone = 'open' | 'short' | 'done' | 'future';
+
+/** The one status rule for every number on Mine: goal tiles, day rail and the standup line. */
+export function metricStatus(done: number, target: number, { closed = false, future = false } = {}): { tone: Tone; text: string } {
+  if (!target) return { tone: 'open', text: '' };
+  if (future) return { tone: 'future', text: `Target ${fmt(target)}` };
+  if (done >= target) return { tone: 'done', text: 'Done ✓' };
+  return closed ? { tone: 'short', text: `${fmt(target - done)} short` } : { tone: 'open', text: `${fmt(target - done)} to go` };
+}
+
+const TONE: Record<Tone, { bar: string; text: string }> = {
+  open: { bar: 'bg-sky-600 dark:bg-sky-500', text: 'text-sky-700 dark:text-sky-400' },
+  short: { bar: 'bg-amber-500 dark:bg-amber-400', text: 'text-amber-700 dark:text-amber-400' },
+  done: { bar: 'bg-emerald-600 dark:bg-emerald-500', text: 'text-emerald-700 dark:text-emerald-400' },
+  future: { bar: 'bg-zinc-300 dark:bg-zinc-700', text: 'text-zinc-500 dark:text-zinc-400' },
+};
+
+/** A number against its target: value, bar and status text. The bar is decoration: the numbers and status are already text. */
+export default function Metric({ label, done, target, closed, future, extra, big, status }: {
+  label?: string; /** Replaces the status text; the tone and bar stay. */ status?: string; done: number; target: number; closed?: boolean; future?: boolean; extra?: ReactNode; big?: boolean;
+}) {
+  const s = metricStatus(done, target, { closed, future });
+  const ratio = future || !target ? 0 : Math.min(done / target, 1);
+  return (
+    <div className="min-w-0 space-y-1.5">
+      {label && <div className="text-xs text-muted">{label}</div>}
+      <div className={`${big ? 'text-2xl' : 'text-lg'} font-semibold tabular-nums text-strong`}>
+        {future && target > 0 ? <span className="text-zinc-400 dark:text-zinc-600">—</span> : fmt(done)}
+        {target > 0 && <span className="text-sm font-normal text-muted"> / {fmt(target)}</span>}
+      </div>
+      {target > 0 && (
+        <div
+          className="h-1.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800"
+          aria-hidden
+        >
+          <div
+            className={`h-full w-full origin-left rounded-full transition-transform duration-300 motion-reduce:transition-none ${TONE[s.tone].bar}`}
+            style={{ transform: `scaleX(${ratio})` }}
+          />
+        </div>
+      )}
+      <div className="flex min-h-4 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+        <span className={TONE[s.tone].text}>{status ?? s.text}</span>{extra}
+      </div>
+    </div>
+  );
+}
+
+/** The status as a small pill; nothing when there is no text. */
+const BADGE: Record<Tone, string> = { open: 'badge-info', short: 'badge-warning', done: 'badge-success', future: 'badge-neutral' };
+
+export function StatusPill({ done, target, closed }: { done: number; target: number; closed?: boolean }) {
+  const { tone, text } = metricStatus(done, target, { closed });
+  return text ? <span className={BADGE[tone]}>{text}</span> : null;
+}
